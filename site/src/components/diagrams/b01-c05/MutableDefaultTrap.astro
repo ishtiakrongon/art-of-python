@@ -1,0 +1,55 @@
+---
+---
+<svg viewBox="0 0 820 356" width="820" height="356" role="img" aria-labelledby="f05-2-title f05-2-desc">
+  <title id="f05-2-title">The Mutable Default Argument Trap in Memory</title>
+  <desc id="f05-2-desc">Memory graph showing BrokenCart.__init__ storing ONE list object inside its __defaults__ tuple created once at class definition time, causing both hana.items and kenji.items to point to the exact same shared list.</desc>
+  <defs>
+    <marker id="arr-f05-2-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+    <marker id="arr-f05-2-vio" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-violet)" />
+    </marker>
+  </defs>
+
+  <!-- Top Function Object Box -->
+  <rect x="148" y="16" width="524" height="82" rx="12" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="2" />
+  <rect x="148" y="16" width="524" height="30" rx="12" fill="var(--svg-violet-soft)" />
+  <rect x="148" y="34" width="524" height="12" fill="var(--svg-violet-soft)" />
+  <text x="410" y="36" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-violet)">BrokenCart.__init__ (created ONCE at def time!)</text>
+  <text x="168" y="68" font-family="var(--font-mono)" font-size="11.2" fill="var(--svg-ink)">def __init__(self, owner: str, items: list[str] = <tspan font-weight="800" fill="var(--svg-rose)">[]</tspan>):</text>
+  <text x="168" y="88" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-muted)">__defaults__ = ( &lt;pointer to ONE shared list object&gt;, )</text>
+
+  <!-- Arrow down from function object to the ONE shared list -->
+  <line x1="410" y1="98" x2="410" y2="146" stroke="var(--svg-violet)" stroke-width="2" marker-end="url(#arr-f05-2-vio)" />
+  <text x="424" y="128" font-family="var(--font-display)" font-size="10.2" font-weight="800" fill="var(--svg-violet)">__defaults__[0]</text>
+
+  <!-- Center ONE Shared List -->
+  <rect x="250" y="154" width="320" height="72" rx="12" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="2.2" />
+  <text x="410" y="178" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-rose)">ONE SHARED LIST IN MEMORY</text>
+  <text x="410" y="206" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-ink)">["MATCHA-01", "MOCHI-02"]</text>
+
+  <!-- Left Instance: hana -->
+  <rect x="20" y="160" width="184" height="92" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="112" y="184" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-accent)">hana : BrokenCart</text>
+  <line x1="34" y1="194" x2="190" y2="194" stroke="var(--svg-border)" />
+  <text x="36" y="216" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">owner = "Hana"</text>
+  <text x="36" y="238" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-rose)">items ───────►</text>
+
+  <!-- Right Instance: kenji -->
+  <rect x="616" y="160" width="184" height="92" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="708" y="184" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-accent)">kenji : BrokenCart</text>
+  <line x1="630" y1="194" x2="786" y2="194" stroke="var(--svg-border)" />
+  <text x="632" y="216" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">owner = "Kenji"</text>
+  <text x="632" y="238" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-rose)">◄─────── items</text>
+
+  <!-- Arrows from both carts to the ONE shared list -->
+  <path d="M 204 232 L 244 202" fill="none" stroke="var(--svg-rose)" stroke-width="2.2" marker-end="url(#arr-f05-2-rose)" />
+  <path d="M 616 232 L 576 202" fill="none" stroke="var(--svg-rose)" stroke-width="2.2" marker-end="url(#arr-f05-2-rose)" />
+
+  <!-- Bottom Fix Banner -->
+  <rect x="56" y="272" width="708" height="68" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="410" y="292" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-emerald)">THE IDIOMATIC PYTHON FIX:</text>
+  <text x="410" y="311" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">def __init__(self, owner: str, items: list[CartItem] | None = None):</text>
+  <text x="410" y="329" text-anchor="middle" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">    self.items = [] if items is None else list(items)</text>
+</svg>

@@ -1,0 +1,84 @@
+---
+---
+<svg viewBox="0 0 820 344" width="820" height="344" role="img" aria-labelledby="f04-1-title f04-1-desc">
+  <title id="f04-1-title">The Invariant Fortress: Encapsulation Gatekeepers</title>
+  <desc id="f04-1-desc">Architecture diagram showing external callers blocked from writing _balance_yen directly, routed instead through read-only @property balance and validated public methods deposit() and withdraw() that guard the inner protected state.</desc>
+  <defs>
+    <marker id="arr-f04-1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="arr-f04-1-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f04-1-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- Left: External Caller Actions -->
+  <text x="122" y="24" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-muted)">EXTERNAL CALLER</text>
+
+  <rect x="16" y="42" width="212" height="52" rx="10" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="122" y="64" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-emerald)">wallet.deposit(5_000)</text>
+  <text x="122" y="83" text-anchor="middle" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">Validates int &amp; amount &gt; 0</text>
+
+  <rect x="16" y="114" width="212" height="52" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="122" y="136" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-accent)">wallet.withdraw(2_500)</text>
+  <text x="122" y="155" text-anchor="middle" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">Checks limit &amp; balance</text>
+
+  <rect x="16" y="186" width="212" height="52" rx="10" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <text x="122" y="208" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-violet)">print(wallet.balance)</text>
+  <text x="122" y="227" text-anchor="middle" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">Read-only property view</text>
+
+  <rect x="16" y="258" width="212" height="52" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.6" stroke-dasharray="5 3" />
+  <text x="122" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-rose)">wallet.balance = -500</text>
+  <text x="122" y="299" text-anchor="middle" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-rose)">BLOCKED → AttributeError!</text>
+
+  <!-- Fortress Outer Wall -->
+  <rect x="274" y="28" width="530" height="292" rx="16" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="2.2" />
+  <rect x="274" y="28" width="530" height="32" rx="16" fill="var(--svg-accent-soft)" />
+  <rect x="274" y="48" width="530" height="12" fill="var(--svg-accent-soft)" />
+  <text x="539" y="49" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">YENWALLET INVARIANT FORTRESS (PUBLIC API GATEKEEPERS)</text>
+
+  <!-- Gatekeeper Column -->
+  <rect x="294" y="76" width="214" height="48" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="401" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-emerald)">deposit(amount)</text>
+  <text x="401" y="114" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-ink)">require_whole_yen() guard</text>
+
+  <rect x="294" y="138" width="214" height="48" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4" />
+  <text x="401" y="158" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-accent)">withdraw(amount)</text>
+  <text x="401" y="176" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-ink)">limit + InsufficientFundsError</text>
+
+  <rect x="294" y="200" width="214" height="48" rx="8" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.4" />
+  <text x="401" y="220" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-violet)">@property balance</text>
+  <text x="401" y="238" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-ink)">getter only (no setter!)</text>
+
+  <rect x="294" y="260" width="214" height="44" rx="8" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.4" />
+  <text x="401" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-amber)">@property transactions</text>
+  <text x="401" y="296" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-ink)">returns immutable tuple</text>
+
+  <!-- Arrows from Caller to Gates -->
+  <line x1="228" y1="68" x2="288" y2="96" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f04-1-em)" />
+  <line x1="228" y1="140" x2="288" y2="160" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f04-1-acc)" />
+  <line x1="228" y1="212" x2="288" y2="222" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f04-1-acc)" />
+  <line x1="228" y1="284" x2="266" y2="284" stroke="var(--svg-rose)" stroke-width="2.2" marker-end="url(#arr-f04-1-rose)" />
+
+  <!-- Inner Protected Vault -->
+  <rect x="546" y="96" width="238" height="186" rx="14" fill="var(--svg-bg)" stroke="var(--svg-emerald)" stroke-width="2" />
+  <rect x="546" y="96" width="238" height="30" rx="14" fill="var(--svg-emerald-soft)" />
+  <rect x="546" y="114" width="238" height="12" fill="var(--svg-emerald-soft)" />
+  <text x="665" y="116" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-emerald)">PROTECTED INTERNAL STATE</text>
+
+  <text x="564" y="150" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">_balance_yen = 8500</text>
+  <text x="564" y="172" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">_daily_limit = 20000</text>
+  <text x="564" y="194" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">_transactions = [...]</text>
+  <line x1="564" y1="212" x2="766" y2="212" stroke="var(--svg-border)" />
+  <text x="564" y="234" font-family="var(--font-display)" font-size="10.2" font-weight="800" fill="var(--svg-emerald)">GUARANTEED INVARIANTS:</text>
+  <text x="564" y="252" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-ink)">• _balance_yen is always int &gt;= 0</text>
+  <text x="564" y="269" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-ink)">• Ledger matches every mutation</text>
+
+  <!-- Gate to Vault Arrows -->
+  <line x1="508" y1="100" x2="540" y2="145" stroke="var(--svg-emerald)" stroke-width="1.8" marker-end="url(#arr-f04-1-em)" />
+  <line x1="508" y1="162" x2="540" y2="162" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#arr-f04-1-acc)" />
+  <line x1="508" y1="224" x2="540" y2="180" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#arr-f04-1-acc)" />
+</svg>

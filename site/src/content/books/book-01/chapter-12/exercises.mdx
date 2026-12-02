@@ -1,0 +1,134 @@
+---
+title: "Chapter 12 Exercises"
+subtitle: "Six problems testing Data Model dispatch, hash-table invariants, custom containers, penny-exact allocation, and operator design restraint."
+bookId: "book-01"
+chapterId: "B01-C12"
+chapterNumber: 12
+part: "Part III — Modern Typed Python & The Data Model"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice tracing binary operator dispatch, diagnosing __hash__ and NotImplemented bugs, building a Duration value object and container, and evaluating operator overloads."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Solve each problem locally in VS Code before opening the Solutions tab.
+
+---
+
+### Exercise 1 — Trace Operator Dispatch by Hand (Basic · Protocol)
+
+Predict the exact output of the snippet below, including which methods get called in order:
+
+```python title="trace_dispatch.py"
+class Box:
+    def __init__(self, value: int) -> None:
+        self.value = value
+
+    def __add__(self, other: object) -> int:
+        print("Box.__add__")
+        if isinstance(other, Box):
+            return self.value + other.value
+        return NotImplemented
+
+    def __radd__(self, other: object) -> int:
+        print("Box.__radd__")
+        if isinstance(other, int):
+            return other + self.value
+        return NotImplemented
+
+
+b = Box(7)
+print("Result 1:", 10 + b)
+print("Result 2:", b + Box(3))
+```
+
+<Hint label="Hint — Check 10 + b">
+  Start with <code>(10).__add__(b)</code>. Does built-in <code>int</code> know how to add a <code>Box</code>? What does it return?
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt (Basic · Debugging)
+
+This `Point` class has **three Data Model bugs** (one violates the `__eq__`/`__hash__` contract, one breaks Python's `==` protocol with other types, and one makes `print([p])` unhelpful). Find and fix all three:
+
+```python title="buggy_point.py"
+class Point:
+    def __init__(self, x: int, y: int) -> None:
+        self.x = x
+        self.y = y
+
+    def __str__(self) -> str:
+        return f"({self.x}, {self.y})"
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Point):
+            raise TypeError("Can only compare Point with Point")
+        return self.x == other.x and self.y == other.y
+
+    def __hash__(self) -> int:
+        return hash(self.x) + self.y
+```
+
+<Hint label="Hint — Check mutability, __eq__ return value, and __repr__">
+  What happens if someone runs <code>Point(1, 2) == "hello"</code>? What happens if someone mutates <code>p.x = 99</code> after putting <code>p</code> in a <code>set</code>? And why is <code>[Point(1, 2)]</code> ugly?
+</Hint>
+
+---
+
+### Exercise 3 — Build an Exact `Duration` Value Object (Intermediate · Implementation)
+
+Build an immutable `Duration` class storing whole `total_seconds: int` (`>= 0`):
+1. Implement `__repr__` (`Duration(90)`), `__str__` (`"1m 30s"` or `"45s"`), `__bool__` (`False` for `0s`).
+2. Implement `__eq__`, `__hash__`, and `__lt__` (with `@total_ordering`).
+3. Implement `__add__` (returning a new `Duration`), `__sub__` (raising `ValueError` if result would be negative), and `__mul__`/`__rmul__` with non-negative `int` (rejecting `bool`!).
+4. Always return `NotImplemented` for unsupported operand types.
+5. Write `pytest` tests verifying `3 * Duration(25) == Duration(75)`, `Duration(10) == "10s"` is `False`, and set deduplication.
+
+<Hint label="Hint — divmod() for clean formatting">
+  <code>minutes, seconds = divmod(self._total_seconds, 60)</code> makes <code>__str__</code> clean and bug-free.
+</Hint>
+
+---
+
+### Exercise 4 — Penny-Exact `Money.allocate(parts)` (Intermediate · Financial Math)
+
+Extend `Money` from `money.py` with `allocate(self, parts: int) -> list[Money]` so that splitting an amount evenly across `parts > 0` shares never drops or invents a single minor unit (cent or yen).
+- Example: `Money("1.00", "USD").allocate(3)` → `[Money('0.34', 'USD'), Money('0.33', 'USD'), Money('0.33', 'USD')]`.
+- Example: `Money(100, "JPY").allocate(3)` → `[Money('34', 'JPY'), Money('33', 'JPY'), Money('33', 'JPY')]`.
+
+<Hint label="Hint — Work in integer minor units">
+  Convert <code>self._amount</code> to integer minor units using <code>quantum = CURRENCY_QUANTUM[self._currency]</code>: <code>minor_units = int(self._amount / quantum)</code>, then use <code>base, remainder = divmod(minor_units, parts)</code>!
+</Hint>
+
+---
+
+### Exercise 5 — Why `sum([Money(...), Money(...)])` Fails Without a Start Value (Challenging · Data Model)
+
+Try evaluating `sum([Money("1.00", "USD"), Money("2.00", "USD")])` in Python.
+1. Explain **step by step** why Python raises `TypeError: unsupported operand type(s) for +: 'int' and 'Money'`.
+2. Show how passing a `start` argument fixes it (`sum(items, Money.zero("USD"))`).
+3. Explain why adding `__radd__` that treats `0 + Money(...)` as a special case is controversial in financial codebases compared to our explicit `sum_money(amounts, currency)` helper.
+
+<Hint label="Hint — Check sum()'s default start value">
+  Built-in <code>sum(iterable, start=0)</code> begins its running total at the integer <code>0</code>!
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: Good Overload or "Cute" Trap? (Challenging · Design)
+
+Evaluate each proposed operator overload below as **Good** or **Avoid** and explain why in 2 sentences:
+1. `Vector2D + Vector2D` and `2.5 * Vector2D`.
+2. `User == User` comparing by `user_id` while `User < User` compares alphabetically by `email`.
+3. `ShoppingCart += Product` to add 1 unit of a product.
+4. `PermissionSet | PermissionSet` (union) and `PermissionSet & PermissionSet` (intersection).
+
+---
+
+<Callout kind="checkpoint" title="Ready to Check Your Work?">
+  Open <a href="/book-01/chapter-12/solutions/"><strong>4. Solutions</strong></a> to compare your implementation and explanations.
+</Callout>

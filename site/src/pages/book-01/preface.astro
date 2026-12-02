@@ -1,0 +1,24 @@
+---
+import { getEntry, render } from 'astro:content';
+import BookLayout from '@/layouts/BookLayout.astro';
+
+const entry = await getEntry('books', 'book-01/preface');
+if (!entry) throw new Error('Missing book-01/preface.mdx');
+const { Content, headings } = await render(entry);
+---
+
+<BookLayout
+  bookId="book-01"
+  title={entry.data.title}
+  subtitle={entry.data.subtitle}
+  description={entry.data.description}
+  kicker="Book I · Preface"
+  readingTime={entry.data.readingTime}
+  pythonVersion={entry.data.pythonVersion}
+  activeSection="preface"
+  headings={headings}
+  prev={{ label: 'Book I Overview & Syllabus', href: '/book-01/' }}
+  next={{ label: 'Chapter 1: Thinking in Objects', href: '/book-01/chapter-01/' }}
+>
+  <Content />
+</BookLayout>

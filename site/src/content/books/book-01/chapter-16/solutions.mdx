@@ -1,0 +1,152 @@
+---
+title: "Chapter 16 Solutions"
+subtitle: "Annotated reference answers, verified implementations, and complexity analyses for all six exercises."
+bookId: "book-01"
+chapterId: "B01-C16"
+chapterNumber: 16
+part: "Part IV — Objects as Data Structures"
+section: "solutions"
+readingTime: "14 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 16 exercises: dual-stack tracing, bracket balancing, O(n^2) queue fixes, bounded deque RecentLog[T], in-place linked list reversal, and snapshot vs. delta memory analysis."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Check invariants first, syntax second">
+  Your implementations do not need to match line-for-line—focus on whether your complexity guarantees, empty guards, and invariants hold under edge cases.
+</Callout>
+
+---
+
+### Solution 1 — Trace Dual-Stack State by Hand
+
+| Step | Operation | `ed.text` | `undo_depth` | `redo_depth` |
+|---|---|---|---|---|
+| Init | `TextEditor("Room ")` | `"Room "` | `0` | `0` |
+| `(1)` | `insert("101")` | `"Room 101"` | `1` | `0` |
+| `(2)` | `insert(" OK")` | `"Room 101 OK"` | `2` | `0` |
+| `(3)` | `undo()` | `"Room 101"` | `1` | `1` |
+| `(4)` | `undo()` | `"Room "` | `0` | `2` |
+| `(5)` | `redo()` | `"Room 101"` | `1` | `1` |
+| `(6)` | `delete_last(2)` | `"Room 1"` | `2` | **`0`** *(cleared!)* |
+| `(7)` | `insert("05")` | `"Room 105"` | `3` | `0` |
+
+Notice step `(6)`: because `delete_last(2)` creates a brand-new edit timeline from `"Room 101"`, `_redo_stack` immediately clears the orphaned `insert(" OK")` command.
+
+---
+
+### Solution 2 — Balanced Brackets Validator With `Stack[str]`
+
+```python title="brackets.py"
+from generic_stack import Stack
+
+OPENERS = {"(", "[", "{"}
+CLOSER_TO_OPENER = {")": "(", "]": "[", "}": "{"}
+
+
+def is_balanced(expression: str) -> bool:
+    stack: Stack[str] = Stack()
+    for ch in expression:
+        if ch in OPENERS:
+            stack.push(ch)
+        elif ch in CLOSER_TO_OPENER:
+            if stack.is_empty() or stack.pop() != CLOSER_TO_OPENER[ch]:
+                return False
+    return stack.is_empty()
+```
+
+- **Time complexity:** `O(n)` — each character is inspected once, and each bracket is pushed/popped at most once in `O(1)`.
+- **Auxiliary space:** `O(n)` worst case (e.g., all opening brackets `"(((("`).
+- Returning `stack.is_empty()` at the end catches unclosed openers like `"((("`.
+
+---
+
+### Solution 3 — Spot the Hidden Quadratic Loop
+
+1. **Complexity:** **`O(n^2)` time**. Each of the `n` iterations calls `pending.pop(0)`, shifting `n - 1`, `n - 2`, ..., `1` pointers leftwards—totaling `n(n - 1) / 2` shifts.
+2. **Version A (`collections.deque`, `O(n)` time — best when work can enqueue more work):**
+
+```python
+from collections import deque
+
+
+def process_events_queue(events: list[str]) -> list[str]:
+    processed: list[str] = []
+    pending = deque(events)
+    while pending:
+        item = pending.popleft()  # O(1)!
+        processed.append(item.upper())
+    return processed
+```
+
+3. **Version B (direct comprehension, `O(n)` time — cleanest when input is fixed):**
+
+```python
+def process_events_simple(events: list[str]) -> list[str]:
+    return [item.upper() for item in events]
+```
+
+---
+
+### Solution 4 — Bounded Sliding-Window Queue (`RecentLog[T]`)
+
+```python title="recent_log.py"
+from collections import deque
+
+
+class RecentLog[T]:
+    """Fixed-capacity ring buffer keeping the most recent `capacity` items."""
+
+    def __init__(self, capacity: int) -> None:
+        if capacity <= 0:
+            raise ValueError("capacity must be positive.")
+        self._capacity = capacity
+        self._entries: deque[T] = deque(maxlen=capacity)
+
+    @property
+    def capacity(self) -> int:
+        return self._capacity
+
+    def record(self, entry: T) -> None:
+        self._entries.append(entry)
+
+    def snapshot(self) -> tuple[T, ...]:
+        return tuple(self._entries)
+
+    def __len__(self) -> int:
+        return len(self._entries)
+```
+
+- `record()` is strict **`O(1)`** time and bounded **`O(capacity)`** space because `deque(maxlen=capacity)` drops the oldest element automatically in C when full.
+- Returning `tuple(self._entries)` in `snapshot()` protects encapsulation so callers cannot mutate the internal deque.
+
+---
+
+### Solution 5 — In-Place Reversal of `SinglyLinkedList[T]`
+
+```python title="reverse_method.py"
+def reverse(self) -> None:
+    """Reverse node links in place in O(n) time and O(1) extra space."""
+    prev: Node[T] | None = None
+    current = self._head
+    while current is not None:
+        nxt = current.next
+        current.next = prev
+        prev = current
+        current = nxt
+    self._head = prev
+```
+
+Why every edge case works without special `if` branches:
+- **Empty list:** `current` is `None`, loop never runs, `self._head` stays `None`.
+- **Single node:** `nxt` is `None`, `current.next = None`, `prev` becomes that node, `self._head` points back to the same node.
+- **Multi-node list:** Each `next` arrow flips cleanly one node at a time, and `self._size` remains unchanged.
+
+---
+
+### Solution 6 — Engineering Trade-Off: Full Snapshots vs. Delta Commands
+
+1. **Snapshot memory cost:** Storing 500 full copies of a 1 MB string consumes roughly **~500 MB** (or up to ~1 GB if both `before` and `after` hold distinct copies—though adjacent commands share identical string object references in Python when `cmd_k.after is cmd_{k+1}.before`, still ~500 MB!).
+2. **Delta commands:** Storing `(op="insert", pos=4201, text="a")` consumes only ~100 bytes per edit—**~50 KB total** for 500 edits (**10,000x smaller**). Applying/undoing a delta on an immutable Python `str` still creates a new string of length `L` (`O(L)`), which is why production editors pair delta commands with a **gap buffer**, **rope**, or **piece table**.
+3. **When snapshots win:** For small payloads (form states, short notes, configuration drafts, game boards of a few kilobytes), full immutable snapshots are drastically simpler, eliminate subtle inverse-delta bugs, and make debugging trivial. Always choose the simplest design whose memory profile comfortably fits your workload!

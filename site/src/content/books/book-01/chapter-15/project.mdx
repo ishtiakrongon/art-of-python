@@ -1,0 +1,201 @@
+---
+title: "Chapter 15 Project: Mini Declarative Validation Framework"
+subtitle: "Replace repetitive @property boilerplate with reusable typed Data Descriptors, __init_subclass__ field discovery, and a compact __slots__ variant."
+bookId: "book-01"
+chapterId: "B01-C15"
+chapterNumber: 15
+part: "Part III — Modern Typed Python & The Data Model"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project building NonEmptyString and BoundedInt data descriptors, ValidatedModel with __init_subclass__, RoomBooking and SlottedRoomBooking models, and pytest verification."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building a **Mini Declarative Validation Framework** (`validator.py`) that replaces 50+ lines of repetitive `@property` setters with crisp, reusable class-level descriptors—working identically for both regular and `__slots__`-backed models.
+
+### Functional & Architectural Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | `NonEmptyString(max_length=80)` data descriptor using `__set_name__`, rejecting non-`str`, blank strings, and over-length strings while stripping whitespace. |
+| **R2** | `BoundedInt(min_value, max_value)` data descriptor rejecting `bool`, non-`int`, and out-of-range integers (`TypeError` vs. `ValueError`). |
+| **R3** | Both descriptors use `@overload` on `__get__` so class access (`RoomBooking.nights`) returns the descriptor while instance access (`booking.nights`) is statically typed as `str` / `int`! |
+| **R4** | `ValidatedModel` base uses `__init_subclass__` (zero metaclasses!) to collect declared descriptor fields into `_validated_fields`, providing automatic `__repr__` and `to_dict()`. |
+| **R5** | Support **both** `RoomBooking` (standard `__dict__`) and `SlottedRoomBooking` (`__slots__`, zero `__dict__`, >5x smaller memory footprint) with the exact same descriptor classes. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch15_validator
+cd D:\python-practice\ch15_validator
+```
+
+Create `validator.py` and `test_validator.py`.
+
+---
+
+## Milestone 1: The "Before" Pain — Manual `@property` Boilerplate
+
+**Goal:** Start by seeing the exact maintenance burden we are eliminating: four fields requiring 45 lines of copy-pasted getter/setter boilerplate.
+
+<CodeFile
+  src="book-01/ch-15/project/m1_manual_properties.py"
+  title="validator.py (Milestone 1 — Baseline)"
+  mark={[15, 25, 35, 46]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python validator.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Hana Sato in R-301 for 3 nights
+```
+
+Every time you add a new validated field (e.g. `floor` or `rate_code`), you must paste another 10 lines of `@property` + `@setter`!
+
+---
+
+## Milestone 2: Reusable Typed Data Descriptors
+
+**Goal:** Extract `NonEmptyString` and `BoundedInt` once using `__set_name__`, `@overload` on `__get__`, and `setattr(instance, self._storage_name, ...)`. Watch `RoomBooking` shrink from 50 lines to 12 declarative lines!
+
+<CodeFile
+  src="book-01/ch-15/project/m2_reusable_descriptors.py"
+  title="validator.py (Milestone 2)"
+  ins={[14, 19, 22, 31, 80, 81, 82, 83]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python validator.py
+```
+
+Expected output:
+
+```text frame="terminal"
+b1: Hana Sato (R-301, 3n)
+b2: Kenji Mori (R-204, 5n)
+```
+
+Notice `b1` and `b2` stay 100% isolated because values live on each `instance` (`_guest_name`, `_nights`), never on the descriptor!
+
+---
+
+## Milestone 3: Compact `__slots__` Variant
+
+**Goal:** Prove that because our descriptors use `getattr`/`setattr` instead of hardcoding `instance.__dict__[...]`, they work **out of the box** on a slotted class with zero `__dict__` overhead!
+
+<CodeFile
+  src="book-01/ch-15/project/m3_slotted_descriptors.py"
+  title="validator.py (Milestone 3)"
+  ins={[77, 80, 82, 83, 84, 85]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python validator.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Slotted booking: Hana Sato R-301 4
+Has __dict__? False
+```
+
+---
+
+## Milestone 4: Complete Declarative Framework With `__init_subclass__`
+
+**Goal:** Add `ValidatedModel` using `__slots__ = ()` and `__init_subclass__` so every subclass automatically gets `_validated_fields`, `__repr__`, and `to_dict()`—and measure the real byte-for-byte memory savings between `RoomBooking` and `SlottedRoomBooking`.
+
+<CodeFile
+  src="book-01/ch-15/project/validator.py"
+  title="validator.py (Complete Reference)"
+  ins={[95, 98, 101, 113, 140]}
+/>
+
+Run the complete framework demo:
+
+```powershell title="PowerShell"
+uv run python validator.py
+```
+
+Exact expected output on Python 3.14:
+
+```text frame="terminal"
+DECLARATIVE VALIDATION DEMO
+----------------------------------------------------
+Standard: RoomBooking(guest_name='Hana Sato', room_code='R-301', nights=3, guests=2)
+Slotted:  SlottedRoomBooking(guest_name='Kenji Mori', room_code='R-204', nights=5, guests=1)
+Fields:   ('guest_name', 'room_code', 'nights', 'guests')
+As dict:  {'guest_name': 'Kenji Mori', 'room_code': 'R-204', 'nights': 5, 'guests': 1}
+Memory:   standard=344B vs slotted=64B
+```
+
+<Callout kind="checkpoint" title="Why ValidatedModel Also Declares __slots__ = ()">
+  Look at line 98: <code>__slots__ = ()</code> on <code>ValidatedModel</code> is crucial! Without it, Python would give <code>ValidatedModel</code> an implicit <code>__dict__</code>, which <code>SlottedRoomBooking</code> would inherit—silently undoing our 5x memory savings!
+</Callout>
+
+---
+
+## Step 5: Automated Verification With `pytest`
+
+Create `test_validator.py` beside `validator.py`:
+
+```python title="test_validator.py"
+import pytest
+from validator import BoundedInt, RoomBooking, SlottedRoomBooking
+
+
+def test_instances_are_isolated_and_serialized() -> None:
+    b1 = RoomBooking("  Hana Sato ", "R-301", 3, 2)
+    b2 = RoomBooking("Kenji Mori", "R-204", 5, 1)
+    assert b1.guest_name == "Hana Sato"
+    assert b2.guest_name == "Kenji Mori"
+    assert isinstance(RoomBooking.nights, BoundedInt)
+    assert b1.to_dict()["nights"] == 3
+
+
+def test_validation_guards_construction_and_mutation() -> None:
+    b = RoomBooking("Hana", "R-301", 3, 2)
+    with pytest.raises(ValueError):
+        b.nights = 31
+    assert b.nights == 3  # Validate-before-mutate preserved!
+
+    with pytest.raises(TypeError):
+        RoomBooking("Hana", "R-301", True, 2)  # type: ignore[arg-type]
+
+
+def test_slotted_variant_has_no_dict_and_rejects_typos() -> None:
+    s = SlottedRoomBooking("Hana", "R-301", 2, 1)
+    assert not hasattr(s, "__dict__")
+    with pytest.raises(AttributeError):
+        s.gurst_name = "Typo"  # type: ignore[attr-defined]
+```
+
+Run verification:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Add a third descriptor **`OneOf(choices: Iterable[str])`** (storing `frozenset(choices)` and validating membership in `O(1)` average time), attach `room_tier = OneOf(("Standard", "Deluxe", "Suite"))` onto a new `ValidatedModel` subclass (extending `ValidatedModel.__init_subclass__` to discover any descriptor via `hasattr(attr_val, "__set__")` instead of hardcoding a tuple of descriptor classes!), and prove it works with pytest!

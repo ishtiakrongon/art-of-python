@@ -1,0 +1,163 @@
+---
+title: "Chapter 3 Solutions"
+subtitle: "Annotated reference solutions, verified code, and design explanations for all six Chapter 3 exercises."
+bookId: "book-01"
+chapterId: "B01-C03"
+chapterNumber: 3
+part: "Part I — Foundations of Objects"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 3: bound method trace, @classmethod bug fixes, subclass-safe DateRange, refactoring @staticmethod abuse, callback binding, and method-type design judgment."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Verify subclass behavior, not just base-class behavior">
+  Whenever you write a <code>@classmethod</code> constructor, test it with a tiny 2-line subclass in <code>pytest</code>. That single habit catches hardcoded base-class bugs immediately!
+</Callout>
+
+---
+
+### Solution 1 — Bound Method Detective
+
+**Exact output:**
+
+```text frame="terminal"
+fn(5) -> 15
+c1.value: 15
+c2.value: 100
+same __func__? True
+same __self__? False
+```
+
+**Why:**
+- `fn = c1.bump` creates a bound method whose `__self__` is `c1` and whose `__func__` is `Counter.bump`.
+- Calling `fn(5)` executes `Counter.bump(c1, 5)`, updating `c1.value` to `15` while `c2.value` stays `100`.
+- Both `c1.bump` and `c2.bump` wrap the **same** underlying class function (`__func__` is `True`), bound to **different** instances (`__self__` is `False`).
+
+---
+
+### Solution 2 — Bug Hunt: Broken Alternative Constructors
+
+**The three bugs:**
+1. **Missing `cls` in `from_colon_text(text: str)`:** Python automatically passes the class as arg #1, so calling `HotelBooking.from_colon_text(...)` immediately crashes with `TypeError: takes 1 positional argument but 2 were given`.
+2. **Hardcoded `HotelBooking(...)` instead of `cls(...)`:** Calling `VipBooking.from_colon_text(...)` would silently return a plain `HotelBooking` with `currency="JPY"` instead of a `VipBooking` with `currency="USD"`.
+3. **`@staticmethod` on `total_cost(self)`:** `@staticmethod` disables `self` binding! Calling `booking.total_cost()` crashes with `TypeError: total_cost() missing 1 required positional argument: 'self'`.
+
+**Repaired implementation:**
+
+```python title="fixed_booking.py"
+from typing import ClassVar, Self
+
+
+class HotelBooking:
+    default_currency: ClassVar[str] = "JPY"
+
+    def __init__(self, guest: str, nights: int, rate: int) -> None:
+        self.guest = guest
+        self.nights = nights
+        self.rate = rate
+        self.currency = self.default_currency
+
+    @classmethod
+    def from_colon_text(cls, text: str) -> Self:
+        guest, nights, rate = text.split(":")
+        return cls(guest.strip(), int(nights), int(rate))
+
+    def total_cost(self) -> int:
+        return self.nights * self.rate
+
+
+class VipBooking(HotelBooking):
+    default_currency: ClassVar[str] = "USD"
+```
+
+---
+
+### Solution 3 — Subclass-Safe `DateRange` & `HotelStay`
+
+```python title="date_range.py"
+from datetime import date
+from typing import Self
+
+
+class DateRange:
+    def __init__(self, start: date, end: date) -> None:
+        if end < start:
+            raise ValueError("end date must not precede start date.")
+        self.start = start
+        self.end = end
+
+    def days(self) -> int:
+        return (self.end - self.start).days + 1
+
+    @classmethod
+    def from_iso_pair(cls, start_iso: str, end_iso: str) -> Self:
+        return cls(date.fromisoformat(start_iso), date.fromisoformat(end_iso))
+
+    @classmethod
+    def single_day(cls, day_iso: str) -> Self:
+        return cls.from_iso_pair(day_iso, day_iso)
+
+
+class HotelStay(DateRange):
+    def nights(self) -> int:
+        return (self.end - self.start).days
+```
+
+**Matching `pytest` test:**
+
+```python title="test_date_range.py"
+import pytest
+from date_range import DateRange, HotelStay
+
+
+def test_subclass_alternative_constructors() -> None:
+    stay = HotelStay.from_iso_pair("2026-05-01", "2026-05-04")
+    assert type(stay) is HotelStay
+    assert stay.days() == 4
+    assert stay.nights() == 3
+
+    one_day = DateRange.single_day("2026-05-10")
+    assert one_day.days() == 1
+
+    with pytest.raises(ValueError):
+        DateRange.from_iso_pair("2026-05-10", "2026-05-01")
+```
+
+---
+
+### Solution 4 — Refactoring `@staticmethod` Abuse
+
+```python title="isbn_utils.py"
+def strip_hyphens(isbn: str) -> str:
+    return isbn.replace("-", "").strip()
+
+
+def is_isbn13(isbn: str) -> bool:
+    digits = strip_hyphens(isbn)
+    return len(digits) == 13 and digits.isdigit()
+```
+
+- **Two advantages:**
+  1. **Zero redundant ceremony:** Callers write `is_isbn13(code)` instead of `ISBNTools.is_isbn13(code)`, and internal calls don't have to prefix `ISBNTools.`.
+  2. **Clean module-level composability:** Each helper can be imported directly (`from isbn_utils import is_isbn13`) without instantiating or importing a dummy namespace class.
+- **When `@staticmethod` *is* justified:** When a stateless helper represents a policy hook on a base class that subclasses are meant to override (such as `LibraryPolicy.is_valid_card_id` overridden by `ResearchLibraryPolicy.is_valid_card_id`).
+
+---
+
+### Solution 5 — Bound Methods as Callbacks
+
+1. **`apply_all(codes, hana.borrow)` works** because `hana.borrow` is a bound method object that already holds `__self__ = hana`. Inside `apply_all`, calling `action(item)` passes `item` as `book_code` while Python automatically prepends `hana` as `self`—matching `Callable[[str], None]` cleanly!
+2. **Passing `LibraryCard.borrow` fails** with `TypeError: LibraryCard.borrow() missing 1 required positional argument: 'book_code'`. Why? Because `LibraryCard.borrow` is an unbound plain function expecting **two** arguments `(self, book_code)`. When `apply_all` passes only one argument (`item`), Python binds `item` to `self` and complains that `book_code` is missing!
+
+---
+
+### Solution 6 — Choose the Right Construct
+
+1. **`cancel()` → Instance method.** Reads and mutates this specific ticket's status and refund state (`self`).
+2. **`from_json_str(raw_json)` → `@classmethod` returning `Self`.** Alternative constructor that must instantiate `cls(...)` so `SeasonPass.from_json_str(...)` returns a `SeasonPass`.
+3. **`format_seat_label(row, col)` → Plain module-level function.** Stateless formatting helper shared across multiple domain concepts (seat maps, tickets, receipts) with no need for subclass override.
+4. **`is_valid_promo_code(code)` → `@staticmethod`.** Stateless validation hook deliberately attached to `BasePricingPolicy` so `StudentPricingPolicy` can override it polymorphically.
+5. **`total_revenue(tickets)` → Plain module-level function.** Stateless aggregation over a collection of `Ticket` objects—putting it on a single `Ticket` instance would violate cohesion.

@@ -1,0 +1,219 @@
+---
+title: "Chapter 18 Capstone: Hotel Housekeeping Task Manager"
+subtitle: "Assemble a complete, multi-module Python 3.14 package with strict state transitions, Protocol repositories, JSON persistence, heapq prioritization, and dual-backend pytest verification."
+bookId: "book-01"
+chapterId: "B01-C18"
+chapterNumber: 18
+part: "Part V — Book I Capstone Synthesis"
+section: "project"
+readingTime: "30 min build"
+pythonVersion: "Python 3.14"
+description: "Complete Book I Capstone project walkthrough: build the housekeeping package (domain, repository, service, cli, __init__, __main__) and verify both InMemory and JSON adapters with pytest."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Capstone Brief & Package Layout
+
+Congratulations on reaching the **Book I Capstone**! You are building the **Hotel Housekeeping Task Manager** (`housekeeping/`), a clean, zero-framework Python 3.14 package that unifies encapsulation, `StrEnum` state machines, domain exceptions, `Protocol` dependency inversion, `heapq` prioritization, `pathlib` JSON persistence, and fixture-based testing.
+
+### Capstone Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Enforce the strict **5-state room lifecycle**: `DIRTY -> ASSIGNED -> IN_PROGRESS -> INSPECTING -> CLEAN`, plus supervisor rework `INSPECTING -> DIRTY` (requiring a non-blank reason and clearing `assigned_to`). |
+| **R2** | Reject illegal transitions (`InvalidTransitionError`), duplicate rooms (`DuplicateRoomTaskError`), unknown rooms (`TaskNotFoundError`), and corrupt storage (`PersistenceError`) **without partial state corruption**. |
+| **R3** | Invert persistence behind `TaskRepository` (`Protocol`) with two interchangeable implementations: `InMemoryTaskRepository` and `JsonTaskRepository(Path)`. |
+| **R4** | Provide `HousekeepingService.priority_queue(include_clean=False)` using `heapq` keyed by `(priority, room_number, task)` for deterministic dispatch ordering. |
+| **R5** | Keep `cli.py` thin (presentation & wiring only) and verify every service contract against **both** repositories via a parametrized `pytest` fixture. |
+
+### Local Workspace Layout (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch18_capstone\housekeeping
+cd D:\python-practice\ch18_capstone
+```
+
+Create this exact package structure:
+
+```text frame="none"
+ch18_capstone/
+  housekeeping/
+    __init__.py      # Clean public package exports
+    __main__.py      # Enables `uv run python -m housekeeping`
+    domain.py        # Pure entities, state machine, domain exceptions
+    repository.py    # TaskRepository Protocol + InMemory & JSON adapters
+    service.py       # HousekeepingService use cases + heapq queue
+    cli.py           # Board formatter & shift demonstration
+  test_housekeeping.py
+```
+
+---
+
+## Step 1: Build the Pure Domain Core (`housekeeping/domain.py`)
+
+**Goal:** Write all business rules, state machine transitions, read-only properties, and explicit `to_record()` / `from_record()` validation with **zero** imports of `json`, `pathlib`, or CLI code.
+
+<CodeFile
+  src="book-01/ch-18/project/housekeeping/domain.py"
+  title="housekeeping/domain.py"
+  mark={[12, 32, 43, 52, 100, 109]}
+/>
+
+<Callout kind="checkpoint" title="Invariant Audit on domain.py">
+  Check <code>assign()</code> and <code>reject_inspection()</code>: both validate inputs AND execute <code>self._transition_to(...)</code> <strong>before</strong> modifying <code>self._assigned_to</code> or <code>self._notes</code>. Even if an exception is raised, the entity remains 100% consistent!
+</Callout>
+
+---
+
+## Step 2: Build the Repository Boundary (`housekeeping/repository.py`)
+
+**Goal:** Define the structural `TaskRepository` `Protocol` and implement both `InMemoryTaskRepository` and `JsonTaskRepository(path: Path)`. Notice how `JsonTaskRepository` catches `(OSError, json.JSONDecodeError)` and schema `ValueError`s and translates them cleanly into `PersistenceError`.
+
+<CodeFile
+  src="book-01/ch-18/project/housekeeping/repository.py"
+  title="housekeeping/repository.py"
+  mark={[12, 24, 42]}
+/>
+
+---
+
+## Step 3: Build the Application Service (`housekeeping/service.py`)
+
+**Goal:** Coordinate domain operations and persistence inside `HousekeepingService`, depending **only** on `TaskRepository`—never on `InMemoryTaskRepository` or `JsonTaskRepository`! Notice also how `priority_queue()` puts Chapter 17's `heapq` tie-breaking straight to work.
+
+<CodeFile
+  src="book-01/ch-18/project/housekeeping/service.py"
+  title="housekeeping/service.py"
+  mark={[18, 29, 41, 73]}
+/>
+
+---
+
+## Step 4: Wire the Thin CLI & Package Entry Points
+
+Create `housekeeping/cli.py`, `housekeeping/__init__.py`, and `housekeeping/__main__.py`:
+
+<CodeFile
+  src="book-01/ch-18/project/housekeeping/cli.py"
+  title="housekeeping/cli.py"
+  mark={[10, 36]}
+/>
+
+<CodeFile
+  src="book-01/ch-18/project/housekeeping/__init__.py"
+  title="housekeeping/__init__.py"
+/>
+
+<CodeFile
+  src="book-01/ch-18/project/housekeeping/__main__.py"
+  title="housekeeping/__main__.py"
+/>
+
+Run the complete package from `ch18_capstone/` in PowerShell:
+
+```powershell title="PowerShell"
+uv run python -m housekeeping
+```
+
+Exact expected output:
+
+```text frame="terminal"
+SAKURA HOTEL — HOUSEKEEPING SHIFT BOARD
+====================================================================
+ROOM   | PRI  | STATUS       | STAFF          | NOTES
+--------------------------------------------------------------------
+501    | P1   | CLEAN        | Hana Sato      | VIP early check-in
+302    | P2   | IN_PROGRESS  | Kenji Mori     | Checkout turnover
+204    | P3   | DIRTY        | -              | Standard stayover
+====================================================================
+Total displayed: 3
+Summary -> DIRTY: 1 | IN_PROGRESS: 1 | CLEAN: 1
+```
+
+Notice why `housekeeping/__init__.py` deliberately does **not** import `cli.py`: keeping the CLI presentation module out of package-level initialization prevents Python's `runpy` double-import warning when running `python -m housekeeping.cli` and keeps library consumers free of presentation imports!
+
+---
+
+## Step 5: Verify Both Backends With Parametrized `pytest` Fixtures
+
+Create `test_housekeeping.py` at the root of `ch18_capstone/`:
+
+```python title="test_housekeeping.py"
+import json
+from pathlib import Path
+
+import pytest
+from housekeeping import (
+    DuplicateRoomTaskError,
+    HousekeepingService,
+    InMemoryTaskRepository,
+    InvalidTransitionError,
+    JsonTaskRepository,
+    PersistenceError,
+    TaskNotFoundError,
+    TaskStatus,
+)
+from housekeeping.cli import run_shift_demo
+
+
+@pytest.fixture(params=["memory", "json"])
+def service(request: pytest.FixtureRequest, tmp_path: Path) -> HousekeepingService:
+    if request.param == "memory":
+        return HousekeepingService(InMemoryTaskRepository())
+    return HousekeepingService(JsonTaskRepository(tmp_path / "tasks.json"))
+
+
+def test_full_room_lifecycle(service: HousekeepingService) -> None:
+    service.create_task("501", priority=1, notes="VIP check-in")
+    service.assign_task("501", "Hana Sato")
+    service.start_task("501")
+    service.submit_for_inspection("501")
+    cleaned = service.approve_task("501")
+    assert cleaned.status == TaskStatus.CLEAN
+
+
+def test_illegal_transition_preserves_existing_assignee(
+    service: HousekeepingService,
+) -> None:
+    service.create_task("401", priority=2)
+    service.assign_task("401", "Hana Sato")
+
+    with pytest.raises(InvalidTransitionError):
+        service.assign_task("401", "Kenji Mori")
+
+    current = service.priority_queue()[0]
+    assert current.assigned_to == "Hana Sato"
+    assert current.status == TaskStatus.ASSIGNED
+
+
+def test_corrupt_json_raises_persistence_error(tmp_path: Path) -> None:
+    store = tmp_path / "corrupt.json"
+    store.write_text("{not valid json", encoding="utf-8")
+    repo = JsonTaskRepository(store)
+    with pytest.raises(PersistenceError):
+        repo.list_all()
+
+
+def test_cli_shift_demo_renders_summary() -> None:
+    svc = HousekeepingService(InMemoryTaskRepository())
+    board = run_shift_demo(svc)
+    assert "SAKURA HOTEL" in board
+    assert "Summary -> DIRTY: 1 | IN_PROGRESS: 1 | CLEAN: 1" in board
+```
+
+Run your full engineering check suite:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Capstone Extension
+
+Before wrapping up with the Chapter 18 Exercises, take your capstone one step closer to production durability:
+- Upgrade `JsonTaskRepository._write_all()` to perform an **atomic temp-file write + replace** (`tmp_path = self._path.with_suffix(".json.tmp")`, write UTF-8 text, then `tmp_path.replace(self._path)`) so a power loss mid-write can never leave a half-written, corrupt `tasks.json` file on disk!

@@ -1,0 +1,153 @@
+---
+title: "Chapter 8 Solutions"
+subtitle: "Annotated reference answers, verified code, and MRO explanations for all six Chapter 8 exercises."
+bookId: "book-01"
+chapterId: "B01-C08"
+chapterNumber: 8
+part: "Part II — Collaborating Objects & Design Seams"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 8: C3 MRO trace, inconsistent MRO fix, cooperative **kwargs diamond __init__, DictExportMixin, RedactWordTransform, and mixin-to-pipeline design."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Verify MRO chains interactively">
+  Whenever you encounter multiple inheritance in real codebases, running <code>[c.__name__ for c in Cls.__mro__]</code> in Python removes all guesswork immediately.
+</Callout>
+
+---
+
+### Solution 1 — Predict `__mro__` and Output
+
+**Exact output:**
+
+```text frame="terminal"
+['D', 'B', 'C', 'A', 'object']
+['D', 'B', 'C', 'A']
+```
+
+**Why:** C3 Linearization places `D` first, then `B` before `C` (preserving declaration order), then their shared base `A` once, then `object`. When `B.run()` calls `super().run()`, it delegates to the *next* class in `D.__mro__`, which is `C`—not `A`!
+
+---
+
+### Solution 2 — Inconsistent MRO Crash
+
+1. **Exception:** `TypeError: Cannot create a consistent method resolution order (MRO) for bases Service, LoggedService`.
+2. **Why:** `LoggedService(Service)` requires `LoggedService` to appear *before* `Service` (children before parents). Listing `(Service, LoggedService)` asks Python to put `Service` *before* `LoggedService`—a logical contradiction!
+3. **Fix:** Put the more specialized class first (`class FixedService(LoggedService): pass`—you don't even need `Service` listed redundantly since `LoggedService` already inherits from it!).
+
+---
+
+### Solution 3 — Cooperative Diamond `__init__` With `**kwargs`
+
+```python title="fixed_diamond_init.py"
+class BaseRecord:
+    def __init__(self, *, record_id: str) -> None:
+        self.record_id = record_id
+        self.init_count = getattr(self, "init_count", 0) + 1
+
+
+class AuditedRecord(BaseRecord):
+    def __init__(self, *, auditor: str, **kwargs: str) -> None:
+        super().__init__(**kwargs)
+        self.auditor = auditor
+
+
+class TaggedRecord(BaseRecord):
+    def __init__(self, *, tag: str, **kwargs: str) -> None:
+        super().__init__(**kwargs)
+        self.tag = tag
+
+
+class FullRecord(AuditedRecord, TaggedRecord):
+    pass
+
+
+rec = FullRecord(record_id="R-1", auditor="Hana", tag="VIP")
+assert rec.init_count == 1
+assert (rec.record_id, rec.auditor, rec.tag) == ("R-1", "Hana", "VIP")
+```
+
+Notice how awkward `**kwargs` plumbing gets once multiple classes need their own `__init__` arguments—another strong argument for keeping mixins **stateless** and preferring composition!
+
+---
+
+### Solution 4 — Stateless `DictExportMixin`
+
+```python title="export_mixin.py"
+class DictExportMixin:
+    """Stateless mixin exporting public instance attributes."""
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            key: value
+            for key, value in vars(self).items()
+            if not key.startswith("_")
+        }
+
+
+class Room(DictExportMixin):
+    def __init__(self, room_id: str, floor: int, internal_note: str) -> None:
+        self.room_id = room_id
+        self.floor = floor
+        self._internal_note = internal_note
+
+
+class Guest(DictExportMixin):
+    def __init__(self, guest_id: str, name: str) -> None:
+        self.guest_id = guest_id
+        self.name = name
+```
+
+---
+
+### Solution 5 — `RedactWordTransform` & Immutable `with_step`
+
+```python title="redact_extension.py"
+from typing import override
+from notifications import NotificationPipeline, TextTransform
+
+
+class RedactWordTransform(TextTransform):
+    def __init__(self, secret: str, replacement: str = "***") -> None:
+        if not secret:
+            raise ValueError("secret must not be empty.")
+        self.secret = secret
+        self.replacement = replacement
+
+    @override
+    def transform(self, text: str) -> str:
+        return text.replace(self.secret, self.replacement)
+```
+
+And on `NotificationPipeline`:
+
+```python
+    def with_step(self, step: TextTransform) -> NotificationPipeline:
+        return NotificationPipeline([*self._steps, step])
+```
+
+Returning a new `NotificationPipeline` lets a base hotel pipeline (`base = NotificationPipeline([CollapseWhitespaceTransform()])`) be branched safely into `pager_pipe = base.with_step(TruncateTransform(32))` without mutating `base`.
+
+---
+
+### Solution 6 — Refactoring the 5-Class Export Mixin Stack
+
+1. **Three concrete fragility risks:**
+   - **Silent order-inversion danger:** In cryptography, *compress-then-encrypt* vs. *encrypt-then-compress* has huge security and ratio consequences; with mixins, swapping two base classes silently flips execution order, and inside-out `super()` wrapping makes the actual order non-obvious.
+   - **Hidden method & attribute collisions:** Five classes share one `self.__dict__` namespace—two mixins accidentally naming a helper `_buffer` or `process()` silently collide.
+   - **Impossible runtime variation & awkward testing:** Exporting an unencrypted debug CSV for local QA requires declaring yet another subclass, and testing `EncryptAesMixin` in isolation requires fabricating a dummy parent class.
+2. **Composition pipeline redesign:**
+
+```python
+export_pipeline = BytePipeline([
+    CsvSerializer(),
+    HeaderPrepender("INVOICE-V2"),
+    GzipCompressor(),
+    AesEncryptor(key_provider),
+])
+```
+
+Execution order reads cleanly top-to-bottom, each stage has a crisp input/output contract, and unit tests exercise each stage in complete isolation.

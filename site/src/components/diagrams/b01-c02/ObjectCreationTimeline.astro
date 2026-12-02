@@ -1,0 +1,69 @@
+---
+---
+<svg viewBox="0 0 820 310" width="820" height="310" role="img" aria-labelledby="f02-1-title f02-1-desc">
+  <title id="f02-1-title">Python Object Creation Timeline: __new__ then __init__</title>
+  <desc id="f02-1-desc">Four-stage horizontal pipeline showing Student("Hana Sato", "S-101") invoking __new__ to allocate an empty object, then __init__ to populate instance __dict__, and finally returning the bound object reference to the caller.</desc>
+  <defs>
+    <marker id="arr-f02-1-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f02-1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Stage 0: Call Expression Banner -->
+  <rect x="210" y="14" width="400" height="40" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="410" y="39" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="700" fill="var(--svg-accent)">hana = Student("Hana Sato", "S-101")</text>
+
+  <!-- Arrow down to Step 1 -->
+  <path d="M 270 54 L 136 86" fill="none" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#arr-f02-1-acc)" />
+
+  <!-- Step 1: __new__ -->
+  <rect x="16" y="92" width="240" height="162" rx="12" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <rect x="16" y="92" width="240" height="32" rx="12" fill="var(--svg-violet-soft)" />
+  <rect x="16" y="112" width="240" height="12" fill="var(--svg-violet-soft)" />
+  <text x="136" y="113" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-violet)">STEP 1 · __new__(cls, ...)</text>
+
+  <text x="32" y="144" font-family="var(--font-body)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">Allocates raw object in heap</text>
+  <rect x="30" y="156" width="212" height="58" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="42" y="176" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">type:     Student</text>
+  <text x="42" y="196" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-violet)">__dict__: {"{}"}</text>
+  <text x="32" y="236" font-family="var(--font-body)" font-size="11" fill="var(--svg-muted)">Returns new empty instance</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="256" y1="173" x2="286" y2="173" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f02-1-acc)" />
+
+  <!-- Step 2: __init__ -->
+  <rect x="292" y="92" width="256" height="162" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <rect x="292" y="92" width="256" height="32" rx="12" fill="var(--svg-accent-soft)" />
+  <rect x="292" y="112" width="256" height="12" fill="var(--svg-accent-soft)" />
+  <text x="420" y="113" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">STEP 2 · __init__(self, ...)</text>
+
+  <text x="308" y="144" font-family="var(--font-body)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">Populates instance state</text>
+  <rect x="306" y="156" width="228" height="68" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="318" y="175" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">"name":       "Hana Sato"</text>
+  <text x="318" y="194" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">"student_id": "S-101"</text>
+  <text x="318" y="213" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">"scores":     []</text>
+  <text x="308" y="242" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">Always returns None</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="548" y1="173" x2="578" y2="173" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f02-1-em)" />
+
+  <!-- Step 3: Returned to Caller -->
+  <rect x="584" y="92" width="220" height="162" rx="12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="584" y="92" width="220" height="32" rx="12" fill="var(--svg-emerald-soft)" />
+  <rect x="584" y="112" width="220" height="12" fill="var(--svg-emerald-soft)" />
+  <text x="694" y="113" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">STEP 3 · BOUND TO CALLER</text>
+
+  <text x="600" y="144" font-family="var(--font-body)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">Same object id returned</text>
+  <rect x="598" y="156" width="192" height="58" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.2" />
+  <text x="694" y="180" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-emerald)">hana ──► Student</text>
+  <text x="694" y="200" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">Ready for methods!</text>
+  <text x="600" y="236" font-family="var(--font-body)" font-size="11" fill="var(--svg-muted)">type.__call__ orchestrates 1→2→3</text>
+
+  <!-- Footer -->
+  <text x="410" y="288" text-anchor="middle" font-family="var(--font-body)" font-size="11.8" font-weight="600" fill="var(--svg-muted)">
+    __new__ is the constructor (creates the object); __init__ is the initializer (configures it in place).
+  </text>
+</svg>

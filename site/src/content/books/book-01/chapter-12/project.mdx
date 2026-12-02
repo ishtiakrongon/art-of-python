@@ -1,0 +1,215 @@
+---
+title: "Chapter 12 Project: Exact-Arithmetic Money Library"
+subtitle: "Build a rock-solid, Decimal-backed Money Value Object with full Data Model integration: formatting, hashing, ordering, and exact arithmetic."
+bookId: "book-01"
+chapterId: "B01-C12"
+chapterNumber: 12
+part: "Part III — Modern Typed Python & The Data Model"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project implementing an immutable Decimal-backed Money class with __repr__, __str__, __eq__, __hash__, __lt__, __add__, __sub__, __mul__, __rmul__, and pytest tests."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+Binary floating-point arithmetic (`0.1 + 0.2 == 0.30000000000000004`) is unacceptable in financial systems. In this Guided Project, you will build a standard-library **Exact-Arithmetic Money Library** backed by `decimal.Decimal` that feels completely native in Python.
+
+### Functional & Contract Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Construct `Money(amount, currency="USD")` safely from `str`, `int`, or `Decimal`—**explicitly rejecting `float` and `bool`** with `TypeError`. |
+| **R2** | Quantize every amount at construction time using `ROUND_HALF_UP` to the currency's minor unit (`0.01` for `USD`/`EUR`, `1` for `JPY`), rejecting unknown currencies or non-finite values (`NaN`/`Infinity`) with `ValueError`. |
+| **R3** | Implement unambiguous `__repr__` (`Money('19.95', 'USD')`), human-friendly `__str__` (`USD 19.95` / `¥1,800`), and truthiness `__bool__` (`False` for zero). |
+| **R4** | Uphold the **`__eq__`/`__hash__` contract**: `Money("10", "USD") == Money("10.00", "usd")` with identical hashes, immutable via read-only properties and `__slots__`. |
+| **R5** | Support `@total_ordering` (`__lt__`), `+`, `-`, unary `-`, and scalar multiplication on **both sides** (`money * 3` and `3 * money`, plus `Decimal` tax rates), enforcing same-currency checks (`ValueError`) and returning `NotImplemented` for unsupported operand types. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch12_money
+cd D:\python-practice\ch12_money
+```
+
+Create `money.py` and `test_money.py`.
+
+---
+
+## Milestone 1: Safe Construction, Quantization & Display
+
+**Goal:** Build the immutable core of `Money` with strict `float`/`bool` rejection, currency quantization, and distinct `__repr__` vs. `__str__`.
+
+<CodeFile
+  src="book-01/ch-12/project/m1_decimal_money.py"
+  title="money.py (Milestone 1)"
+  mark={[19, 33, 45, 48]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python money.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Money('19.95', 'USD') -> USD 19.95
+Money('1800', 'JPY') -> ¥1,800
+```
+
+<Callout kind="engineering-note" title="Why reject bool explicitly alongside float?">
+  In Python, <code>bool</code> is a subclass of <code>int</code> (<code>isinstance(True, int)</code> is <code>True</code>!). Without checking <code>isinstance(amount, (float, bool))</code>, calling <code>Money(True, "USD")</code> would silently create <code>USD 1.00</code>!
+</Callout>
+
+---
+
+## Milestone 2: Equality, Hashing & Same-Currency Ordering
+
+**Goal:** Add `__eq__`, `__hash__`, and `__lt__` (with `@functools.total_ordering` generating `<=`, `>`, `>=` automatically).
+
+<CodeFile
+  src="book-01/ch-12/project/m2_equality_hashing_ordering.py"
+  title="money.py (Milestone 2)"
+  ins={[4, 13, 55, 63, 67]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python money.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Equal? True | Same hash? True
+Sorted: [Money('10.00', 'USD'), Money('12.50', 'USD')]
+```
+
+Notice why quantization in `__init__` makes `__hash__` rock-solid: both `Money("10", "USD")` and `Money("10.00", "USD")` store the exact canonical `Decimal('10.00')` and `"USD"`, so `==` and `hash()` are guaranteed to agree!
+
+---
+
+## Milestone 3: Exact Arithmetic & Reflected Multiplication
+
+**Goal:** Add `__add__`, `__sub__`, `__mul__`, `__rmul__`, and `__neg__`—always returning `NotImplemented` when `other` is not a supported type.
+
+<CodeFile
+  src="book-01/ch-12/project/m3_arithmetic_operators.py"
+  title="money.py (Milestone 3)"
+  ins={[75, 81, 87, 94, 97]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python money.py
+```
+
+Expected output:
+
+```text frame="terminal"
+USD 0.10 + USD 0.20 = USD 0.30
+3 * USD 0.30 = USD 0.90
+```
+
+Zero floating-point drift—and notice `3 * exact_sum` worked seamlessly via `Money.__rmul__`!
+
+---
+
+## Milestone 4: Complete Money Library & Invoice Renderer
+
+**Goal:** Lock down memory layout with `__slots__`, add `Money.zero(currency)`, `__bool__`, `sum_money()`, and `render_invoice()` demonstrating exact multi-line invoice math with 8.25% sales tax.
+
+<CodeFile
+  src="book-01/ch-12/project/money.py"
+  title="money.py (Complete Reference)"
+  ins={[27, 51, 77, 127, 135]}
+/>
+
+Run the complete reference module:
+
+```powershell title="PowerShell"
+uv run python money.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+EXACT-ARITHMETIC INVOICE
+------------------------------------------------
+Espresso Blend 1kg     | x2  |        USD 49.00
+Ceramic Dripper        | x1  |        USD 18.95
+Paper Filter Pack      | x3  |        USD 12.30
+------------------------------------------------
+Subtotal                               USD 80.25
+Tax (8.25%)                             USD 6.62
+TOTAL DUE                              USD 86.87
+```
+
+Verify the tax math by hand:
+- Subtotal: `49.00 + 18.95 + 12.30 = 80.25`
+- Exact tax: `80.25 × 0.0825 = 6.620625` → rounded half-up to minor unit `0.01` = **`USD 6.62`**
+- Total due: `80.25 + 6.62` = **`USD 86.87`**.
+
+---
+
+## Step 5: Automated Verification With `pytest`
+
+Create `test_money.py` beside `money.py`:
+
+```python title="test_money.py"
+from decimal import Decimal
+
+import pytest
+from money import Money, sum_money
+
+
+def test_exact_addition_and_repr_str() -> None:
+    total = Money("0.10", "USD") + Money("0.20", "USD")
+    assert total == Money("0.30", "USD")
+    assert str(total) == "USD 0.30"
+    assert repr(total) == "Money('0.30', 'USD')"
+
+
+def test_hash_contract_and_float_rejection() -> None:
+    a = Money("10", "USD")
+    b = Money("10.00", "usd")
+    assert a == b
+    assert hash(a) == hash(b)
+    assert len({a, b}) == 1
+    with pytest.raises(TypeError):
+        Money(0.10, "USD")  # type: ignore[arg-type]
+
+
+def test_reflected_mul_and_unsupported_operands() -> None:
+    price = Money("4.10", "USD")
+    assert 3 * price == price * 3 == Money("12.30", "USD")
+    assert price * Decimal("0.10") == Money("0.41", "USD")
+    with pytest.raises(TypeError):
+        _ = price + 5  # type: ignore[operator]
+    with pytest.raises(ValueError, match="Currency mismatch"):
+        _ = price + Money(100, "JPY")
+    assert sum_money([], "USD") == Money.zero("USD")
+```
+
+Run checks:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Implement a penny-exact **`allocate(self, parts: int) -> list[Money]`** method on `Money` (Fowler's Money Allocation pattern):
+- Splitting `Money("1.00", "USD").allocate(3)` must **never lose a cent**—instead of returning three `USD 0.33` totaling `USD 0.99`, it must return `[Money('0.34', 'USD'), Money('0.33', 'USD'), Money('0.33', 'USD')]` whose `sum_money(...)` equals the exact original `USD 1.00`!
+- Write `pytest` tests verifying `allocate(3)` on `USD 1.00`, `allocate(4)` on `JPY 1001`, and rejection of `parts <= 0`.

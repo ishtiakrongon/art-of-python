@@ -1,0 +1,65 @@
+---
+---
+<svg viewBox="0 0 760 390" width="760" height="390" role="img" aria-labelledby="f12-title f12-desc">
+  <title id="f12-title">One Employee Class Blueprint Stamping Two Independent Instances</title>
+  <desc id="f12-desc">Diagram showing one Employee class blueprint at the top defining shared methods, instantiating two separate live Employee objects hana and kenji in memory with distinct identities and independent attribute values.</desc>
+  <defs>
+    <marker id="arr-f12" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+  </defs>
+
+  <!-- TOP: Class Blueprint -->
+  <rect x="170" y="14" width="420" height="106" rx="12" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="2" />
+  <text x="380" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" letter-spacing="0.06em" fill="var(--svg-violet)">CLASS BLUEPRINT (DEFINED ONCE IN MEMORY)</text>
+  <text x="380" y="62" text-anchor="middle" font-family="var(--font-mono)" font-size="15" font-weight="700" fill="var(--svg-ink)">class Employee</text>
+  <line x1="196" y1="74" x2="564" y2="74" stroke="var(--svg-violet)" opacity="0.35" />
+  <text x="380" y="95" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="var(--svg-ink)">__init__(self, ...)   ·   calculate_pay(self)   ·   pay_slip(self)</text>
+  <text x="380" y="111" text-anchor="middle" font-family="var(--font-body)" font-size="11" fill="var(--svg-muted)">Methods are stored ONCE here — shared by every instance</text>
+
+  <!-- Instantiation arrows -->
+  <path d="M 275 120 C 235 148, 200 154, 190 178" fill="none" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#arr-f12)" />
+  <path d="M 485 120 C 525 148, 560 154, 570 178" fill="none" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#arr-f12)" />
+
+  <rect x="64" y="138" width="176" height="24" rx="6" fill="var(--svg-card-alt)" stroke="var(--svg-border)" />
+  <text x="152" y="154" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="600" fill="var(--svg-accent)">Employee("Hana", ...)</text>
+
+  <rect x="518" y="138" width="182" height="24" rx="6" fill="var(--svg-card-alt)" stroke="var(--svg-border)" />
+  <text x="609" y="154" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="600" fill="var(--svg-accent)">Employee("Kenji", ...)</text>
+
+  <!-- LEFT INSTANCE: hana -->
+  <rect x="26" y="186" width="322" height="186" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="2" />
+  <rect x="26" y="186" width="322" height="36" rx="12" fill="var(--svg-accent-soft)" />
+  <rect x="26" y="210" width="322" height="12" fill="var(--svg-accent-soft)" />
+  <text x="42" y="209" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="var(--svg-accent)">hana</text>
+  <text x="334" y="208" text-anchor="end" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">id: Object #1</text>
+
+  <text x="44" y="246" font-family="var(--font-mono)" font-size="12.5" fill="var(--svg-ink)">.name         = "Hana Sato"</text>
+  <text x="44" y="268" font-family="var(--font-mono)" font-size="12.5" fill="var(--svg-ink)">.role         = "Front Desk"</text>
+  <text x="44" y="290" font-family="var(--font-mono)" font-size="12.5" fill="var(--svg-ink)">.hourly_rate  = 1600</text>
+  <text x="44" y="312" font-family="var(--font-mono)" font-size="12.5" fill="var(--svg-ink)">.hours_worked = 8</text>
+  <text x="44" y="334" font-family="var(--font-mono)" font-size="12.5" fill="var(--svg-ink)">.allowance    = 1200</text>
+  <rect x="42" y="344" width="290" height="20" rx="5" fill="var(--svg-emerald-soft)" />
+  <text x="187" y="358" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-emerald)">calculate_pay() → ¥14,000 (untouched!)</text>
+
+  <!-- ISOLATION DIVIDER -->
+  <line x1="380" y1="205" x2="380" y2="358" stroke="var(--svg-border)" stroke-width="2" stroke-dasharray="5 5" />
+  <rect x="352" y="264" width="56" height="26" rx="13" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="380" y="281" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-muted)">is not</text>
+
+  <!-- RIGHT INSTANCE: kenji -->
+  <rect x="412" y="186" width="322" height="186" rx="12" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="2" />
+  <rect x="412" y="186" width="322" height="36" rx="12" fill="var(--svg-amber-soft)" />
+  <rect x="412" y="210" width="322" height="12" fill="var(--svg-amber-soft)" />
+  <text x="428" y="209" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="var(--svg-amber)">kenji</text>
+  <text x="720" y="208" text-anchor="end" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">id: Object #2</text>
+
+  <text x="430" y="246" font-family="var(--font-mono)" font-size="12.5" fill="var(--svg-ink)">.name         = "Kenji Mori"</text>
+  <text x="430" y="268" font-family="var(--font-mono)" font-size="12.5" fill="var(--svg-ink)">.role         = "Housekeeping"</text>
+  <text x="430" y="290" font-family="var(--font-mono)" font-size="12.5" fill="var(--svg-ink)">.hourly_rate  = 1500</text>
+  <rect x="424" y="296" width="298" height="22" rx="4" fill="var(--svg-amber-soft)" />
+  <text x="430" y="312" font-family="var(--font-mono)" font-size="12.5" font-weight="700" fill="var(--svg-amber)">.hours_worked = 6  →  8  (+= 2)</text>
+  <text x="430" y="334" font-family="var(--font-mono)" font-size="12.5" fill="var(--svg-ink)">.allowance    = 800</text>
+  <rect x="428" y="344" width="290" height="20" rx="5" fill="var(--svg-amber-soft)" />
+  <text x="573" y="358" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-amber)">calculate_pay() → ¥12,800 (updated)</text>
+</svg>

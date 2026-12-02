@@ -1,0 +1,185 @@
+---
+title: "Chapter 7: Inheritance, super(), and Substitutability"
+subtitle: "Use single inheritance cleanly with super() and @override, enforce Liskov Substitutability, and know exactly when to refactor inheritance into composition."
+bookId: "book-01"
+chapterId: "B01-C07"
+chapterNumber: 7
+part: "Part II — Collaborating Objects & Design Seams"
+section: "theory"
+readingTime: "21 min read"
+pythonVersion: "Python 3.14"
+description: "Master Python inheritance, PEP 698 @override, super().__init__(), Liskov Substitutability contracts, debugging missing super() calls, and refactoring brittle class hierarchies into composable policy objects."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import InheritanceVsComposition from '@/components/diagrams/b01-c07/InheritanceVsComposition.astro';
+import SuperInitCallChain from '@/components/diagrams/b01-c07/SuperInitCallChain.astro';
+import BrokenSubstitutability from '@/components/diagrams/b01-c07/BrokenSubstitutability.astro';
+
+## 7.1 The Opening Problem: Shared Structure vs. Varying Rules
+
+In Chapter 1, every hotel employee was paid hourly. Now your hotel hires salaried shift supervisors alongside hourly housekeepers. Both share the exact same identity fields (`staff_id`, `name`), validation rules, and `pay_slip()` formatting—only `calculate_pay()` differs.
+
+Copy-pasting `StaffMember` twice creates instant drift. **Inheritance** is Python's built-in tool for expressing a genuine specialization (`SalariedStaff` **is-a** `StaffMember`) so shared code lives once in a **base class** while subclasses override only what varies.
+
+Yet inheritance is also the single most overused feature in OOP history. Used carefully with `@override`, `super()`, and strict behavioral contracts, it makes hierarchies crisp. Used casually just to reuse code, it cements classes together into fragile concrete.
+
+This chapter teaches you **both** sides: how to write rock-solid Python 3.14 inheritance, and how to recognize the exact moment to refactor it into **composition**.
+
+---
+
+## 7.2 Clean Single Inheritance: `super()` and `@override` (PEP 698)
+
+Look at a clean, idiomatic Python 3.14 inheritance hierarchy:
+
+<CodeFile
+  src="book-01/ch-07/examples/basic_inheritance_override.py"
+  title="basic_inheritance_override.py"
+  mark={[3, 20, 22, 27, 40, 46]}
+/>
+
+Running this script produces:
+
+```text frame="terminal"
+S-01 | Hana Sato    | ¥16,000
+S-02 | Kenji Mori   | ¥10,500
+```
+
+Three Python 3.14 details deserve close attention:
+
+### 1. Explicit `@override` (PEP 698)
+Python 3.12 introduced `from typing import override`, and in Python 3.14 it should be your default habit on **every** overridden method.
+
+Why? Imagine a tired developer accidentally misspells `def calculat_pay(self) -> int:`. Without `@override`, Python silently adds a brand-new method named `calculat_pay` while `calculate_pay()` keeps returning the base class's `0`! With `@override`, **Pyright flags the typo immediately before you even run your code.**
+
+### 2. Delegating Initialization With `super().__init__(...)`
+Notice lines 22 and 40: `super().__init__(staff_id, name)`. Instead of duplicating the non-empty string checks or hardcoding `StaffMember.__init__(self, ...)`, each subclass delegates shared base initialization upward through `super()`.
+
+<Figure
+  number="7.2"
+  caption="When HourlyStaff(...) is constructed, super().__init__(...) runs StaffMember.__init__ on the exact same self instance before HourlyStaff attaches hourly_rate and hours. Skipping super() leaves the object half-constructed."
+>
+  <SuperInitCallChain />
+</Figure>
+
+### 3. Template Reuse via Dynamic Dispatch
+Look at `StaffMember.pay_slip()` on line 16: it lives **only** on the base class, yet when called on `SalariedStaff` or `HourlyStaff`, `self.calculate_pay()` dispatches to the subclass's overridden method automatically!
+
+---
+
+## 7.3 Debugging Lab: Forgetting `super().__init__()`
+
+What happens when a subclass defines `__init__` and forgets to call `super().__init__(...)`? Look closely at `BrokenHourlyStaff`:
+
+<CodeFile
+  src="book-01/ch-07/examples/errors/missing_super_init_bug.py"
+  title="missing_super_init_bug.py (Intentional Bug)"
+  del={[25]}
+/>
+
+Here is the nasty trap: **constructing `BrokenHourlyStaff(1500, 6)` does NOT crash!** Python allocates the object and runs `BrokenHourlyStaff.__init__` cleanly. The crash explodes later—potentially in a completely different module—when any inherited method reads a base attribute:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "missing_super_init_bug.py", line 38, in trigger_bug
+    return emp.badge_line()
+  File "missing_super_init_bug.py", line 20, in badge_line
+    return f"{self.staff_id}: {self.name} -> ¥{self.calculate_pay():,}"
+              ^^^^^^^^^^^^^
+AttributeError: 'BrokenHourlyStaff' object has no attribute 'staff_id'
+```
+
+**Diagnostic rule:** Whenever an inherited method raises `AttributeError` on an attribute defined in the parent class's `__init__`, check the subclass's `__init__` first—99% of the time, `super().__init__(...)` was omitted or skipped along an early `return` branch.
+
+---
+
+## 7.4 Liskov Substitutability: Subclasses Must Honor Contracts
+
+Writing `class B(A):` tells Python and Pyright that **`B` is a subtype of `A`**. That syntax comes with a serious engineering promise known as the **Liskov Substitution Principle (LSP)**:
+
+<Callout kind="definition" title="Liskov Substitution Principle (Practical Intuition)">
+  If a function works correctly with any <code>StaffMember</code>, it must keep working identically—without extra <code>if isinstance(...)</code> guards or nasty surprises—when given <strong>any subclass</strong> of <code>StaffMember</code>.
+</Callout>
+
+Specifically, a subclass must **never**:
+1. **Weaken return guarantees (postconditions):** If `StaffMember.calculate_pay()` promises to return a whole-yen integer `>= 0`, no subclass may return `-4000` or `None`.
+2. **Tighten input requirements (preconditions):** If a base method accepts any `hours >= 0`, a subclass must not suddenly reject `hours == 0` with `ValueError`.
+3. **Throw unexpected unrelated errors** on inputs the base contract explicitly permits.
+
+Watch a concrete LSP violation break a payroll aggregator:
+
+<CodeFile
+  src="book-01/ch-07/examples/broken_lsp_demo.py"
+  title="broken_lsp_demo.py"
+  del={[43]}
+  mark={[49, 50]}
+/>
+
+<Figure
+  number="7.3"
+  caption="Every caller of StaffMember relies on calculate_pay() returning a non-negative integer. RegularStaff honors the contract; BrokenPenaltyStaff violates Liskov Substitutability by returning -4000."
+>
+  <BrokenSubstitutability />
+</Figure>
+
+<Callout kind="mistake" title="The Classic 'is-a' Trap: Why Stack Should Not Subclass list">
+  Newcomers often write <code>class Stack(list):</code> to get <code>append()</code> and <code>pop()</code> "for free." That violates substitutability immediately: callers can now call <code>stack.insert(0, x)</code> or <code>stack.sort()</code>, destroying LIFO stack invariants! A stack <strong>uses</strong> a list internally (<strong>Composition</strong>: <code>self._items: list[T] = []</code>)—it <strong>is not</strong> a general-purpose list.
+</Callout>
+
+---
+
+## 7.5 Engineering Judgment: Refactoring Brittle Inheritance Into Composition
+
+Now put `SalariedStaff` and `HourlyStaff` under real-world pressure. Two ordinary business requirements arrive on Monday:
+
+1. **Promotions:** Hana starts as an hourly front-desk clerk (`HourlyStaff`) and gets promoted mid-year to a salaried supervisor (`SalariedStaff`). With inheritance, an object's class is baked into its identity—you cannot smoothly swap Hana's pay rules without replacing the entire `Hana` object across every reference!
+2. **Combinatorial features:** Management introduces a **Night-Shift Bonus** that can apply to *either* salaried or hourly staff, followed next month by a **Weekend Bonus**. With inheritance, your clean 2-class tree explodes into `NightShiftSalariedStaff`, `NightShiftHourlyStaff`, `WeekendNightSalariedStaff`...
+
+Look how effortlessly **Composition** solves *both* problems at once:
+
+<Figure
+  number="7.1"
+  caption="Left: Inheritance fuses Employee identity to pay math and suffers combinatorial subclass explosion when bonuses arrive. Right: Composition gives StaffMember a swappable PayPolicy seam so policies can change at runtime and wrap one another cleanly."
+>
+  <InheritanceVsComposition />
+</Figure>
+
+See the composition refactor in action:
+
+<CodeFile
+  src="book-01/ch-07/examples/composition_refactor.py"
+  title="composition_refactor.py"
+  mark={[46, 52, 57, 66]}
+/>
+
+Running this prints:
+
+```text frame="terminal"
+Before promotion: Hana Sato -> ¥12,800
+After promotion:  Hana Sato -> ¥18,000
+```
+
+Same `Employee` object in memory (`id(hana)` never changes!), zero duplicate classes, and pay math can now be unit-tested completely independently of employee records.
+
+<Callout kind="engineering-note" title="When Inheritance Still Shines vs. When Composition Wins">
+  <ul>
+    <li><strong>Use shallow inheritance (1–2 levels max)</strong> for small, stable policy families (like <code>SalariedPolicy</code> and <code>HourlyPolicy</code> sharing a common <code>PayPolicy</code> contract) or custom exception hierarchies (<code>class DomainError(Exception)</code>).</li>
+    <li><strong>Prefer composition</strong> whenever a role or behavior can change at runtime, combine across multiple dimensions (pay type × bonus × tax rule), or when you only want to reuse helper implementation without exposing the parent's entire public API.</li>
+  </ul>
+</Callout>
+
+---
+
+## 7.6 Chapter Summary & Mastery Check
+
+Before switching to the **Guided Project** tab, verify that you can explain these five ideas clearly:
+
+- **`@override` (PEP 698):** What silent bug does `@override` catch at type-check time?
+- **`super().__init__()`:** Why does forgetting `super().__init__()` often succeed during object creation and crash later with `AttributeError`?
+- **Liskov Substitutability:** Give two concrete ways a subclass can violate its base class's behavioral contract even when Pyright reports 0 type errors.
+- **The `Stack(list)` lesson:** Why is inheriting from `list` just to reuse `append` and `pop` a design mistake?
+- **Prefer composition:** Why does delegating `StaffMember → PayPolicy` avoid both object-replacement headaches and combinatorial subclass explosion?
+
+Ready to build and refactor? Click **2. Guided Project** to engineer the **Multi-Policy Payroll Engine**!

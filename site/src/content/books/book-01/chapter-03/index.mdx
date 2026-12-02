@@ -1,0 +1,223 @@
+---
+title: "Chapter 3: Methods, Binding & Alternative Constructors"
+subtitle: "Understand how Python builds bound methods behind the scenes, construct objects cleanly from dicts and CSV lines with @classmethod and Self, and choose between @staticmethod and plain module functions."
+bookId: "book-01"
+chapterId: "B01-C03"
+chapterNumber: 3
+part: "Part I — Foundations of Objects"
+section: "theory"
+readingTime: "20 min read"
+pythonVersion: "Python 3.14"
+description: "Explore bound method anatomy (__self__ and __func__), subclass-safe @classmethod alternative constructors with typing.Self, @staticmethod vs module functions, and O(n) scan vs O(1) maintained counters."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import BoundMethodAnatomy from '@/components/diagrams/b01-c03/BoundMethodAnatomy.astro';
+import ConstructorFunnel from '@/components/diagrams/b01-c03/ConstructorFunnel.astro';
+import MethodDecisionTree from '@/components/diagrams/b01-c03/MethodDecisionTree.astro';
+
+## 3.1 Beyond Ordinary Functions: Why Methods Come in Three Flavors
+
+In Chapters 1 and 2, you saw that methods are functions defined inside a `class` block and stored once in `Class.__dict__`. When you call `hana.calculate_pay()`, Python magically supplies `hana` as `self`.
+
+Now imagine building a **Library Membership Card System** where member cards arrive from **three** different places:
+- Direct Python calls inside unit tests: `LibraryCard("LIB-101", "Hana Sato", max_books=4)`
+- JSON API payloads deserialized into dictionaries: `{"card_id": "LIB-101", "member_name": "Hana Sato"}`
+- Legacy branch exports delivered as CSV lines: `"LIB-203, Sora Ito"`
+
+You *could* jam huge `if isinstance(...)` branches into `__init__`, turning it into an unreadable monster. Python gives you a far cleaner architectural vocabulary: **instance methods**, **`@classmethod` alternative constructors**, **`@staticmethod`**, and **plain module-level functions**.
+
+First, let's finish popping the hood on how method binding actually works!
+
+---
+
+## 3.2 Under the Hood: Bound Method Objects (`__self__` + `__func__`)
+
+What happens when you evaluate `card.borrow` **without parentheses**?
+
+You do *not* get the raw function stored in `LibraryCard.__dict__`. Instead, Python's attribute lookup invokes the function's descriptor hook (which you will implement yourself in Chapter 15!) and returns a tiny wrapper object called a **bound method**.
+
+A bound method bundles exactly two pointers:
+- **`__self__`**: a reference to the specific instance (`card`).
+- **`__func__`**: a reference to the underlying function on the class (`LibraryCard.borrow`).
+
+Inspect those two pointers live in Python 3.14:
+
+<CodeFile
+  src="book-01/ch-03/examples/bound_method_anatomy.py"
+  title="bound_method_anatomy.py"
+  mark={[18, 20, 21, 22, 23, 29, 30]}
+/>
+
+Running `bound_method_anatomy.py` proves it directly:
+
+```text frame="terminal"
+type(LibraryCard.borrow): function
+type(card.borrow):        method
+__self__ is card?         True
+__func__ is class func?   True
+Borrowed books:           ['PY-001', 'OOP-002']
+```
+
+<Figure
+  number="3.1"
+  caption="Reading card.borrow produces a lightweight bound method object holding __self__ (pointing to card) and __func__ (pointing to LibraryCard.borrow). Calling bound('PY-001') automatically injects __self__ as the first argument."
+>
+  <BoundMethodAnatomy />
+</Figure>
+
+<Callout kind="under-the-hood" title="Why bound methods are so useful in practice">
+  Because <code>card.borrow</code> remembers <em>which</em> card it belongs to, you can pass a bound method anywhere Python expects a plain callable—such as a button click callback, a scheduler hook, or <code>list(map(card.borrow, book_codes))</code>—without writing a <code>lambda</code> wrapper!
+</Callout>
+
+---
+
+## 3.3 Alternative Constructors: `@classmethod` and `typing.Self`
+
+Python intentionally allows **only one `__init__`** per class (unlike Java or C++ constructor overloading). To support multiple input formats cleanly, idiomatic Python keeps `__init__` simple and canonical, and adds **alternative constructors** decorated with `@classmethod`.
+
+Look at how `@classmethod` works:
+- Just as an instance method automatically binds the **instance** as `self`, a `@classmethod` automatically binds the **class itself** as the first parameter **`cls`**.
+- Inside the method, you parse or validate the external format (dict, CSV string, timestamp, environment variable), and finish by calling **`cls(...)`**—*never* hardcoding the base class name!
+- Annotate the return type with **`typing.Self`** (available natively in Python 3.11+ / 3.14) so Pyright knows that `JuniorLibraryCard.from_csv_line(...)` returns a `JuniorLibraryCard`, not a downgraded `LibraryCard`!
+
+See this multi-source constructor pattern in action:
+
+<CodeFile
+  src="book-01/ch-03/examples/classmethod_constructors.py"
+  title="classmethod_constructors.py"
+  mark={[3, 21, 26, 28, 34, 37, 47]}
+/>
+
+Run it and notice how `JuniorLibraryCard` inherits `from_csv_line` for free—and keeps both its exact subclass type **and** its `default_quota = 2` policy:
+
+```text frame="terminal"
+adult:  LibraryCard | quota=5 | Hana Sato
+junior: JuniorLibraryCard | quota=2 | Sora Ito
+```
+
+<Figure
+  number="3.2"
+  caption="Alternative @classmethod constructors accept dicts or CSV rows, normalize them, and funnel every creation path through cls(...) and __init__ so validation stays in one place and subclasses preserve their own type."
+>
+  <ConstructorFunnel />
+</Figure>
+
+<Callout kind="definition" title="Real-World Standard Library @classmethod Examples">
+  Python's own standard library relies heavily on this exact pattern: <code>datetime.date.fromisoformat("2026-12-01")</code>, <code>dict.fromkeys(["a", "b"], 0)</code>, and <code>int.from_bytes(b"\x01\x00", "big")</code>. Whenever you name an alternative constructor, the Pythonic convention is the prefix <code>from_...</code>.
+</Callout>
+
+---
+
+## 3.4 `@staticmethod` vs. Plain Module-Level Functions
+
+Now suppose you need a pure helper like `normalize_book_code(" py 101 ") -> "PY-101"` that touches **neither `self` nor `cls`**.
+
+Developers coming from Java or C#—languages where *every* function must live inside a class—instinctively reach for `@staticmethod`. In Python, **pause before doing that!**
+
+Compare both approaches:
+
+<CodeFile
+  src="book-01/ch-03/examples/staticmethod_vs_module_fn.py"
+  title="staticmethod_vs_module_fn.py"
+  mark={[5, 16, 22]}
+/>
+
+Why is a plain module-level function (`normalize_book_code`) usually cleaner than `@staticmethod`?
+1. **Less noise at call sites:** `normalize_book_code(raw)` is shorter and clearer than `LibraryCard.normalize_book_code(raw)`.
+2. **Easier reuse & testing:** Other modules can import `normalize_book_code` directly without dragging in the entire `LibraryCard` class.
+3. **Honest architecture:** Putting a stateless utility inside a class merely for "grouping" ignores the fact that **Python modules already are namespaces**.
+
+**When *is* `@staticmethod` genuinely justified?** Look at `LibraryPolicy.is_valid_card_id` above: when a stateless rule logically belongs to a class hierarchy and **subclasses need to override it** (`ResearchLibraryPolicy.is_valid_card_id`).
+
+Use this decision tree whenever you add behavior to a module:
+
+<Figure
+  number="3.3"
+  caption="Choose the simplest mechanism that fits: instance methods when you need self, @classmethod when you need cls or alternative construction, plain module functions for general stateless helpers, and @staticmethod only when subclasses should override a stateless hook."
+>
+  <MethodDecisionTree />
+</Figure>
+
+---
+
+## 3.5 Clean Method Signatures & Cohesion
+
+Before writing the Debugging Lab, notice two subtle design habits that separate crisp OOP APIs from messy ones:
+
+- **One cohesive job per method:** `borrow(self, book_code: str) -> None` checks eligibility and records the checkout. It does **not** also print to the console, query a database, or send an email! Keeping side effects separated makes methods trivial to compose and unit-test.
+- **Avoid boolean flag soup:** Prefer two clear methods (`borrow(code)` and `return_book(code)`) over one confusing method (`update_loan(code, is_return=True)`). Call sites should read like plain English.
+
+---
+
+## 3.6 Debugging Lab: Two Classic `@classmethod` Pitfalls
+
+Two mistakes account for almost every `@classmethod` bug in Python codebases:
+
+1. **Forgetting `cls` in the parameter list:** Because `@classmethod` *automatically* passes the class as argument #1, forgetting `cls` causes an immediate `TypeError` (*"takes 1 positional argument but 2 were given"*).
+2. **Hardcoding the base class name instead of `cls(...)`:** Even worse, this bug does *not* crash on the base class—it silently breaks every subclass that inherits the constructor!
+
+Inspect both bugs side by side:
+
+<CodeFile
+  src="book-01/ch-03/examples/errors/classmethod_pitfalls_bug.py"
+  title="classmethod_pitfalls_bug.py (Intentional Bugs)"
+  del={[12, 30]}
+/>
+
+Look at what fails when we run each trigger:
+- `trigger_missing_cls_bug()` crashes immediately with:
+  ```text frame="terminal"
+  TypeError: MissingClsCard.from_csv_line() takes 1 positional argument but 2 were given
+  ```
+- `trigger_hardcoded_class_bug()` silently constructs a plain `HardcodedBaseCard` with `quota=5` instead of a `JuniorCard` with `quota=2`, tripping our type guard:
+  ```text frame="terminal"
+  AssertionError: Expected JuniorCard, got HardcodedBaseCard (quota=5)
+  ```
+
+**The two-part rule:** Always accept `cls` as the first parameter of every `@classmethod`, call `cls(...)` to instantiate, and annotate the return type as `-> Self`.
+
+---
+
+## 3.7 Cost & Trade-Off: `O(n)` Log Scan vs. `O(1)` Maintained Counter
+
+Suppose your library wants two numbers on every status printout:
+1. How many books are **currently** checked out (`active_loan_count()`).
+2. How many books this member has borrowed **over their lifetime** (`total_checkouts`).
+
+Compare scanning an append-only event log against maintaining live state:
+
+<CodeFile
+  src="book-01/ch-03/examples/counter_vs_scan.py"
+  title="counter_vs_scan.py"
+  mark={[19, 20, 31, 35, 42]}
+/>
+
+Running `counter_vs_scan.py` outputs:
+
+```text frame="terminal"
+EventLogCard active:    2
+TrackedLoanCard active: 2
+Lifetime checkouts:     3
+```
+
+Notice the engineering trade-off:
+- **`EventLogCard.active_loan_count()`** scans **every historical event** (`O(n)` where `n` grows forever across years of borrowing!).
+- **`TrackedLoanCard.active_loan_count()`** returns `len(self.checked_out)` in **`O(1)`** because Python's `list` caches its own length, and increments `self.total_checkouts += 1` in **`O(1)`** inside `borrow()`.
+- Unlike Chapter 2's small 10-exam gradebook, an append-only history log grows unboundedly over a member's lifetime—making an `O(1)` live `checked_out` collection and `lifetime_checkouts` counter a clear architectural win!
+
+---
+
+## 3.8 Chapter Summary & Mastery Check
+
+Verify you can answer these five questions before starting the Guided Project:
+
+- **Bound methods:** What are the exact two attributes on `bound = card.borrow`, and what does each point to?
+- **`@classmethod` + `Self`:** Why is `return cls(...)` with `-> Self` vastly better than `return LibraryCard(...)`?
+- **Function vs. `@staticmethod`:** When is a plain module-level function cleaner than a `@staticmethod`, and when is `@staticmethod` actually useful?
+- **Debugging:** Why does omitting `cls` on `@classmethod def from_csv_line(line: str)` say *"takes 1 positional argument but 2 were given"*?
+- **Complexity:** Why does `len(self.borrowed_books)` beat scanning an append-only event log for active loan count?
+
+Ready to build? Open **2. Guided Project** to engineer the **Library Membership Card System** in VS Code!

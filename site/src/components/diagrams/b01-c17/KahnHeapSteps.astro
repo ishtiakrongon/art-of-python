@@ -1,0 +1,106 @@
+---
+---
+<svg viewBox="0 0 820 358" width="820" height="358" role="img" aria-labelledby="f17-3-title f17-3-desc">
+  <title id="f17-3-title">Kahn's Algorithm Plus Priority Min-Heap Step Trace</title>
+  <desc id="f17-3-desc">Four sequential frames demonstrating how Kahn's topological sort pairs an in-degree table with a binary min-heap of ready (priority, task_id) tuples to produce the deterministic plan T-02, T-01, T-03, T-04, T-05.</desc>
+  <defs>
+    <marker id="arr-f17-3-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+  </defs>
+
+  <!-- Frame 1 -->
+  <rect x="14" y="14" width="184" height="278" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <rect x="26" y="26" width="160" height="24" rx="12" fill="var(--svg-accent-soft)" />
+  <text x="106" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="10.8" font-weight="800" fill="var(--svg-accent)">STEP 0: SEED READY</text>
+
+  <text x="28" y="70" font-family="var(--font-display)" font-size="9.8" font-weight="800" fill="var(--svg-muted)">IN-DEGREE TABLE</text>
+  <g font-family="var(--font-mono)" font-size="10.5">
+    <text x="28" y="88" fill="var(--svg-emerald)" font-weight="700">T-01: 0  (ready!)</text>
+    <text x="28" y="105" fill="var(--svg-emerald)" font-weight="700">T-02: 0  (ready!)</text>
+    <text x="28" y="122" fill="var(--svg-muted)">T-03: 1</text>
+    <text x="28" y="139" fill="var(--svg-muted)">T-04: 1</text>
+    <text x="28" y="156" fill="var(--svg-muted)">T-05: 3</text>
+  </g>
+
+  <text x="28" y="182" font-family="var(--font-display)" font-size="9.8" font-weight="800" fill="var(--svg-accent)">READY MIN-HEAP</text>
+  <rect x="26" y="190" width="160" height="26" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" />
+  <text x="106" y="207" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-emerald)">(1, "T-02") ←min</text>
+  <rect x="26" y="220" width="160" height="26" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" />
+  <text x="106" y="237" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">(2, "T-01")</text>
+
+  <text x="106" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">plan = []</text>
+
+  <line x1="200" y1="152" x2="216" y2="152" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f17-3-acc)" />
+
+  <!-- Frame 2 -->
+  <rect x="220" y="14" width="184" height="278" rx="12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <rect x="232" y="26" width="160" height="24" rx="12" fill="var(--svg-emerald-soft)" />
+  <text x="312" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="10.8" font-weight="800" fill="var(--svg-emerald)">POP (1, "T-02")</text>
+
+  <text x="234" y="70" font-family="var(--font-display)" font-size="9.8" font-weight="800" fill="var(--svg-muted)">DECREMENT NEIGHBORS</text>
+  <g font-family="var(--font-mono)" font-size="10.5">
+    <text x="234" y="88" fill="var(--svg-ink)">T-01: 0  (in heap)</text>
+    <text x="234" y="105" fill="var(--svg-emerald)">T-02: done ✓</text>
+    <text x="234" y="122" fill="var(--svg-muted)">T-03: 1</text>
+    <text x="234" y="139" fill="var(--svg-muted)">T-04: 1</text>
+    <text x="234" y="156" fill="var(--svg-amber)" font-weight="700">T-05: 3 → 2</text>
+  </g>
+
+  <text x="234" y="182" font-family="var(--font-display)" font-size="9.8" font-weight="800" fill="var(--svg-accent)">READY MIN-HEAP</text>
+  <rect x="232" y="190" width="160" height="26" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" />
+  <text x="312" y="207" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-accent)">(2, "T-01") ←min</text>
+
+  <text x="312" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">plan = [T-02]</text>
+
+  <line x1="406" y1="152" x2="422" y2="152" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f17-3-acc)" />
+
+  <!-- Frame 3 -->
+  <rect x="426" y="14" width="184" height="278" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.5" />
+  <rect x="438" y="26" width="160" height="24" rx="12" fill="var(--svg-accent-soft)" />
+  <text x="518" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="10.8" font-weight="800" fill="var(--svg-accent)">POP (2, "T-01")</text>
+
+  <text x="440" y="70" font-family="var(--font-display)" font-size="9.8" font-weight="800" fill="var(--svg-muted)">UNLOCKS T-03 &amp; T-04</text>
+  <g font-family="var(--font-mono)" font-size="10.5">
+    <text x="440" y="88" fill="var(--svg-emerald)">T-01: done ✓</text>
+    <text x="440" y="105" fill="var(--svg-emerald)">T-02: done ✓</text>
+    <text x="440" y="122" fill="var(--svg-emerald)" font-weight="700">T-03: 1 → 0 (push!)</text>
+    <text x="440" y="139" fill="var(--svg-emerald)" font-weight="700">T-04: 1 → 0 (push!)</text>
+    <text x="440" y="156" fill="var(--svg-muted)">T-05: 2</text>
+  </g>
+
+  <text x="440" y="182" font-family="var(--font-display)" font-size="9.8" font-weight="800" fill="var(--svg-accent)">READY MIN-HEAP</text>
+  <rect x="438" y="190" width="160" height="26" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" />
+  <text x="518" y="207" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-emerald)">(2, "T-03") ←min</text>
+  <rect x="438" y="220" width="160" height="26" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" />
+  <text x="518" y="237" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">(3, "T-04")</text>
+
+  <text x="518" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">plan = [T-02, T-01]</text>
+
+  <line x1="612" y1="152" x2="628" y2="152" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f17-3-acc)" />
+
+  <!-- Frame 4 -->
+  <rect x="632" y="14" width="174" height="278" rx="12" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <rect x="644" y="26" width="150" height="24" rx="12" fill="var(--svg-violet-soft)" />
+  <text x="719" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="10.8" font-weight="800" fill="var(--svg-violet)">DRAIN TO FINISH</text>
+
+  <text x="646" y="72" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">Pop T-03 → T-05: 2→1</text>
+  <text x="646" y="92" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">Pop T-04 → T-05: 1→0</text>
+  <text x="646" y="112" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-violet)">Push (1, "T-05")!</text>
+  <text x="646" y="132" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-emerald)">Pop T-05 → done ✓</text>
+
+  <rect x="644" y="152" width="150" height="96" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="719" y="172" text-anchor="middle" font-family="var(--font-display)" font-size="10.2" font-weight="800" fill="var(--svg-emerald)">FINAL PLAN (5/5)</text>
+  <text x="719" y="192" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">1. T-02 [P1]</text>
+  <text x="719" y="207" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">2. T-01 [P2]</text>
+  <text x="719" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">3. T-03 → 4. T-04</text>
+  <text x="719" y="237" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-violet)">5. T-05 [P1]</text>
+
+  <text x="719" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-emerald)">0 cycles · O((V+E)logV)</text>
+
+  <!-- Footer -->
+  <rect x="14" y="306" width="792" height="38" rx="10" fill="var(--svg-card-alt)" stroke="var(--svg-border)" />
+  <text x="410" y="329" text-anchor="middle" font-family="var(--font-body)" font-size="11.6" font-weight="600" fill="var(--svg-ink)">
+    Replacing Kahn's FIFO deque with a (priority, task_id) min-heap schedules urgent ready tasks first while honoring every dependency edge.
+  </text>
+</svg>

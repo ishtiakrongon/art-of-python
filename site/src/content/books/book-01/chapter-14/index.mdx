@@ -1,0 +1,163 @@
+---
+title: "Chapter 14: Iterators, Generators & Context Managers"
+subtitle: "Process gigabyte files in O(1) bounded memory with lazy generators and guarantee leak-free resource teardown with Context Managers."
+bookId: "book-01"
+chapterId: "B01-C14"
+chapterNumber: 14
+part: "Part III — Modern Typed Python & The Data Model"
+section: "theory"
+readingTime: "20 min read"
+pythonVersion: "Python 3.14"
+description: "Distinguish Iterables from one-shot Iterators, build O(1)-memory lazy generator pipelines with yield, and write leak-proof Context Managers using __enter__/__exit__ and @contextmanager."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import EagerVsLazyPipeline from '@/components/diagrams/b01-c14/EagerVsLazyPipeline.astro';
+import ContextManagerLifecycle from '@/components/diagrams/b01-c14/ContextManagerLifecycle.astro';
+
+## 14.1 Iterable vs. Iterator: The Protocol Behind Every `for` Loop
+
+Every time you write `for x in collection:`, Python runs two simple protocol calls under the hood:
+1. Call `it = iter(collection)` (which invokes `collection.__iter__()`).
+2. Repeatedly call `next(it)` (which invokes `it.__next__()`) until `it` raises `StopIteration`, signaling cleanly that no items remain.
+
+That two-step protocol separates two concepts that beginners constantly mix up:
+
+<Callout kind="definition" title="Iterable vs. Iterator">
+  <ul>
+    <li><strong>Iterable</strong> (implements <code>__iter__</code>): A container or source you can loop over <em>multiple times</em> (like <code>list</code>, <code>tuple</code>, <code>range</code>, or our <code>FloorRange</code>). Calling <code>iter(iterable)</code> hands back a <strong>fresh Iterator</strong>.</li>
+    <li><strong>Iterator</strong> (implements <code>__iter__</code> returning <code>self</code> AND <code>__next__</code>): A <strong>one-shot cursor</strong> tracking its current position. Once it raises <code>StopIteration</code>, it is permanently exhausted—looping over it again yields nothing!</li>
+  </ul>
+</Callout>
+
+Compare both side by side:
+
+<CodeFile
+  src="book-01/ch-14/examples/iterable_vs_iterator.py"
+  title="iterable_vs_iterator.py"
+  mark={[6, 12, 15, 23, 30, 41, 45]}
+/>
+
+Running `iterable_vs_iterator.py` makes the difference unmistakable:
+
+```text frame="terminal"
+Pass 1 (Iterable): [1, 2, 3]
+Pass 2 (Iterable): [1, 2, 3]
+Pass 1 (Iterator): [3, 2, 1]
+Pass 2 (Iterator): []
+```
+
+Notice also how `FloorRange.__iter__` used `yield`! Any function containing `yield` is a **generator function**—calling it automatically creates a compliant Python **Iterator** without writing `__next__` or `StopIteration` by hand.
+
+---
+
+## 14.2 Lazy Generators: Streaming Data in `O(1)` Memory
+
+Why do backend engineers care so deeply about generators? Suppose a warehouse exports a 2-gigabyte CSV file containing 5 million inventory rows, and you need to filter valid rows and sum total stock value.
+
+- An **eager list pipeline** loads all 5 million raw dictionaries into RAM, then allocates a second 5-million-element list of validated objects—spiking memory by **`O(n)`** and potentially crashing your container with Out-Of-Memory (`OOMKilled`).
+- A **lazy generator pipeline** pulls **one row at a time** from disk through validation into a running integer total, then discards that row immediately—using **`O(1)`** memory for rows regardless of whether the file has 50 rows or 50 million!
+
+<Figure
+  number="14.1"
+  caption="Eager list comprehensions materialize every stage in memory at once (O(n) RAM spike). Chaining lazy generators with yield pulls one record at a time from source to aggregator in O(1) bounded row memory."
+>
+  <EagerVsLazyPipeline />
+</Figure>
+
+See the exact structural contrast in code:
+
+<CodeFile
+  src="book-01/ch-14/examples/eager_vs_lazy_pipeline.py"
+  title="eager_vs_lazy_pipeline.py"
+  mark={[8, 9, 13, 19, 26]}
+/>
+
+When `sum(stream)` asks `lazy_squares` for the next number, `lazy_squares` pulls one number from `lazy_positives`, which pulls from `numbers` until it finds a positive integer. No intermediate lists are ever allocated!
+
+---
+
+## 14.3 Context Managers: Deterministic Resource Teardown
+
+Lazy streaming reads directly from open files, network sockets, or database cursors. If your code opens a file and crashes halfway through with a `ValueError` or `ZeroDivisionError`, you **must** still close that file handle—otherwise long-running servers leak file descriptors until the OS refuses new connections (`OSError: Too many open files`).
+
+Python's `with` statement solves this via the **Context Manager Protocol** (`__enter__` and `__exit__`):
+
+<Figure
+  number="14.2"
+  caption="Whether the body inside a `with` block finishes normally or raises an exception, Python guarantees cm.__exit__() runs before execution leaves the block. Returning False (the safe default) lets genuine exceptions propagate after cleanup."
+>
+  <ContextManagerLifecycle />
+</Figure>
+
+### Style 1: Class-Based Context Manager (`__enter__` / `__exit__`)
+
+Use a class when the managed resource has stateful methods or properties callers inspect (like our Guided Project's `ManagedCsvReader`):
+
+<CodeFile
+  src="book-01/ch-14/examples/context_manager_class.py"
+  title="context_manager_class.py"
+  mark={[14, 19, 28]}
+/>
+
+<Callout kind="mistake" title="Never Accidentally Return True From __exit__">
+  If <code>__exit__</code> returns a truthy value (<code>True</code>), Python <strong>silently swallows the exception</strong> that occurred inside the <code>with</code> block! Almost every context manager should return <code>False</code> (or <code>None</code>) so bugs propagate loudly after cleanup finishes.
+</Callout>
+
+### Style 2: `@contextlib.contextmanager` + `pathlib.Path`
+
+For lightweight setup/teardown pairs, `@contextlib.contextmanager` turns a single generator function with one `yield` into a full context manager—and pairs beautifully with modern `pathlib.Path`:
+
+<CodeFile
+  src="book-01/ch-14/examples/contextmanager_decorator.py"
+  title="contextmanager_decorator.py"
+  mark={[14, 19, 20, 21, 28]}
+/>
+
+Look closely at lines 19–23:
+- Everything **before `yield`** runs during `__enter__`.
+- The yielded object (`log`) becomes the `as session` variable.
+- Everything inside **`finally:`** runs during `__exit__`—even if the `with` body raises an exception!
+
+---
+
+## 14.4 Debugging Lab: Exhausted Generators & Leaking Context Managers
+
+Inspect both classic real-world production bugs in `stream_and_cm_bugs.py`:
+
+<CodeFile
+  src="book-01/ch-14/examples/errors/stream_and_cm_bugs.py"
+  title="stream_and_cm_bugs.py (Intentional Bugs)"
+  del={[10, 11, 30, 31, 32]}
+/>
+
+### Bug #1: Silent Zero on Second Pass Over an Exhausted Generator
+In `trigger_exhausted_generator_bug()`:
+- `first_total = sum(prices)` consumes all three items and returns `60`.
+- `second_total = sum(prices)` loops over the **same exhausted generator** and silently returns **`0`**—no warning, no exception! (Calling `next()` manually raises `StopIteration`.)
+
+**Fix:** Either compute everything you need in **one single pass**, or materialize into a `tuple`/`list` if the dataset is genuinely small and truly requires multiple passes.
+
+### Bug #2: Forgetting `try / finally` Inside `@contextmanager`
+In `broken_lock`:
+- Line 31 yields `lock` **without** wrapping it in `try / finally`.
+- When the `with` body raises `RuntimeError`, Python throws that exception back into the `yield` point—skipping line 32 (`lock.locked = False`) completely!
+- The lock stays stuck at `True` forever, deadlocking the rest of the program.
+
+**Fix:** **Always** wrap `yield` in `try: yield resource finally: cleanup()` inside every `@contextmanager` function.
+
+---
+
+## 14.5 Chapter Summary & Mastery Check
+
+Before building the Guided Project, verify these five fundamentals:
+
+- **Iterable vs. Iterator:** Why can you iterate over a `list` twice, while iterating over a generator expression twice silently yields `0` items on the second pass?
+- **Memory model:** Why does chaining lazy generators keep row memory at `O(1)` compared to `O(n)` for intermediate lists?
+- **`with` guarantee:** What are the three arguments passed to `__exit__(self, exc_type, exc_val, exc_tb)` on normal exit vs. exception exit?
+- **Exception suppression:** What happens if `__exit__` returns `True` vs. `False`?
+- **`@contextmanager` safety:** Why is a bare `yield` without `try / finally` a resource-leak bug?
+
+Open **2. Guided Project** next to build the **Streaming Inventory CSV Processor** and verify it with pytest's `tmp_path` fixture!

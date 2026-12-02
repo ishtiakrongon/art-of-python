@@ -1,0 +1,166 @@
+---
+title: "Chapter 8 Exercises"
+subtitle: "Six practice problems covering C3 MRO prediction, diamond bug repair, inconsistent MRO diagnosis, and mixin-to-pipeline refactoring."
+bookId: "book-01"
+chapterId: "B01-C08"
+chapterNumber: 8
+part: "Part II — Collaborating Objects & Design Seams"
+section: "exercises"
+readingTime: "35–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice predicting Python __mro__ chains, repairing non-cooperative diamond super() bugs, diagnosing inconsistent MRO TypeErrors, and refactoring complex mixins into pipelines."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Work through every exercise in VS Code before checking the Solutions tab.
+
+---
+
+### Exercise 1 — Predict the Exact `__mro__` and Output (Basic · Mental Model)
+
+Without running Python yet, write down `D.__mro__` (class names in order) and the exact printed output of `D().run()`:
+
+```python title="trace_mro.py"
+class A:
+    def run(self) -> list[str]:
+        return ["A"]
+
+
+class B(A):
+    def run(self) -> list[str]:
+        return ["B", *super().run()]
+
+
+class C(A):
+    def run(self) -> list[str]:
+        return ["C", *super().run()]
+
+
+class D(B, C):
+    def run(self) -> list[str]:
+        return ["D", *super().run()]
+
+
+print([cls.__name__ for cls in D.__mro__])
+print(D().run())
+```
+
+<Hint label="Hint — Follow left-to-right base order">
+  In <code>class D(B, C)</code>, <code>B</code> comes before <code>C</code>, and both come before their shared parent <code>A</code>. Remember what <code>super()</code> inside <code>B.run()</code> calls next!
+</Hint>
+
+---
+
+### Exercise 2 — Why Does This Hierarchy Crash at Import Time? (Basic · Debugging)
+
+Look at the snippet below:
+
+```python title="bad_mro.py"
+class Service:
+    pass
+
+
+class LoggedService(Service):
+    pass
+
+
+class BrokenService(Service, LoggedService):
+    pass
+```
+
+1. What exact exception does Python raise when executing `class BrokenService(...)`?
+2. Explain in plain English *why* C3 Linearization cannot satisfy `BrokenService(Service, LoggedService)`.
+3. How do you fix the base list?
+
+<Hint label="Hint — Check the two contradictory constraints">
+  <code>LoggedService(Service)</code> requires <code>LoggedService</code> to come <em>before</em> <code>Service</code>. What does <code>BrokenService(Service, LoggedService)</code> demand?
+</Hint>
+
+---
+
+### Exercise 3 — Repair a Non-Cooperative Diamond `__init__` (Intermediate · Debugging)
+
+The diamond below uses direct parent `__init__` calls instead of cooperative `super().__init__`, causing `BaseRecord.__init__` to run twice and increment `BaseRecord.init_count` to `2`. Repair it using cooperative `super().__init__(**kwargs)` so `init_count == 1`:
+
+```python title="buggy_diamond_init.py"
+class BaseRecord:
+    def __init__(self, record_id: str) -> None:
+        self.record_id = record_id
+        self.init_count = getattr(self, "init_count", 0) + 1
+
+
+class AuditedRecord(BaseRecord):
+    def __init__(self, record_id: str, auditor: str) -> None:
+        BaseRecord.__init__(self, record_id)
+        self.auditor = auditor
+
+
+class TaggedRecord(BaseRecord):
+    def __init__(self, record_id: str, tag: str) -> None:
+        BaseRecord.__init__(self, record_id)
+        self.tag = tag
+
+
+class FullRecord(AuditedRecord, TaggedRecord):
+    def __init__(self, record_id: str, auditor: str, tag: str) -> None:
+        AuditedRecord.__init__(self, record_id, auditor)
+        TaggedRecord.__init__(self, record_id, tag)
+```
+
+<Hint label="Hint — Peel off your own keyword arg and forward **kwargs">
+  Give each cooperative <code>__init__</code> keyword arguments (e.g., <code>def __init__(self, *, auditor: str, **kwargs: str)</code>) and forward <code>super().__init__(**kwargs)</code>!
+</Hint>
+
+---
+
+### Exercise 4 — Build a Stateless `DictExportMixin` (Intermediate · Implementation)
+
+Write a tiny, stateless `DictExportMixin` in `export_mixin.py`:
+1. Defines `to_dict(self) -> dict[str, object]` returning a shallow dictionary of all public instance attributes (keys in `vars(self)` that do **not** start with `"_"`).
+2. Mix it into two unrelated domain classes: `Room(room_id, floor, _internal_note)` and `Guest(guest_id, name)`.
+3. Verify with `pytest` that `Room("201", 2, "VIP").to_dict()` returns `{"room_id": "201", "floor": 2}` (omitting `_internal_note`) and never requires a custom `__init__` on the mixin.
+
+<Hint label="Hint — Dict comprehension over vars(self)">
+  <code>return &#123;k: v for k, v in vars(self).items() if not k.startswith("_")&#125;</code>
+</Hint>
+
+---
+
+### Exercise 5 — Extend `NotificationPipeline` With `RedactWordTransform` (Challenging · Extension)
+
+Using `TextTransform` and `NotificationPipeline` from `notifications.py`:
+1. Implement `RedactWordTransform(secret: str, replacement: str = "***")` inheriting from `TextTransform` with `@override`.
+2. Reject empty `secret` with `ValueError`.
+3. Add a `with_step(self, step: TextTransform) -> NotificationPipeline` method to `NotificationPipeline` that returns a **new** `NotificationPipeline` containing all existing steps plus `step` (leaving the original pipeline unchanged!).
+4. Write `pytest` tests verifying redaction and immutable pipeline extension via `with_step`.
+
+<Hint label="Hint — Never mutate self._steps in with_step">
+  Return <code>NotificationPipeline([*self._steps, step])</code> so existing pipelines remain safely immutable.
+</Hint>
+
+---
+
+### Exercise 6 — Refactor a 4-Mixin Stack Into a Pipeline (Challenging · Design)
+
+A legacy codebase defines:
+
+```python
+class InvoiceExport(
+    CompressGzipMixin,
+    EncryptAesMixin,
+    AddHeaderMixin,
+    CsvSerializeMixin,
+    BaseExporter,
+):
+    pass
+```
+
+Give **three concrete engineering reasons** why this 5-class inheritance chain is fragile in production, and sketch how a **Composition Pipeline** makes the order of *Serialize → Add Header → Encrypt → Compress* unmistakable, safer to change, and easier to test.
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare?">
+  After running your code and tests locally, open <a href="/book-01/chapter-08/solutions/"><strong>4. Solutions</strong></a> for the annotated reference answers.
+</Callout>

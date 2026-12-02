@@ -1,0 +1,143 @@
+---
+title: "Chapter 2 Exercises"
+subtitle: "Six targeted exercises covering __dict__ tracing, class-attribute shadowing, shared mutable bug repair, lookup mechanics, and complexity trade-offs."
+bookId: "book-01"
+chapterId: "B01-C02"
+chapterNumber: 2
+part: "Part I — Foundations of Objects"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice tracing __dict__ lookups, diagnosing shadowing and shared mutable class attributes, implementing safe class counters, and analyzing O(n) vs O(1) aggregation trade-offs."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise in your local VS Code workspace **before** opening the Solutions page. Expand hints only if you hit a wall.
+
+---
+
+### Exercise 1 — Trace the Lookup Ladder (Basic · Mental Model)
+
+Predict the **exact four lines of output** without running Python first, then execute locally to check your model:
+
+```python title="lookup_trace.py"
+class Course:
+    credit_hours = 3
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+
+
+cs101 = Course("CS-101")
+lab202 = Course("LAB-202")
+lab202.credit_hours = 1
+Course.credit_hours = 4
+
+print("cs101:", cs101.credit_hours)
+print("lab202:", lab202.credit_hours)
+print("in cs101.__dict__?", "credit_hours" in cs101.__dict__)
+print("in lab202.__dict__?", "credit_hours" in lab202.__dict__)
+```
+
+<Hint label="Hint — Check which dict gets modified on line 10">
+  Does <code>lab202.credit_hours = 1</code> update <code>Course.__dict__</code> or insert a key into <code>lab202.__dict__</code>? Once inserted, what happens when <code>Course.credit_hours = 4</code> runs on line 11?
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt: The Shared Class Container (Basic · Debugging)
+
+A teammate wrote this `CourseRoster` class to manage enrolled students for different classes. It passes a single-course test, then corrupts rosters as soon as two courses exist. Spot **both bugs**, explain *why* they happen using `__dict__`, and fix them:
+
+```python title="buggy_roster.py"
+class CourseRoster:
+    enrolled: list[str] = []
+    max_capacity: int = 30
+
+    def __init__(self, title: str) -> None:
+        self.title = title
+
+    def enroll(self, student_name: str) -> None:
+        if len(self.enrolled) >= self.max_capacity:
+            raise ValueError("Course is full.")
+        self.enrolled.append(student_name)
+
+    def raise_school_capacity(self, new_limit: int) -> None:
+        self.max_capacity = new_limit
+```
+
+<Hint label="Hint 1 — Look at enrolled">
+  Where does <code>enrolled</code> live when initialized on line 2? What does <code>self.enrolled.append(...)</code> mutate?
+</Hint>
+
+<Hint label="Hint 2 — Look at raise_school_capacity">
+  Does <code>self.max_capacity = new_limit</code> change the limit for all courses, or does it silently shadow <code>CourseRoster.max_capacity</code> on just one instance?
+</Hint>
+
+---
+
+### Exercise 3 — Build a Class-Wide Instance Counter (Intermediate · Implementation)
+
+Build a typed `Badge` class in `badge.py` that automatically assigns sequential IDs (`1`, `2`, `3`, ...) to each newly created badge:
+
+1. Maintain a `ClassVar[int]` counter `issued_count = 0` on `Badge`.
+2. In `__init__(self, holder: str) -> None`, reject blank names with `ValueError`, increment **`Badge.issued_count`** by `1`, and store `self.badge_number = Badge.issued_count` and `self.holder = holder.strip()`.
+3. Explain in a short comment why writing `self.issued_count += 1` inside `__init__` would **completely break** the counter!
+4. Write a `pytest` test verifying that three badges get numbers `1`, `2`, and `3`, and that `"issued_count"` is **not** inside any badge's `__dict__`.
+
+<Hint label="Hint — What does self.issued_count += 1 expand to?">
+  For an immutable <code>int</code>, <code>self.issued_count += 1</code> reads <code>Badge.issued_count</code> (0), adds 1, and assigns <code>self.issued_count = 1</code> into the <strong>instance's</strong> <code>__dict__</code>—so <code>Badge.issued_count</code> stays stuck at <code>0</code> forever!
+</Hint>
+
+---
+
+### Exercise 4 — Removing a Shadowing Attribute With `del` (Intermediate · Exploration)
+
+Suppose a developer accidentally shadowed a class policy on one instance:
+
+```python
+hana = Student("Hana Sato", "S-101")
+hana.passing_score = 75
+```
+
+1. What happens when you run `del hana.passing_score`?
+2. After `del hana.passing_score`, what does `hana.passing_score` evaluate to—and does `Student.passing_score` still exist?
+3. What happens if you run `del hana.passing_score` a **second** time? Why?
+
+<Hint label="Hint — Check which dictionary del touches">
+  <code>del obj.attr</code> deletes the key from <code>obj.__dict__</code> only—it never deletes attributes from <code>Class.__dict__</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Safe Maintained Aggregate vs. Sync Drift (Challenging · Data Structures)
+
+Look back at `CachedScoreBook` from Section 2.7 (`code/book-01/ch-02/examples/scan_vs_maintained.py`):
+
+1. Extend `CachedScoreBook` with a `drop_lowest(self) -> int` method that removes and returns the minimum score (raising `ValueError` if empty) **while keeping `_running_total` synchronized** so `average()` remains `O(1)`.
+2. Analyze the time complexity of `add_score()`, `average()`, and `drop_lowest()` for a student with `n` scores.
+3. Explain one subtle risk if external callers are allowed to do `book._scores.pop()` directly.
+
+<Hint label="Hint — Keep the invariant intact">
+  Find <code>lowest = min(self._scores)</code>, remove it with <code>self._scores.remove(lowest)</code>, and subtract <code>lowest</code> from <code>self._running_total</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: Class Attribute or Instance Attribute? (Challenging · Design)
+
+For each of the five fields below on a `LibraryBook` class, decide whether it should be a **class attribute (`ClassVar`)** or an **instance attribute** (created in `__init__`)—and justify each choice in 1–2 sentences:
+
+1. `default_loan_days = 14` (library-wide standard borrowing window).
+2. `isbn` (each book's unique identifier string).
+3. `borrow_history` (list of member IDs who previously checked out this copy).
+4. `late_fee_per_day_yen = 50` (standard daily overdue fine across the library).
+5. `is_checked_out` (whether this specific physical copy is currently out on loan).
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare?">
+  Once you have tested your code locally, open <a href="/book-01/chapter-02/solutions/"><strong>4. Solutions</strong></a> to compare your answers, traces, and design reasoning.
+</Callout>

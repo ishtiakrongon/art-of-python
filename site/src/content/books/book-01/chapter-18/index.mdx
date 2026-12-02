@@ -1,0 +1,203 @@
+---
+title: "Chapter 18: Architecting Maintainable Python Applications"
+subtitle: "Synthesize all seventeen chapters of Book I into one clean, multi-module Python package with strict state transitions, Protocol-based storage, and fixture-driven tests."
+bookId: "book-01"
+chapterId: "B01-C18"
+chapterNumber: 18
+part: "Part V — Book I Capstone Synthesis"
+section: "theory"
+readingTime: "24 min read"
+pythonVersion: "Python 3.14"
+description: "Book I Capstone synthesis: clean package boundaries (domain, repository, service, cli), domain exception hierarchies, strict state machines, Protocol dependency inversion, JSON persistence, and pytest fixture seams."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import PackageArchitecture from '@/components/diagrams/b01-c18/PackageArchitecture.astro';
+import HousekeepingStateMachine from '@/components/diagrams/b01-c18/HousekeepingStateMachine.astro';
+import AssignCompleteSequence from '@/components/diagrams/b01-c18/AssignCompleteSequence.astro';
+
+## 18.1 Opening Problem: From Single-File Scripts to Engineered Packages
+
+Back in Chapter 1, we started with a 90-line `payroll.py` script for a boutique Tokyo hotel. Over the next sixteen chapters, you mastered every pillar of modern Python OOP:
+- **Part I (Chapters 1–5):** Classes, instances, method binding, `@property` invariants, and aliasing safety.
+- **Part II (Chapters 6–10):** Composition, inheritance, MRO, duck typing, and **dependency inversion via `Protocol`**.
+- **Part III (Chapters 11–15):** Dataclasses, dunders, PEP 695 generics, iterators/context managers, and `__slots__`/descriptors.
+- **Part IV (Chapters 16–17):** ADTs (`Stack[T]`, `Queue[T]`), `collections.deque`, `heapq` priority queues, and dependency graphs.
+
+Now comes the capstone test: **how do all of those tools fit together in one real, multi-module Python application**—still using *only* the Python 3.14 standard library and `pytest`, with zero web or database frameworks hiding the seams?
+
+If you dump domain rules, JSON file paths, priority sorting, and terminal table formatting into one 400-line script, every change ripples everywhere:
+- Changing a column width in the CLI risks breaking state transition logic.
+- Running a unit test touches the real filesystem and leaves stray `.json` files behind.
+- Switching from local JSON files to PostgreSQL in **Book IV (FastAPI)** would require rewriting half the business code.
+
+Clean Python architecture prevents all three failures using **four small, crystal-clear modules**.
+
+---
+
+## 18.2 Clean Package Boundaries & Dependency Inversion
+
+In our Book I Capstone—the **Hotel Housekeeping Task Manager** (`housekeeping/`)—responsibilities are split across four collaborating modules whose dependencies point strictly inward toward pure business rules:
+
+<Figure
+  number="18.1"
+  caption="Dependencies flow strictly inward: cli.py calls service.py; service.py orchestrates domain.py through the TaskRepository Protocol. Neither domain.py nor service.py imports json or pathlib."
+>
+  <PackageArchitecture />
+</Figure>
+
+Look at what each module owns—and just as importantly, what it is **forbidden** to know:
+
+| Module | Owns | Explicitly Forbidden To Import / Know |
+|---|---|---|
+| `domain.py` | `HousekeepingTask`, `TaskStatus`, `ALLOWED_TRANSITIONS`, domain exception hierarchy (`HousekeepingError` + subclasses) | `json`, `pathlib`, file paths, CLI formatting, `print()` |
+| `repository.py` | `TaskRepository` `Protocol`, `InMemoryTaskRepository`, `JsonTaskRepository` | Business workflow orchestration, CLI output |
+| `service.py` | `HousekeepingService` use cases (`create`, `assign`, `start`, `submit`, `approve`, `reject`, `priority_queue`) | Concrete storage (`JsonTaskRepository`), terminal formatting |
+| `cli.py` | Table rendering (`render_board`), shift demo wiring (`main`) | Direct mutation of task internals or raw JSON files |
+
+<Callout kind="engineering-note" title="The Boundary Test: Can You Delete json Without Touching Domain Tests?">
+  A quick litmus test for clean architecture: if you swapped <code>JsonTaskRepository</code> for a SQLite or PostgreSQL adapter tomorrow, <strong>how many lines inside <code>domain.py</code> and <code>service.py</code> would change?</strong> In our design, the answer is <strong>zero</strong>. That exact architectural seam carries straight into Book II, Book III, and Book IV!
+</Callout>
+
+---
+
+## 18.3 Explicit State Machines & Domain Exception Hierarchies
+
+In a hotel, rooms do not jump randomly between statuses. A dirty room must be **assigned** to a housekeeper, **started**, **submitted for inspection**, and finally **approved** by a supervisor as **clean** (or **rejected** back to dirty with rework notes).
+
+Encoding that lifecycle with Python's `StrEnum` and an explicit **`ALLOWED_TRANSITIONS`** transition table turns vague prose requirements into executable, auditable code:
+
+<CodeFile
+  src="book-01/ch-18/examples/state_machine_demo.py"
+  title="state_machine_demo.py"
+  mark={[8, 16, 25]}
+/>
+
+Running `state_machine_demo.py` prints:
+
+```text frame="terminal"
+DIRTY        -> ASSIGNED     : ALLOWED
+DIRTY        -> CLEAN        : REJECTED
+IN_PROGRESS  -> CLEAN        : REJECTED
+INSPECTING   -> DIRTY        : ALLOWED
+CLEAN        -> ASSIGNED     : REJECTED
+```
+
+<Figure
+  number="18.2"
+  caption="Every valid workflow arrow and supervisor rework loop is declared in ALLOWED_TRANSITIONS. Illegal shortcuts (such as DIRTY -> CLEAN or skipping inspection) raise InvalidTransitionError before mutating any attribute."
+>
+  <HousekeepingStateMachine />
+</Figure>
+
+### Designing a Cohesive Exception Hierarchy
+
+Rather than raising raw `ValueError` or `KeyError` everywhere, a maintainable application defines a small, purposeful domain exception hierarchy rooted in one base error:
+
+- **`HousekeepingError(Exception)`** — Catch-all base for CLI or future HTTP error handlers.
+  - **`InvalidTransitionError`** — State machine violation (e.g., `DIRTY -> CLEAN`).
+  - **`DuplicateRoomTaskError`** — Attempting to register room `"302"` twice.
+  - **`TaskNotFoundError`** — Requesting a room that has no task.
+  - **`PersistenceError`** — Storage failure (unreadable disk, corrupt JSON, invalid record schema).
+
+Callers (whether a CLI today or a FastAPI router in Book IV) can map each exception cleanly: `TaskNotFoundError -> 404`, `DuplicateRoomTaskError -> 409`, `InvalidTransitionError -> 422`, `PersistenceError -> 500`!
+
+---
+
+## 18.4 Persistence Boundaries: `InMemory` vs. `JSON` (`pathlib.Path`)
+
+Notice how `JsonTaskRepository` protects the rest of the application from low-level I/O leaks:
+
+<CodeFile
+  src="book-01/ch-18/examples/json_roundtrip_demo.py"
+  title="json_roundtrip_demo.py"
+  mark={[10, 14, 22]}
+/>
+
+Running `json_roundtrip_demo.py` prints:
+
+```text frame="terminal"
+Loaded from JSON: [{'room_number': '302', 'priority': 1, 'status': 'DIRTY'}]
+```
+
+Look closely at the two defensive habits baked into this boundary:
+1. **`pathlib.Path` + explicit `encoding="utf-8"`:** Never rely on OS default encodings (which differ between Windows and Linux!). Always pass `encoding="utf-8"` and `parent.mkdir(parents=True, exist_ok=True)`.
+2. **Exception chaining (`raise PersistenceError(...) from exc`):** Catching `(OSError, json.JSONDecodeError)` at the repository boundary and re-raising `PersistenceError` preserves the original traceback for debugging while shielding `HousekeepingService` and callers from knowing whether storage is JSON, SQLite, or PostgreSQL!
+
+---
+
+## 18.5 End-to-End Request Flow & Fixture-Driven Testing
+
+Trace what happens when a caller invokes `service.assign_task("501", "Hana Sato")`:
+
+<Figure
+  number="18.3"
+  caption="End-to-end collaboration across all four boundaries: HousekeepingService loads the entity via TaskRepository, asks HousekeepingTask to validate and execute the transition, and only persists back to storage if validation succeeds."
+>
+  <AssignCompleteSequence />
+</Figure>
+
+Because `HousekeepingService` accepts *any* object satisfying the `TaskRepository` `Protocol`, our `pytest` suite gains a superpower—**parametrized contract fixtures**:
+
+```python
+@pytest.fixture(params=["memory", "json"])
+def service(request: pytest.FixtureRequest, tmp_path: Path):
+    if request.param == "memory":
+        repo = InMemoryTaskRepository()
+    else:
+        repo = JsonTaskRepository(tmp_path / "housekeeping.json")
+    return HousekeepingService(repo)
+```
+
+Every single behavioral test (`test_full_happy_path_state_machine`, `test_illegal_transitions_raise_and_preserve_state`, `test_priority_queue_ordering_and_clean_filter`) automatically executes **twice**: once in microseconds against `InMemoryTaskRepository`, and once end-to-end through real UTF-8 JSON round-trip files in `pytest`'s isolated `tmp_path`!
+
+---
+
+## 18.6 Debugging Lab: Leaky Persistence & Mutate-Before-Validate
+
+Now examine what happens when those architectural boundaries collapse—two real-world bugs packaged into one anti-pattern class:
+
+<CodeFile
+  src="book-01/ch-18/examples/errors/leaky_persistence_bug.py"
+  title="leaky_persistence_bug.py (Intentional Anti-Pattern)"
+  del={[20, 28]}
+/>
+
+Running `leaky_persistence_bug.py` triggers Bug 1 immediately:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "leaky_persistence_bug.py", line 63, in <module>
+    trigger_mutate_before_validate_bug(Path(tmp) / "store.json")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "leaky_persistence_bug.py", line 46, in trigger_mutate_before_validate_bug
+    raise AssertionError(
+    ...<2 lines>...
+    )
+AssertionError: State corrupted by failed transition! Expected 'Hana Sato', got 'Kenji Mori'
+```
+
+And calling `trigger_leaky_json_bug()` leaks a raw `json.JSONDecodeError` straight out of a domain method (`task.assign(...)`)!
+
+**Two ironclad engineering rules demonstrated by this crash:**
+1. **Validate ALL invariants BEFORE mutating ANY attribute:** In our real `HousekeepingTask.assign()`, `self._transition_to(TaskStatus.ASSIGNED)` runs *before* `self._assigned_to = cleaned`. If the transition is rejected, the entity stays 100% untouched.
+2. **Never put file I/O inside domain entities:** Keep `HousekeepingTask` pure in-memory Python so unit tests don't need files, and wrap all `OSError`/`JSONDecodeError` failures into `PersistenceError` inside `JsonTaskRepository`.
+
+---
+
+## 18.7 End-of-Book Architecture Defense
+
+Before opening the Capstone Guided Project, practice defending your architecture as if you were in a senior engineering design review:
+
+1. **Why `Protocol` instead of an `ABC` for `TaskRepository`?**
+   `Protocol` gives static structural typing (Pyright checks every method signature) *without* forcing concrete repositories or test doubles to inherit from a shared base class.
+2. **Why `HousekeepingTask` uses `@property` + private `_status` instead of a plain mutable `@dataclass`?**
+   A plain mutable dataclass lets any caller execute `task.status = TaskStatus.CLEAN`, silently bypassing `ALLOWED_TRANSITIONS` and inspection rules. Read-only properties force every mutation through validated domain methods (`assign`, `start`, `submit_for_inspection`, `approve_clean`, `reject_inspection`).
+3. **Why does `priority_queue()` use `heapq` with `(task.priority, task.room_number, task)`?**
+   It reuses Chapter 17's deterministic tie-breaking pattern: urgent rooms (`P1`) surface first, equal priorities order cleanly by `room_number`, and `heapq` never attempts `<` between `HousekeepingTask` objects.
+4. **What is the natural next step in Book II–IV?**
+   In **Book II**, you will expand domain modeling with richer GRASP/SOLID design patterns; in **Book III**, you will learn HTTP, SQL, and ACID transactions; and in **Book IV**, you will drop a **FastAPI** router in place of `cli.py` and a **SQLAlchemy** repository in place of `JsonTaskRepository`—leaving `domain.py` and `service.py` virtually untouched!
+
+Ready to assemble the complete **Book I Capstone**? Open **2. Guided Project** now!

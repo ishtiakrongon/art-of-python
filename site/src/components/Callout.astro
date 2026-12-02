@@ -1,0 +1,37 @@
+---
+interface Props {
+  kind: 'definition' | 'under-the-hood' | 'engineering-note' | 'mistake' | 'debugging' | 'checkpoint';
+  title?: string;
+}
+
+const DEFAULT_TITLES: Record<Props['kind'], string> = {
+  definition: 'Core Definition',
+  'under-the-hood': 'Under the Hood',
+  'engineering-note': 'Engineering Judgment',
+  mistake: 'Common Mistake',
+  debugging: 'Debugging Lab',
+  checkpoint: 'Local Checkpoint',
+};
+
+const ICONS: Record<Props['kind'], string> = {
+  definition: '◈',
+  'under-the-hood': '⚙',
+  'engineering-note': '✦',
+  mistake: '⚠',
+  debugging: '⛨',
+  checkpoint: '✓',
+};
+
+const { kind, title } = Astro.props;
+const label = title ?? DEFAULT_TITLES[kind];
+---
+
+<aside class="callout" data-kind={kind} aria-label={label}>
+  <p class="callout-title">
+    <span aria-hidden="true">{ICONS[kind]}</span>
+    <span>{label}</span>
+  </p>
+  <div class="callout-body">
+    <slot />
+  </div>
+</aside>

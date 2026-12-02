@@ -1,0 +1,197 @@
+---
+title: "Chapter 9 Project: Multi-Method Payment Simulator"
+subtitle: "Build a zero-isinstance checkout processor handling heterogeneous cards, bank transfers, single-use vouchers, and deterministic test stubs."
+bookId: "book-01"
+chapterId: "B01-C09"
+chapterNumber: 9
+part: "Part II — Collaborating Objects & Design Seams"
+section: "project"
+readingTime: "22 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project: build unrelated duck-typed payment simulators (CardPayment, BankTransferPayment, HotelVoucherPayment, FailingPaymentStub) and a polymorphic CheckoutProcessor verified with pytest."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Multi-Method Payment Simulator** (`payments.py`) for a boutique hotel checkout desk. Every payment simulator runs **100% offline** with whole-yen integers (`int`)—no real payment networks, no secrets, no external dependencies.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Represent every outcome with `PaymentReceipt(reference_id, method_name, amount_yen, approved, reason)` and aligned `format_line()`. |
+| **R2** | Implement **four independent classes** sharing **no common base class** (pure duck typing), each providing `.charge(amount_yen: int, ref_id: str) -> PaymentReceipt`: `CardPayment`, `BankTransferPayment`, `HotelVoucherPayment` (single-use!), and `FailingPaymentStub`. |
+| **R3** | Validate constructor inputs strictly (`ValueError` for non-4-digit card suffixes, negative limits/balances, empty codes, or non-positive voucher face values). |
+| **R4** | `CheckoutProcessor` assigns sequential reference IDs (`PAY-001`, `PAY-002`, ...), rejects `amount_yen <= 0` with `ValueError`, processes single orders and batches (`process_batch`) with **zero `isinstance` checks**, and tracks approved totals and decline counts. |
+| **R5** | Render an aligned settlement summary (`render_summary()`). |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch09_payments
+cd D:\python-practice\ch09_payments
+```
+
+```text frame="none"
+ch09_payments/
+  payments.py       # Multi-method payment simulator (Milestones 1 -> 2)
+  test_payments.py  # Polymorphic batch & custom plugin pytest suite
+```
+
+---
+
+## Milestone 1: Unrelated Duck-Typed Payment Methods & Receipts
+
+**Goal:** Build `PaymentReceipt`, `CardPayment`, and `HotelVoucherPayment` first—proving each independently enforces its own domain rules (credit limit vs. single-use redemption) while returning the exact same `PaymentReceipt` shape.
+
+<CodeFile
+  src="book-01/ch-09/project/m1_payment_methods.py"
+  title="payments.py (Milestone 1)"
+  mark={[4, 27, 36, 46, 56]}
+/>
+
+Run Milestone 1 in PowerShell:
+
+```powershell title="PowerShell"
+uv run python payments.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+PAY-001 | Card ****4242      | ¥ 14,000 | APPROVED | Authorized
+PAY-002 | Voucher VIP-01     | ¥ 10,000 | APPROVED | Redeemed
+PAY-003 | Voucher VIP-01     | ¥  5,000 | DECLINED | Voucher already redeemed
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice that <code>CardPayment</code> and <code>HotelVoucherPayment</code> do <strong>not</strong> inherit from any shared parent class. Both simply honor the <code>.charge(amount_yen, ref_id) -&gt; PaymentReceipt</code> behavioral seam!
+</Callout>
+
+---
+
+## Milestone 2: `BankTransferPayment`, `FailingPaymentStub` & `CheckoutProcessor`
+
+**Goal:** Add `BankTransferPayment`, the deterministic offline `FailingPaymentStub`, and `CheckoutProcessor`—confirming that `CheckoutProcessor` handles an entire heterogeneous batch in `O(n)` linear time without a single `isinstance()` call.
+
+Update `payments.py` to the complete reference implementation:
+
+<CodeFile
+  src="book-01/ch-09/project/payments.py"
+  title="payments.py (Complete Reference)"
+  mark={[62, 107, 120, 127, 136]}
+/>
+
+Run the finished script from PowerShell:
+
+```powershell title="PowerShell"
+uv run python payments.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+HOTEL CHECKOUT SETTLEMENT REPORT
+--------------------------------------------------------------------------
+PAY-001 | Card ****4242      | ¥ 18,000 | APPROVED | Authorized
+PAY-002 | Bank MUFG-88       | ¥ 12,000 | APPROVED | Settled
+PAY-003 | Voucher VIP-01     | ¥ 10,000 | APPROVED | Redeemed
+PAY-004 | Voucher VIP-01     | ¥  5,000 | DECLINED | Voucher already redeemed
+PAY-005 | StubGateway        | ¥  9,500 | DECLINED | Gateway maintenance
+--------------------------------------------------------------------------
+Approved: 3 (¥40,000) | Declined: 2
+```
+
+Verify the approved total by hand: `18,000 + 12,000 + 10,000 = ¥40,000` across 3 approved charges, while the double-redeemed voucher (`PAY-004`) and the injected `FailingPaymentStub` (`PAY-005`) are cleanly declined and counted without crashing the batch!
+
+---
+
+## Step 3: Verify Polymorphism & Custom Plug-Ins With `pytest`
+
+Create `test_payments.py` beside `payments.py`. Look especially at `test_custom_unrelated_duck_typed_plugin_works`—it invents a brand-new `LocalCashRegister` right inside the test and plugs it straight into `CheckoutProcessor`:
+
+```python title="test_payments.py"
+import pytest
+from payments import (
+    BankTransferPayment,
+    CardPayment,
+    CheckoutProcessor,
+    FailingPaymentStub,
+    HotelVoucherPayment,
+    PaymentReceipt,
+)
+
+
+def test_heterogeneous_batch_and_balances() -> None:
+    processor = CheckoutProcessor()
+    card = CardPayment("4242", credit_limit=25000)
+    bank = BankTransferPayment("SMBC-12", balance=15000)
+    voucher = HotelVoucherPayment("STAY-1", face_value=10000)
+    stub = FailingPaymentStub("Network offline")
+
+    receipts = processor.process_batch(
+        [
+            (card, 18000),
+            (card, 10000),
+            (bank, 15000),
+            (voucher, 8000),
+            (voucher, 2000),
+            (stub, 5000),
+        ]
+    )
+
+    assert [r.approved for r in receipts] == [
+        True,
+        False,
+        True,
+        True,
+        False,
+        False,
+    ]
+    assert processor.approved_total() == 41000
+    assert processor.declined_count() == 3
+    assert card.remaining_limit == 7000
+    assert bank.balance == 0
+    assert stub.attempts == 1
+
+
+def test_custom_unrelated_duck_typed_plugin_works() -> None:
+    class LocalCashRegister:
+        def charge(self, amount_yen: int, ref_id: str) -> PaymentReceipt:
+            return PaymentReceipt(
+                ref_id, "FrontDesk Cash", amount_yen, True, "Cash received"
+            )
+
+    processor = CheckoutProcessor()
+    receipt = processor.process(LocalCashRegister(), 6500)
+    assert receipt.approved is True
+    assert processor.approved_total() == 6500
+
+
+def test_invalid_inputs_rejected() -> None:
+    processor = CheckoutProcessor()
+    with pytest.raises(ValueError, match="positive"):
+        processor.process(CardPayment("1234", 10000), 0)
+    with pytest.raises(ValueError, match="4 digits"):
+        CardPayment("42", 10000)
+```
+
+Run your full verification checks:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Write a `RetryOncePaymentWrapper` class that wraps *any* duck-typed payment method:
+- When `.charge(amount_yen, ref_id)` is called, invoke `self._inner.charge(amount_yen, ref_id)`.
+- If the first attempt is declined (`not receipt.approved`), try calling `self._inner.charge(amount_yen, ref_id)` **one more time** and return the second receipt.
+- Build a `FlakyOnceStub` in `pytest` (declines attempt #1, approves attempt #2) to prove `RetryOncePaymentWrapper` recovers deterministically without ever sleeping or hitting a network!

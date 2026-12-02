@@ -1,0 +1,275 @@
+---
+title: "Chapter 1: Thinking in Objects"
+subtitle: "Why programs outgrow loose dictionaries and standalone functions—and how objects bundle state, behavior, and identity."
+bookId: "book-01"
+chapterId: "B01-C01"
+chapterNumber: 1
+part: "Part I — Foundations of Objects"
+section: "theory"
+readingTime: "18 min read"
+pythonVersion: "Python 3.14"
+description: "Learn when procedural dictionaries break down, how classes and instances work in memory, how Python binds self under the hood, and when a plain function is still better than a class."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import ProceduralVsObject from '@/components/diagrams/b01-c01/ProceduralVsObject.astro';
+import ClassVsInstances from '@/components/diagrams/b01-c01/ClassVsInstances.astro';
+import SelfPassingFlow from '@/components/diagrams/b01-c01/SelfPassingFlow.astro';
+import PayrollAggregationFlow from '@/components/diagrams/b01-c01/PayrollAggregationFlow.astro';
+
+## 1.1 The Opening Problem: When Dictionaries Start Fighting Back
+
+Imagine you are building a small internal tool for a boutique hotel in Tokyo. At the end of each shift, the operations manager wants a quick payroll summary for front-desk and housekeeping staff.
+
+On Monday morning, the requirements are tiny: given an employee's hourly wage (in whole yen), hours worked, and a fixed shift allowance, calculate their shift pay and print a neat pay slip.
+
+You don't need any fancy architecture for that—a **procedural** script using plain dictionaries and functions gets the job done in twenty lines:
+
+<CodeFile
+  src="book-01/ch-01/examples/procedural_payroll.py"
+  title="procedural_payroll.py"
+/>
+
+Run that script locally and it prints exactly what you expect:
+
+```text frame="terminal"
+Hana Sato (Front Desk): ¥14,000
+Kenji Mori (Housekeeping): ¥9,800
+```
+
+**Pause and notice something important:** for a one-off, 25-line script, this procedural code is *completely fine*. Good engineers never add classes just to look sophisticated.
+
+Now fast-forward two weeks. The manager asks for four small additions:
+- Overtime hours beyond 8 hours earn a 25% premium.
+- Staff who worked `0` hours do **not** receive the shift allowance.
+- Negative wages or negative hours must be rejected immediately.
+- Three different modules (reporting, shift scheduling, and CSV export) all pass employee dictionaries around.
+
+Suddenly, your plain dictionaries start fighting back in four painful ways:
+
+1. **Silent string-key fragility:** Somewhere in another file, someone writes `"allowence": 1200` (a single-letter typo) or forgets `"role"`. Python happily creates the dictionary, and the crash only happens later at runtime with a `KeyError` far away from the bug.
+2. **Scattered rules:** The data lives inside `hana`, while the rules that understand `hana` (`calculate_pay`, `format_pay_slip`, `validate_shift`) float around as separate functions. Nothing guarantees every caller remembers to call `validate_shift` before `calculate_pay`.
+3. **Weak editor & type-checker help:** Notice the awkward type hint `dict[str, str | int]`. Because every value is lumped into `str | int`, we even had to wrap reads in `int(...)` just to satisfy Pyright!
+4. **No protection against impossible states:** Any line of code anywhere in the program can set `hana["hours_worked"] = -5` and silently produce negative pay.
+
+<Figure
+  number="1.1"
+  caption="Loose dictionaries separate your data from the functions that operate on it, leaving string keys and business rules fragile. An object seals state and behavior inside one clear boundary."
+>
+  <ProceduralVsObject />
+</Figure>
+
+This exact tension—**data and the rules governing that data drifting apart**—is the reason object-oriented programming exists.
+
+---
+
+## 1.2 What Is an Object, Really?
+
+Strip away the buzzwords. In Python, an **object** is simply a self-contained thing in memory defined by three properties:
+
+<Callout kind="definition" title="The Three Pillars of an Object">
+  <ol>
+    <li><strong>State (Attributes):</strong> The data the object currently holds—for an employee, <code>name</code>, <code>role</code>, <code>hourly_rate</code>, <code>hours_worked</code>, and <code>allowance</code>.</li>
+    <li><strong>Behavior (Methods):</strong> The operations the object knows how to perform using its own state—such as <code>calculate_pay()</code> and <code>pay_slip()</code>.</li>
+    <li><strong>Identity:</strong> Its unique existence in memory. Even if two employees happen to have the exact same name, rate, and hours, they are still <strong>two distinct objects</strong> (<code>emp_a is not emp_b</code>).</li>
+  </ol>
+</Callout>
+
+A **class** is the **blueprint** that defines what state every object of that kind will store and what methods it will support. An **instance** is an actual live object constructed from that blueprint.
+
+Think of a cookie cutter vs. actual cookies:
+- There is **one** `Employee` class in memory.
+- From it, you can stamp out **two, ten, or ten thousand** independent `Employee` instances, each carrying its own values.
+
+---
+
+## 1.3 Writing Your First Typed Python Class
+
+Let's rewrite the Monday payroll example using a clean, minimal `Employee` class:
+
+<CodeFile
+  src="book-01/ch-01/examples/first_employee.py"
+  title="first_employee.py"
+  mark={[4, 5, 12, 18, 21, 26]}
+/>
+
+Let's dissect every single piece of syntax you just saw—nothing left magical:
+
+### 1. The `class` Statement (Line 4)
+`class Employee:` creates a new type named `Employee`. By Python's **PEP 8** naming convention, classes use **CapWords** (`Employee`, `ShiftReport`, `HotelRoom`), whereas variables, functions, and methods use **snake_case** (`hourly_rate`, `calculate_pay`).
+
+### 2. The Initializer `__init__` (Lines 5–16)
+Whenever you call `Employee("Hana Sato", ...)`, Python creates a fresh empty object in memory and immediately calls its `__init__` method (short for *initialize*; pronounced *"dunder init"* because of the **d**ouble **under**scores).
+
+- Its job is to attach the starting attributes onto the new object: `self.name = name`, `self.hourly_rate = hourly_rate`, and so on.
+- Its return type is **always `-> None`** because `__init__` configures an already-created object; it must never return a value.
+
+<Callout kind="mistake" title="Type Hints Are Documentation & Static Checks — NOT Runtime Guards">
+  Writing <code>hourly_rate: int</code> tells VS Code and <strong>Pyright</strong> that callers should pass an integer. However, Python itself does <strong>not</strong> enforce type annotations at runtime. If a caller passes <code>hourly_rate=-500</code> (valid <code>int</code>, illegal wage!) or even a string from untrusted user input, Python will still execute <code>__init__</code> unless you write explicit runtime checks. You will add those guards in the Guided Project!
+</Callout>
+
+### 3. Methods (`calculate_pay` and `pay_slip`, Lines 18–22)
+Methods are functions defined inside a `class` block. Notice how clean `calculate_pay(self)` is compared to the dictionary version:
+- No string keys (`employee["hourly_rate"]`).
+- No `int(...)` casts to appease the type checker—Pyright *knows* `self.hourly_rate` is an `int` and `self.name` is a `str`.
+- Notice also how `pay_slip` calls `self.calculate_pay()`—an object can reuse its own methods cleanly.
+
+---
+
+## 1.4 One Blueprint, Many Independent Instances
+
+Let's create **two** employees from the same `Employee` class and verify that they truly live separate lives in memory:
+
+<CodeFile
+  src="book-01/ch-01/examples/independent_instances.py"
+  title="independent_instances.py"
+  mark={[10, 15]}
+/>
+
+Running this prints:
+
+```text frame="terminal"
+Same object? False
+Hana before: Hana Sato (Front Desk): ¥14,000
+Kenji before: Kenji Mori (Housekeeping): ¥9,800
+Hana after:  Hana Sato (Front Desk): ¥14,000
+Kenji after: Kenji Mori (Housekeeping): ¥12,800
+```
+
+Look closely at what happened on line 15 (`kenji.hours_worked += 2`). **Picture the memory layout in your head:**
+
+<Figure
+  number="1.2"
+  caption="One Employee class holds the shared methods once. Each call to Employee(...) creates a brand-new instance with its own independent attribute table. Mutating Kenji's hours_worked never touches Hana."
+>
+  <ClassVsInstances />
+</Figure>
+
+Notice the architectural beauty here:
+- **Methods are NOT copied** onto every instance. Whether you create 2 employees or 200,000, the code for `calculate_pay` lives **once** on `class Employee`.
+- **Instance attributes ARE separate** per object. `hana` and `kenji` have completely separate state tables and distinct identities (`hana is kenji` evaluates to `False`).
+
+---
+
+## 1.5 Under the Hood: What Is `self`, Really?
+
+Nearly every newcomer to Python asks the same question:
+
+> *"Why do I have to write `self` in `def calculate_pay(self):`, yet when I call `hana.calculate_pay()`, I put nothing inside the parentheses?"*
+
+Because **`self` is not a magic keyword**—it is simply an ordinary first parameter (named `self` by universal Python convention) that receives **whichever instance the method was called on**.
+
+Watch what happens when we call the exact same method two different ways:
+
+<CodeFile
+  src="book-01/ch-01/examples/method_binding_demo.py"
+  title="method_binding_demo.py"
+  mark={[10, 11]}
+/>
+
+Both lines return `14000` and execute the **exact same function**. Here is the exact translation Python performs behind the scenes:
+
+<Figure
+  number="1.3"
+  caption="When you write hana.calculate_pay(), Python looks up calculate_pay on Employee and automatically passes hana as the first argument (self). That single mechanism explains how one shared method works on thousands of distinct objects."
+>
+  <SelfPassingFlow />
+</Figure>
+
+<Callout kind="under-the-hood" title="Why Python makes self explicit (unlike Java or C++)">
+  Languages like Java, C++, and TypeScript hide the current instance inside an invisible <code>this</code> keyword. Python chooses explicitness (PEP 20: <em>"Explicit is better than implicit"</em>). Seeing <code>self.hourly_rate</code> immediately tells any reader whether a name belongs to the object's persistent state (<code>self.hourly_rate</code>) or is merely a temporary local variable inside the method (<code>overtime_rate</code>).
+</Callout>
+
+*(In Chapter 3 and Chapter 15, we will pop the hood even further and see the exact descriptor mechanism—called a **bound method**—that makes `hana.calculate_pay` work!)*
+
+---
+
+## 1.6 Debugging Lab: The Infamous Missing-`self` Crash
+
+Now that you have **Figure 1.3** in your head, let's deliberately trigger the #1 beginner OOP error in Python—and prove you can diagnose it in three seconds flat.
+
+Look at this intentionally broken class:
+
+<CodeFile
+  src="book-01/ch-01/examples/errors/missing_self_bug.py"
+  title="missing_self_bug.py (Intentional Bug)"
+  del={[15]}
+/>
+
+When `trigger_bug()` calls `emp.calculate_pay()`, Python 3.14 immediately raises:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "missing_self_bug.py", line 20, in trigger_bug
+    return emp.calculate_pay()
+           ~~~~~~~~~~~~~~~~~^^
+TypeError: BrokenEmployee.calculate_pay() takes 0 positional arguments but 1 was given
+```
+
+**Why does Python claim "1 was given" when you wrote empty parentheses `()`?!**
+
+Because Python automatically translated `emp.calculate_pay()` into `BrokenEmployee.calculate_pay(emp)`! The "1 argument" Python tried to pass was `emp` itself—and because line 15 forgot `self`, the method refused to accept it.
+
+**The two-part fix:**
+1. Add `self` to the method signature: `def calculate_pay(self) -> int:`.
+2. Prefix instance attributes with `self.`: `return self.hourly_rate * self.hours` (otherwise Python would next raise a `NameError: name 'hourly_rate' is not defined` because `hourly_rate` is an attribute on `self`, not a local variable!).
+
+---
+
+## 1.7 Engineering Judgment: When NOT to Write a Class
+
+One of the fastest ways to spot an inexperienced OOP developer is seeing classes everywhere—even when there is no real state to manage.
+
+Compare these two ways of calculating a 10% consumption tax on a yen amount:
+
+<CodeFile
+  src="book-01/ch-01/examples/when_function_wins.py"
+  title="when_function_wins.py"
+  ins={[5, 6]}
+  del={[10, 11, 12]}
+/>
+
+Look at `TaxCalculator`: it has **no `__init__`**, **no attributes**, and **only one method**. That is just a function wearing an awkward tuxedo!
+
+<Callout kind="engineering-note" title="Rule of Thumb: Function vs. Class">
+  <ul>
+    <li><strong>Choose a plain function</strong> when you have a stateless transformation (inputs → output) with no persistent data or invariants to guard.</li>
+    <li><strong>Choose a class</strong> when multiple pieces of data belong together, share domain rules/invariants, and are passed through several operations as one cohesive concept (like <code>Employee</code>, <code>Wallet</code>, or <code>RoomTask</code>).</li>
+  </ul>
+</Callout>
+
+---
+
+## 1.8 Cost & Mental Model: Single Object vs. Batch Payroll
+
+Before we build the full Chapter 1 project, let's look at how individual objects scale when you process a whole shift of employees.
+
+Suppose your hotel has a list `shift_staff` containing `n` `Employee` objects, and you compute the total shift payroll with a simple loop:
+
+<Figure
+  number="1.4"
+  caption="Each Employee computes its own pay in a fixed number of arithmetic steps O(1). Aggregating n employees performs one linear pass O(n) while keeping only a single running integer total in O(1) extra memory."
+>
+  <PayrollAggregationFlow />
+</Figure>
+
+Two subtle engineering lessons live inside this simple diagram:
+
+1. **Distinguish input size (`n`) from numeric magnitude:** Calculating pay for one employee takes a constant number of operations whether their wage is `¥1,500` or `¥50,000` (assuming ordinary whole-yen integers that fit comfortably in machine words; Python integers *do* support arbitrary precision if numbers grow to thousands of digits). Aggregating a roster of `n` staff scales linearly—**`O(n)`** time—because we visit each employee exactly once.
+2. **Why whole-yen `int` beats `float` for money:** In binary floating point, `0.1 + 0.2 == 0.30000000000000004`. Using exact whole-yen `int` values (and later `decimal.Decimal` in Chapter 12 for fractional currencies like USD) eliminates silent rounding drift from day one.
+
+---
+
+## 1.9 Chapter Summary & Mastery Check
+
+Before switching to the **Guided Project** tab, verify that you can answer these five questions **out loud without looking back**:
+
+- **Why OOP?** What concrete problems arise when a growing program passes raw dictionaries between standalone functions?
+- **Class vs. Instance:** If you instantiate 500 `Employee` objects, how many copies of `calculate_pay` exist in memory, and how many copies of `hours_worked`?
+- **The `self` mechanism:** Why does `hana.calculate_pay()` crash with *"takes 0 positional arguments but 1 was given"* when `self` is omitted?
+- **Typing vs. Validation:** What does `hourly_rate: int` check, and what does it *not* protect against at runtime?
+- **Design Restraint:** Give one example where a plain Python function is a better engineering choice than a class.
+
+Ready to build? Click **2. Guided Project** below to code the full **Hotel Shift Payroll Calculator** step by step in VS Code!

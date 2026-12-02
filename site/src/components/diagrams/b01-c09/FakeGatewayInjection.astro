@@ -1,0 +1,63 @@
+---
+---
+<svg viewBox="0 0 800 304" width="800" height="304" role="img" aria-labelledby="f09-2-title f09-2-desc">
+  <title id="f09-2-title">Injecting a Deterministic Fake or Stub Payment Gateway in Unit Tests</title>
+  <desc id="f09-2-desc">Top track shows production CheckoutProcessor wired to real payment methods. Bottom track shows the exact same CheckoutProcessor under pytest wired to offline FailingPaymentStub and RecordingFake with zero network calls or secrets.</desc>
+  <defs>
+    <marker id="arr-f09-2-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f09-2-vi" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-violet)" />
+    </marker>
+  </defs>
+
+  <!-- TOP LANE: PRODUCTION -->
+  <rect x="16" y="16" width="768" height="114" rx="14" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <rect x="30" y="28" width="218" height="22" rx="11" fill="var(--svg-accent-soft)" />
+  <text x="42" y="43" font-family="var(--font-display)" font-size="10.8" font-weight="800" fill="var(--svg-accent)">RUNTIME · PRODUCTION FLOW</text>
+
+  <rect x="30" y="62" width="224" height="52" rx="10" fill="var(--svg-bg)" stroke="var(--svg-accent)" stroke-width="1.5" />
+  <text x="142" y="84" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">CheckoutProcessor</text>
+  <text x="142" y="102" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">calls method.charge(...)</text>
+
+  <line x1="254" y1="88" x2="328" y2="88" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f09-2-acc)" />
+  <text x="291" y="79" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-accent)">inject</text>
+
+  <rect x="336" y="62" width="216" height="52" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5" />
+  <text x="444" y="84" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-accent)">Card / Bank / Voucher</text>
+  <text x="444" y="102" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-ink)">Real billing rules &amp; balances</text>
+
+  <line x1="552" y1="88" x2="588" y2="88" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f09-2-acc)" />
+
+  <rect x="596" y="62" width="172" height="52" rx="10" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.3" />
+  <text x="682" y="84" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">PaymentReceipt</text>
+  <text x="682" y="102" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-emerald)">APPROVED / DECLINED</text>
+
+  <!-- BOTTOM LANE: PYTEST UNIT TEST -->
+  <rect x="16" y="148" width="768" height="118" rx="14" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <rect x="30" y="160" width="320" height="22" rx="11" fill="var(--svg-violet-soft)" />
+  <text x="42" y="175" font-family="var(--font-display)" font-size="10.8" font-weight="800" fill="var(--svg-violet)">PYTEST · OFFLINE DETERMINISTIC UNIT TESTS</text>
+
+  <rect x="30" y="194" width="224" height="54" rx="10" fill="var(--svg-bg)" stroke="var(--svg-accent)" stroke-width="1.5" />
+  <text x="142" y="216" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">CheckoutProcessor</text>
+  <text x="142" y="234" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-emerald)">Exact same code, 0 edits!</text>
+
+  <line x1="254" y1="221" x2="328" y2="221" stroke="var(--svg-violet)" stroke-width="2" marker-end="url(#arr-f09-2-vi)" />
+  <text x="291" y="212" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-violet)">swap in</text>
+
+  <rect x="336" y="194" width="216" height="54" rx="10" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <text x="444" y="216" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-violet)">FailingPaymentStub</text>
+  <text x="444" y="234" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-ink)">Always declines · counts attempts</text>
+
+  <line x1="552" y1="221" x2="588" y2="221" stroke="var(--svg-violet)" stroke-width="2" marker-end="url(#arr-f09-2-vi)" />
+
+  <rect x="596" y="194" width="172" height="54" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="682" y="216" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-emerald)">0.01s · 100% Reliable</text>
+  <text x="682" y="234" text-anchor="middle" font-family="var(--font-body)" font-size="9.8" fill="var(--svg-ink)">No network · No secrets</text>
+
+  <!-- Footer -->
+  <text x="400" y="290" text-anchor="middle" font-family="var(--font-body)" font-size="11.6" font-weight="600" fill="var(--svg-muted)">
+    Clean behavioral seams let tests verify timeout &amp; decline handling deterministically without ever charging a real card.
+  </text>
+</svg>

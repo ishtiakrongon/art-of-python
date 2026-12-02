@@ -1,0 +1,253 @@
+---
+title: "Chapter 2 Project: Student Gradebook & Transcript Manager"
+subtitle: "Build a validated gradebook with class-level academic policies, independent per-student score histories, empty-scores guards, and formatted cohort transcripts."
+bookId: "book-01"
+chapterId: "B01-C02"
+chapterNumber: 2
+part: "Part I — Foundations of Objects"
+section: "project"
+readingTime: "22 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project: build Student and cohort transcript tools in Python 3.14, enforcing score bounds, empty-score guards, and clean ClassVar policy attributes."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Student Gradebook & Transcript Manager** for **Sakura Academy**. Teachers enter whole-number exam scores (`0` to `100`) per student, and the module generates a formatted transcript summary for the entire cohort.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Store each student's `name`, `student_id`, and an **independent per-instance** `scores: list[int]` created inside `__init__`. |
+| **R2** | Reject blank `name`/`student_id` or scores outside `0 <= score <= 100` immediately with `ValueError`. |
+| **R3** | Define shared school policy as typed `ClassVar` attributes on `Student`: `school_name = "Sakura Academy"` and `passing_score = 60`. |
+| **R4** | **Empty-scores guard:** A newly enrolled student with zero exams must *never* crash with `ZeroDivisionError`. Return `None` for `average()` and `gpa()`, `"N/A"` for `letter_grade()`, and `False` for `is_passing()`. |
+| **R5** | **Cohort reporting:** Provide `cohort_average(students)`, `passing_count(students)`, and `render_transcript_report(students)` returning a clean formatted table string. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+Create a project directory beside your Chapter 1 practice folder:
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch02_gradebook
+cd D:\python-practice\ch02_gradebook
+```
+
+Create two files inside `ch02_gradebook/`:
+
+```text frame="none"
+ch02_gradebook/
+  gradebook.py        # Your evolving implementation (Milestones 1 -> 4)
+  test_gradebook.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Independent `Student` Records & Score Validation
+
+**Goal:** Build the core `Student` class with validated identity fields, an independent `self.scores = []` per instance, validated `add_score()`, and a safe `average()` that guards against division by zero.
+
+Create `gradebook.py` with Milestone 1:
+
+<CodeFile
+  src="book-01/ch-02/project/m1_student_basic.py"
+  title="gradebook.py (Milestone 1)"
+  mark={[11, 14, 19, 20]}
+/>
+
+Run it from PowerShell:
+
+```powershell title="PowerShell"
+uv run python gradebook.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Hana Sato: [92, 88] -> avg=90.0
+Kenji Mori: [74] -> avg=74.0
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice line 11: <code>self.scores: list[int] = []</code> runs inside <code>__init__</code>, guaranteeing that <code>hana.scores is not kenji.scores</code>. Also notice how <code>average() -&gt; float | None</code> uses Python 3.14 union syntax to force callers and Pyright to handle the empty-scores case explicitly!
+</Callout>
+
+---
+
+## Milestone 2: Class-Level Academic Policy & Letter Grades
+
+**Goal:** Add `ClassVar` school policy attributes (`school_name`, `passing_score`) on the `Student` class body, then implement `letter_grade()` and `is_passing()` using Python's attribute lookup chain (`self.passing_score`).
+
+Update `gradebook.py`:
+
+<CodeFile
+  src="book-01/ch-02/project/m2_class_policy.py"
+  title="gradebook.py (Milestone 2)"
+  ins={[3, 7, 8, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 42, 43, 44, 45, 46]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python gradebook.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Hana Sato: A (pass=True)
+Yuki Tanaka: N/A (pass=False)
+```
+
+Notice how `Yuki Tanaka` has zero scores yet produces `"N/A"` and `False` cleanly without crashing.
+
+---
+
+## Milestone 3: GPA Scale & Aligned Transcript Lines
+
+**Goal:** Map letter grades (`A`–`F`) to a 4.0 GPA scale (`None` for `"N/A"`) and add `format_line(self)` so each student can render one neatly aligned transcript row.
+
+Update `gradebook.py`:
+
+<CodeFile
+  src="book-01/ch-02/project/m3_transcript.py"
+  title="gradebook.py (Milestone 3)"
+  ins={[42, 43, 44, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python gradebook.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+S-101  | Hana Sato    |  3 exams | avg  91.0 | A   | GPA 4.0 | PASS
+```
+
+---
+
+## Milestone 4: Complete Cohort Transcript Manager
+
+**Goal:** Add three clean module-level functions (`cohort_average`, `passing_count`, and `render_transcript_report`)—remembering Chapter 1's rule that stateless batch aggregations belong in plain functions, not forced into wrapper classes.
+
+Notice also how `cohort_average` uses the walrus operator (`:=`) inside a list comprehension to include only students who actually have at least one graded exam—so an ungraded transfer student (`Yuki Tanaka`) doesn't artificially drag down the class mean!
+
+Replace `gradebook.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-01/ch-02/project/gradebook.py"
+  title="gradebook.py (Complete Reference)"
+  ins={[68, 78, 82]}
+/>
+
+Run the complete program:
+
+```powershell title="PowerShell"
+uv run python gradebook.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+SAKURA ACADEMY — TRANSCRIPT SUMMARY (Pass >= 60)
+--------------------------------------------------------------------
+S-101  | Hana Sato    |  3 exams | avg  91.0 | A   | GPA 4.0 | PASS
+S-102  | Kenji Mori   |  3 exams | avg  70.0 | C   | GPA 2.0 | PASS
+S-103  | Ren Kato     |  2 exams | avg  55.0 | F   | GPA 0.0 | FAIL
+S-104  | Yuki Tanaka  |  0 exams | avg   N/A | N/A | GPA N/A | FAIL
+--------------------------------------------------------------------
+COHORT: 4 students | Passing: 2 | Graded Mean: 72.0
+```
+
+Verify the graded cohort mean by hand:
+- Hana: `(94 + 88 + 91) / 3 = 91.0`
+- Kenji: `(68 + 72 + 70) / 3 = 70.0`
+- Ren: `(52 + 58) / 2 = 55.0`
+- Yuki: skipped (`average()` is `None`)
+- **Graded Mean:** `(91.0 + 70.0 + 55.0) / 3 = 216.0 / 3 = 72.0`. Exact!
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Create `test_gradebook.py` beside `gradebook.py` to test score isolation, lookup behavior, empty-score guards, grade boundaries, and validation rules:
+
+```python title="test_gradebook.py"
+import pytest
+from gradebook import (
+    Student,
+    cohort_average,
+    passing_count,
+    render_transcript_report,
+)
+
+
+def test_student_independent_score_lists() -> None:
+    hana = Student("Hana Sato", "S-101")
+    kenji = Student("Kenji Mori", "S-102")
+    hana.add_score(95)
+    assert hana.scores == [95]
+    assert kenji.scores == []
+    assert hana.scores is not kenji.scores
+
+
+def test_empty_scores_guard() -> None:
+    yuki = Student("Yuki Tanaka", "S-104")
+    assert yuki.average() is None
+    assert yuki.letter_grade() == "N/A"
+    assert yuki.gpa() is None
+    assert yuki.is_passing() is False
+
+
+def test_passing_score_lives_on_class_not_instance() -> None:
+    hana = Student("Hana Sato", "S-101")
+    assert "passing_score" not in hana.__dict__
+    assert "passing_score" in Student.__dict__
+    assert hana.passing_score == 60
+
+
+def test_cohort_aggregation_skips_ungraded_students() -> None:
+    hana = Student("Hana Sato", "S-101")
+    hana.add_score(90)
+    kenji = Student("Kenji Mori", "S-102")
+    kenji.add_score(70)
+    yuki = Student("Yuki Tanaka", "S-104")
+
+    assert cohort_average([hana, kenji, yuki]) == 80.0
+    assert cohort_average([yuki]) is None
+    assert passing_count([hana, kenji, yuki]) == 2
+    report = render_transcript_report([hana, kenji, yuki])
+    assert "SAKURA ACADEMY" in report
+    assert "Graded Mean: 80.0" in report
+
+
+@pytest.mark.parametrize("bad_score", [-1, 101, 250])
+def test_invalid_score_raises_value_error(bad_score: int) -> None:
+    hana = Student("Hana Sato", "S-101")
+    with pytest.raises(ValueError):
+        hana.add_score(bad_score)
+```
+
+Run your full verification suite from PowerShell:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Before heading to the Exercises tab, add one new capability to `gradebook.py`:
+- Add a method `highest_score(self) -> int | None` and `lowest_score(self) -> int | None` that safely return `None` when `self.scores` is empty.
+- Add a standalone function `honors_students(students: list[Student]) -> list[Student]` returning all students with `average() >= 90.0` (excluding ungraded students).
+- Write `pytest` tests verifying both empty and populated cohorts.

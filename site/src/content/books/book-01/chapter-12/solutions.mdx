@@ -1,0 +1,163 @@
+---
+title: "Chapter 12 Solutions"
+subtitle: "Annotated reference solutions and Data Model explanations for all six Chapter 12 exercises."
+bookId: "book-01"
+chapterId: "B01-C12"
+chapterNumber: 12
+part: "Part III — Modern Typed Python & The Data Model"
+section: "solutions"
+readingTime: "13 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 12: operator dispatch trace, Point bug fixes, Duration value object, penny-exact Money.allocate, built-in sum() analysis, and operator design trade-offs."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Data Model hygiene checklist">
+  Whenever you implement dunders, always test three negative cases: comparing against an unrelated type (<code>obj == "x"</code> must return <code>False</code>), adding an unrelated type (must raise <code>TypeError</code> via <code>NotImplemented</code>), and inserting into a <code>set</code>.
+</Callout>
+
+---
+
+### Solution 1 — Trace Operator Dispatch by Hand
+
+**Exact output:**
+
+```text frame="terminal"
+Box.__radd__
+Result 1: 17
+Box.__add__
+Result 2: 10
+```
+
+**Why:**
+- For `10 + b`, Python first calls `(10).__add__(b)`, which returns `NotImplemented`. Python then calls `b.__radd__(10)`, printing `Box.__radd__` and returning `17`. Notice `Box.__add__` was **not** called!
+- For `b + Box(3)`, Python calls `b.__add__(Box(3))`, printing `Box.__add__` and returning `10`.
+
+---
+
+### Solution 2 — Bug Hunt (`Point`)
+
+The three bugs in `buggy_point.py`:
+1. **`__eq__` raises `TypeError` instead of returning `NotImplemented`:** In Python, `Point(1, 2) == "hello"` must evaluate to `False`, never crash! Returning `NotImplemented` lets Python try `"hello".__eq__(p)` and then cleanly produce `False`.
+2. **Mutable attributes with `__hash__`:** Because `self.x` and `self.y` are publicly writable, mutating `p.x = 99` after putting `p` in a `set` corrupts the hash table. Use read-only properties (or `@dataclass(frozen=True, slots=True)`). Also prefer `hash((self._x, self._y))` over `hash(x) + y` to avoid colliding `(1, 2)` and `(2, 1)`.
+3. **Missing `__repr__`:** Only `__str__` was defined, so `[Point(1, 2)]` prints `[<__main__.Point object at 0x...>]`.
+
+```python title="fixed_point.py"
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class Point:
+    x: int
+    y: int
+
+    def __str__(self) -> str:
+        return f"({self.x}, {self.y})"
+```
+
+---
+
+### Solution 3 — Exact `Duration` Value Object
+
+```python title="duration.py"
+from functools import total_ordering
+
+
+@total_ordering
+class Duration:
+    __slots__ = ("_total_seconds",)
+
+    def __init__(self, total_seconds: int) -> None:
+        if isinstance(total_seconds, bool) or total_seconds < 0:
+            raise ValueError("total_seconds must be a non-negative int.")
+        self._total_seconds = total_seconds
+
+    @property
+    def total_seconds(self) -> int:
+        return self._total_seconds
+
+    def __repr__(self) -> str:
+        return f"Duration({self._total_seconds})"
+
+    def __str__(self) -> str:
+        minutes, seconds = divmod(self._total_seconds, 60)
+        return f"{minutes}m {seconds}s" if minutes else f"{seconds}s"
+
+    def __bool__(self) -> bool:
+        return self._total_seconds > 0
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Duration):
+            return NotImplemented
+        return self._total_seconds == other._total_seconds
+
+    def __hash__(self) -> int:
+        return hash(self._total_seconds)
+
+    def __lt__(self, other: object) -> bool:
+        if not isinstance(other, Duration):
+            return NotImplemented
+        return self._total_seconds < other._total_seconds
+
+    def __add__(self, other: object) -> Duration:
+        if not isinstance(other, Duration):
+            return NotImplemented
+        return Duration(self._total_seconds + other._total_seconds)
+
+    def __sub__(self, other: object) -> Duration:
+        if not isinstance(other, Duration):
+            return NotImplemented
+        diff = self._total_seconds - other._total_seconds
+        if diff < 0:
+            raise ValueError("Duration cannot become negative.")
+        return Duration(diff)
+
+    def __mul__(self, factor: object) -> Duration:
+        if isinstance(factor, bool) or not isinstance(factor, int):
+            return NotImplemented
+        if factor < 0:
+            raise ValueError("Multiplier must be non-negative.")
+        return Duration(self._total_seconds * factor)
+
+    def __rmul__(self, factor: object) -> Duration:
+        return self.__mul__(factor)
+```
+
+---
+
+### Solution 4 — Penny-Exact `Money.allocate(parts)`
+
+```python title="allocate_method.py"
+def allocate(self, parts: int) -> list[Money]:
+    if isinstance(parts, bool) or parts <= 0:
+        raise ValueError("parts must be a positive integer.")
+    quantum = CURRENCY_QUANTUM[self._currency]
+    minor_units = int(self._amount / quantum)
+    base, remainder = divmod(minor_units, parts)
+    shares: list[Money] = []
+    for idx in range(parts):
+        units = base + (1 if idx < remainder else 0)
+        shares.append(Money(units * quantum, self._currency))
+    return shares
+```
+
+For `Money("1.00", "USD").allocate(3)`: `minor_units = 100`, `divmod(100, 3) = (33, 1)`. Index `0` receives `34` cents and indices `1, 2` receive `33` cents—totaling **exactly** `USD 1.00`.
+
+---
+
+### Solution 5 — Why `sum([Money(...), ...])` Fails
+
+1. Built-in `sum(iterable, start=0)` initializes its accumulator to integer `0`. On the first element, it executes `0 + Money("1.00", "USD")`.
+2. `(0).__add__(money)` returns `NotImplemented`. `Money` has no `__radd__`, so Python raises `TypeError: unsupported operand type(s) for +: 'int' and 'Money'`.
+3. Passing a typed start value works: `sum(items, Money.zero("USD"))`.
+4. **Why explicit `sum_money(items, currency)` beats special-casing `0` in `__radd__`:** Special-casing `if other == 0: return self` silently allows `0 + Money("5", "USD")`—violating currency safety (which currency is `0`?) and returning plain integer `0` instead of `Money.zero("USD")` when the input list is empty!
+
+---
+
+### Solution 6 — Good Overload vs. "Cute" Trap
+
+1. **`Vector2D + Vector2D`, `2.5 * Vector2D` → Good.** Standard linear algebra notation that matches every programmer's intuition.
+2. **`User == User` by ID while `User < User` by email → Avoid.** Mixing identity equality with email ordering creates surprising inconsistencies (two equal IDs with different emails? Or `a < b` false and `b < a` false even though `a != b`!). Use `sorted(users, key=lambda u: u.email)` instead.
+3. **`ShoppingCart += Product` → Avoid.** Unclear whether it mutates in place, how quantity is specified, or what happens on duplicates. `cart.add_item(product, quantity=1)` is vastly clearer.
+4. **`PermissionSet | PermissionSet` and `&` → Good.** Matches Python's built-in `set` algebra (`union` and `intersection`) cleanly and predictably.

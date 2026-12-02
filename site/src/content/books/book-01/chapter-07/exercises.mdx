@@ -1,0 +1,162 @@
+---
+title: "Chapter 7 Exercises"
+subtitle: "Six problems practicing super() tracing, @override bug hunting, Liskov Substitutability audits, and composition refactoring."
+bookId: "book-01"
+chapterId: "B01-C07"
+chapterNumber: 7
+part: "Part II — Collaborating Objects & Design Seams"
+section: "exercises"
+readingTime: "35–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice tracing super().__init__(), catching silent override typos with @override, diagnosing Liskov Substitutability violations, and refactoring inheritance trees into composable policies."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Complete these exercises in your local VS Code workspace before reviewing the Solutions tab.
+
+---
+
+### Exercise 1 — Trace `super()` and Method Dispatch (Basic · Mental Model)
+
+Predict the **exact terminal output** without running Python first, then execute it to confirm:
+
+```python title="trace_super.py"
+from typing import override
+
+
+class RoomRate:
+    def __init__(self, base: int) -> None:
+        self.base = base
+        print(f"RoomRate.__init__({base})")
+
+    def nightly_total(self) -> int:
+        return self.base
+
+
+class SuiteRate(RoomRate):
+    def __init__(self, base: int, lounge_fee: int) -> None:
+        print("SuiteRate.__init__ start")
+        super().__init__(base)
+        self.lounge_fee = lounge_fee
+        print("SuiteRate.__init__ end")
+
+    @override
+    def nightly_total(self) -> int:
+        return super().nightly_total() + self.lounge_fee
+
+
+rate = SuiteRate(20000, 4500)
+print(f"Total: ¥{rate.nightly_total():,}")
+```
+
+<Hint label="Hint — Follow the call stack line by line">
+  Notice that <code>SuiteRate.__init__</code> prints <em>before</em> calling <code>super().__init__(base)</code>, and again <em>after</em> <code>super().__init__</code> returns.
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt: Missing `super()` & Silent Override Typo (Basic · Debugging)
+
+The code below has **two bugs** (one causes a runtime `AttributeError`, the other causes `calculate_total()` to silently ignore the weekend surcharge). Spot both, add `@override` so Pyright catches the second bug statically, and fix the class:
+
+```python title="buggy_rate.py"
+class BaseBooking:
+    def __init__(self, guest: str, base_yen: int) -> None:
+        self.guest = guest
+        self.base_yen = base_yen
+
+    def calculate_total(self) -> int:
+        return self.base_yen
+
+    def receipt(self) -> str:
+        return f"{self.guest}: ¥{self.calculate_total():,}"
+
+
+class WeekendBooking(BaseBooking):
+    def __init__(self, guest: str, base_yen: int, surcharge: int) -> None:
+        self.base_yen = base_yen
+        self.surcharge = surcharge
+
+    def calulate_total(self) -> int:
+        return self.base_yen + self.surcharge
+```
+
+<Hint label="Hint — Check both __init__ and the method spelling">
+  Look carefully at line 18: <code>calulate_total</code> is missing a letter! And which attribute from <code>BaseBooking.__init__</code> was never set on <code>self</code>?
+</Hint>
+
+---
+
+### Exercise 3 — Spot the Liskov Substitutability Violations (Intermediate · Analysis)
+
+A base class `NotificationChannel` defines the contract:
+- `send(self, recipient: str, body: str) -> bool`: accepts any non-empty `recipient` and `body`, returns `True` if delivered or `False` if declined/throttled, and never raises an exception on normal delivery failures.
+
+Evaluate each proposed subclass below—does it **honor** or **violate** Liskov Substitutability, and why?
+
+1. `SilentTestChannel`: records messages in `self.sent: list[tuple[str, str]]` and always returns `True`.
+2. `StrictEmailChannel`: raises `PermissionError` whenever `body` exceeds 140 characters.
+3. `AuditSmsChannel`: returns `"SENT"` (a `str`) instead of `True` (`bool`).
+4. `RateLimitedChannel`: returns `False` after 5 messages have been sent, without raising an exception.
+
+<Hint label="Hint — Check preconditions, postconditions, and return types">
+  Ask: <em>If a caller only checks <code>if channel.send(user, msg):</code> and expects a <code>bool</code> without catching <code>PermissionError</code>, which subclasses break that caller?</em>
+</Hint>
+
+---
+
+### Exercise 4 — Refactor `Stack(list)` Into Composition (Intermediate · Refactoring)
+
+Someone wrote `class UndoStack(list[str]): pass` to store hotel front-desk editing actions. That lets external callers run `undo_stack.sort()` or `undo_stack[0] = "corrupted"`.
+
+Refactor `UndoStack` into a clean **composition-based** class in `undo_stack.py`:
+1. Store items privately inside `self._items: list[str] = []` (never inherit from `list`).
+2. Expose only four methods: `push(action: str) -> None` (reject blank actions with `ValueError`), `pop() -> str` (raise `IndexError("Cannot pop from empty stack.")` when empty), `peek() -> str` (raise `IndexError` when empty), and `size() -> int`.
+3. Write three `pytest` tests verifying LIFO order, empty-stack `IndexError`, and that `isinstance(UndoStack(), list)` is `False`.
+
+<Hint label="Hint — Keep the public surface minimal">
+  By hiding <code>self._items</code> inside <code>UndoStack</code>, callers cannot sort, reverse, or index-mutate the middle of the stack.
+</Hint>
+
+---
+
+### Exercise 5 — Build a `CappedPayPolicy` Wrapper (Challenging · Extension)
+
+Using `PayPolicy`, `HourlyPolicy`, and `NightShiftBonusPolicy` from `payroll_policies.py`:
+1. Implement `CappedPayPolicy(inner: PayPolicy, max_pay: int)` subclassing `PayPolicy` with `@override` on both `describe()` and `calculate()`.
+2. Reject `max_pay < 0` with `ValueError`.
+3. `calculate()` returns `min(self.inner.calculate(), self.max_pay)`.
+4. `describe()` returns `f"{self.inner.describe()} (cap ¥{self.max_pay:,})"`.
+5. Prove with `pytest` that wrapping `NightShiftBonusPolicy(HourlyPolicy(2000, 12), 3000)` with `CappedPayPolicy(..., max_pay=25000)` returns `25000` (instead of `29000`) and passes the shared substitutability test.
+
+<Hint label="Hint — Compute inner once">
+  Store <code>raw = self.inner.calculate()</code> and return <code>min(raw, self.max_pay)</code>. Because <code>raw &gt;= 0</code> and <code>self.max_pay &gt;= 0</code>, the Liskov invariant <code>&gt;= 0</code> is mathematically preserved!
+</Hint>
+
+---
+
+### Exercise 6 — Inheritance vs. Composition Design Review (Challenging · Design)
+
+A hotel reservation system currently has this 3-level hierarchy:
+
+```text frame="none"
+Reservation
+ ├── StandardReservation
+ │    ├── StandardPrepaidReservation
+ │    └── StandardPayAtDeskReservation
+ └── SuiteReservation
+      ├── SuitePrepaidReservation
+      └── SuitePayAtDeskReservation
+```
+
+Management now wants to add **Corporate Discount** and **Free Cancellation** options.
+1. How many leaf classes would this inheritance tree require if you kept subclassing for every combination?
+2. Sketch a **composition-based** redesign of `Reservation` using small policy/component attributes so adding a new billing or cancellation rule takes **one** new class instead of doubling the tree.
+
+---
+
+<Callout kind="checkpoint" title="Ready to Review?">
+  Once you have coded and verified your answers locally, open <a href="/book-01/chapter-07/solutions/"><strong>4. Solutions</strong></a> to compare your implementations and design trade-offs.
+</Callout>

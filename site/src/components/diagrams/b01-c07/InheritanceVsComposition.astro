@@ -1,0 +1,96 @@
+---
+---
+<svg viewBox="0 0 820 390" width="820" height="390" role="img" aria-labelledby="f07-1-title f07-1-desc">
+  <title id="f07-1-title">Inheritance Hierarchy vs. Composition Delegation</title>
+  <desc id="f07-1-desc">Side-by-side architectural comparison: rigid StaffMember subclass hierarchy on the left versus flexible Employee delegating pay math to swappable PayPolicy objects on the right.</desc>
+  <defs>
+    <marker id="arr-f07-1-tri" viewBox="0 0 14 14" refX="12" refY="7" markerWidth="9" markerHeight="9" orient="auto">
+      <polygon points="2,2 12,7 2,12" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.8" />
+    </marker>
+    <marker id="arr-f07-1-tri-em" viewBox="0 0 14 14" refX="12" refY="7" markerWidth="9" markerHeight="9" orient="auto">
+      <polygon points="2,2 12,7 2,12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+    </marker>
+    <marker id="arr-f07-1-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+  </defs>
+
+  <!-- LEFT PANEL: INHERITANCE -->
+  <rect x="14" y="14" width="376" height="362" rx="14" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <rect x="28" y="26" width="248" height="26" rx="13" fill="var(--svg-amber-soft)" />
+  <text x="42" y="43" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-amber)">INHERITANCE: "is-a" RIGID TREE</text>
+
+  <!-- Base class -->
+  <rect x="108" y="68" width="188" height="54" rx="10" fill="var(--svg-bg)" stroke="var(--svg-amber)" stroke-width="1.8" />
+  <text x="202" y="90" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-ink)">StaffMember</text>
+  <text x="202" y="109" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">calculate_pay() → int</text>
+
+  <!-- Subclasses -->
+  <rect x="28" y="166" width="164" height="54" rx="10" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="110" y="188" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">SalariedStaff</text>
+  <text x="110" y="207" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">@override calculate_pay</text>
+
+  <rect x="212" y="166" width="164" height="54" rx="10" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="294" y="188" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">HourlyStaff</text>
+  <text x="294" y="207" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">@override calculate_pay</text>
+
+  <!-- UML inheritance arrows (hollow triangle pointing up to base) -->
+  <path d="M 110 166 L 110 144 L 182 144 L 182 126" fill="none" stroke="var(--svg-amber)" stroke-width="1.8" marker-end="url(#arr-f07-1-tri)" />
+  <path d="M 294 166 L 294 144 L 222 144 L 222 126" fill="none" stroke="var(--svg-amber)" stroke-width="1.8" marker-end="url(#arr-f07-1-tri)" />
+
+  <!-- Tradeoff box left -->
+  <rect x="28" y="240" width="348" height="120" rx="10" fill="var(--svg-amber-soft)" />
+  <text x="42" y="262" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-amber)">Where inheritance gets brittle:</text>
+  <text x="42" y="284" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-ink)">• Identity is fused to pay type forever</text>
+  <text x="42" y="304" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-ink)">• Switching Hourly → Salaried needs a new object</text>
+  <text x="42" y="324" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-ink)">• Adding Night Bonus explodes subclasses:</text>
+  <text x="42" y="344" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-rose)">  NightSalariedStaff, NightHourlyStaff...</text>
+
+  <!-- VS BADGE -->
+  <circle cx="410" cy="195" r="19" fill="var(--svg-accent)" />
+  <text x="410" y="200" text-anchor="middle" font-family="var(--font-display)" font-size="12" font-weight="800" fill="#FFFFFF">VS</text>
+
+  <!-- RIGHT PANEL: COMPOSITION -->
+  <rect x="430" y="14" width="376" height="362" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="444" y="26" width="276" height="26" rx="13" fill="var(--svg-emerald-soft)" />
+  <text x="458" y="43" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">COMPOSITION: "has-a" SWAPPABLE SEAM</text>
+
+  <!-- StaffMember delegates to PayPolicy -->
+  <rect x="444" y="68" width="152" height="62" rx="10" fill="var(--svg-bg)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="520" y="90" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-accent)">StaffMember</text>
+  <text x="520" y="109" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">self.pay_policy</text>
+  <text x="520" y="122" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-muted)">change_policy(...)</text>
+
+  <line x1="596" y1="99" x2="640" y2="99" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f07-1-acc)" />
+  <text x="618" y="90" text-anchor="middle" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-muted)">delegates</text>
+
+  <rect x="646" y="72" width="146" height="54" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="719" y="94" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-emerald)">PayPolicy</text>
+  <text x="719" y="113" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">calculate() → int</text>
+
+  <!-- Policy implementations -->
+  <rect x="444" y="168" width="112" height="46" rx="8" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.3" />
+  <text x="500" y="189" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">SalariedPolicy</text>
+  <text x="500" y="205" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-muted)">flat shift pay</text>
+
+  <rect x="564" y="168" width="104" height="46" rx="8" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.3" />
+  <text x="616" y="189" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">HourlyPolicy</text>
+  <text x="616" y="205" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-muted)">reg + 25% OT</text>
+
+  <rect x="676" y="168" width="116" height="46" rx="8" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.4" />
+  <text x="734" y="189" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-violet)">NightShiftBonus</text>
+  <text x="734" y="205" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-ink)">wraps ANY policy!</text>
+
+  <!-- Inheritance arrows up to PayPolicy -->
+  <path d="M 500 168 L 500 148 L 692 148 L 692 130" fill="none" stroke="var(--svg-emerald)" stroke-width="1.6" marker-end="url(#arr-f07-1-tri-em)" />
+  <path d="M 616 168 L 616 154 L 719 154 L 719 130" fill="none" stroke="var(--svg-emerald)" stroke-width="1.6" marker-end="url(#arr-f07-1-tri-em)" />
+  <path d="M 746 168 L 746 130" fill="none" stroke="var(--svg-emerald)" stroke-width="1.6" marker-end="url(#arr-f07-1-tri-em)" />
+
+  <!-- Benefit box right -->
+  <rect x="444" y="240" width="348" height="120" rx="10" fill="var(--svg-emerald-soft)" />
+  <text x="458" y="262" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-emerald)">Why composition wins:</text>
+  <text x="458" y="284" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-ink)">• Employee keeps identity while switching policies</text>
+  <text x="458" y="304" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-ink)">• Bonus wrappers compose cleanly with ANY policy</text>
+  <text x="458" y="324" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-ink)">• Pay math is unit-tested independently of staff</text>
+  <text x="458" y="344" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-ink)">• Small shallow trees stay effortless to read</text>
+</svg>

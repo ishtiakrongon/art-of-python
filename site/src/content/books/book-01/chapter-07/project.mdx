@@ -1,0 +1,199 @@
+---
+title: "Chapter 7 Project: Multi-Policy Payroll Engine"
+subtitle: "Start with a verified @override + super() inheritance hierarchy, prove Liskov Substitutability with shared tests, then refactor to composable pay policies."
+bookId: "book-01"
+chapterId: "B01-C07"
+chapterNumber: 7
+part: "Part II — Collaborating Objects & Design Seams"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project: build SalariedStaff and HourlyStaff with super() and @override, verify substitutability via parametrized pytest tests, and refactor into composable PayPolicy objects with NightShiftBonusPolicy."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are evolving Chapter 1's single-formula calculator into the **Multi-Policy Payroll Engine** (`payroll_policies.py`). Rather than jumping blindly to the final architecture, you will experience the **exact real-world refactor**:
+
+1. Build a clean inheritance baseline (`StaffMember` → `SalariedStaff` / `HourlyStaff`) with `super().__init__()` and `@override`.
+2. Lock in its **Liskov Substitutability** contract using shared parametrized `pytest` tests.
+3. Refactor pay calculation into **composable `PayPolicy` objects**—including a `NightShiftBonusPolicy` wrapper that composes cleanly with *any* base policy and lets employees switch pay policies at runtime without losing identity.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Reject blank `staff_id`, `name`, or `role`, and reject any negative salary, rate, hours, or bonus with `ValueError`. |
+| **R2** | `SalariedPolicy(shift_salary)` pays a fixed whole-yen shift salary. |
+| **R3** | `HourlyPolicy(hourly_rate, hours_worked)` pays up to 8 regular hours plus a 25% whole-yen overtime premium (`(rate * 125) // 100`) beyond 8 hours. |
+| **R4** | `NightShiftBonusPolicy(inner, bonus)` wraps *any* `PayPolicy` and adds `bonus` **only when `inner.calculate() > 0`** (zero-hour shifts still earn `¥0`). |
+| **R5** | **Substitutability contract:** Every `PayPolicy` must guarantee `calculate() -> int` with result `>= 0` and a non-empty `describe() -> str`. |
+| **R6** | `StaffMember.change_policy(new_policy)` updates an employee's pay calculation at runtime while preserving the exact same `StaffMember` object identity. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch07_payroll_policies
+cd D:\python-practice\ch07_payroll_policies
+```
+
+Create two files inside `ch07_payroll_policies/`:
+
+```text frame="none"
+ch07_payroll_policies/
+  payroll_policies.py       # Evolves from Milestone 1 -> Final Composable Engine
+  test_payroll_policies.py  # Shared substitutability & policy test suite
+```
+
+---
+
+## Milestone 1: Clean Inheritance With `super()` & `@override`
+
+**Goal:** Build the clean single-inheritance baseline first. Notice how `StaffMember.format_line()` lives once on the base class and delegates `self.policy_label()` and `self.calculate_pay()` dynamically to each subclass.
+
+<CodeFile
+  src="book-01/ch-07/project/m1_inheritance_hierarchy.py"
+  title="payroll_policies.py (Milestone 1 — Inheritance Baseline)"
+  mark={[3, 39, 44, 48, 63, 71, 75]}
+/>
+
+Run Milestone 1 in PowerShell:
+
+```powershell title="PowerShell"
+uv run python payroll_policies.py
+```
+
+Expected output:
+
+```text frame="terminal"
+S-01 | Hana Sato    | Front Desk   | Salaried           | ¥ 16,000
+S-02 | Kenji Mori   | Housekeeping | Hourly (10h)       | ¥ 15,750
+Total: ¥31,750
+```
+
+Verify Kenji's math by hand:
+- Regular: `8h × ¥1,500 = ¥12,000`
+- Overtime rate: `(1500 × 125) // 100 = ¥1,875/h` → `2h × ¥1,875 = ¥3,750`
+- Total: `12,000 + 3,750 = ¥15,750`. Exact!
+
+<Callout kind="checkpoint" title="Milestone 1 Reflection">
+  Before refactoring, ask yourself: <em>How would you add a Night-Shift Bonus that works for BOTH Salaried and Hourly staff in Milestone 1?</em> You'd either have to duplicate bonus logic in both subclasses or invent <code>NightSalariedStaff</code> and <code>NightHourlyStaff</code>! That pain is our cue to refactor.
+</Callout>
+
+---
+
+## Milestone 2: Refactor to Composable `PayPolicy` Objects
+
+**Goal:** Extract pay calculation out of `StaffMember` into a tiny, focused `PayPolicy` seam (`SalariedPolicy`, `HourlyPolicy`, and the composable wrapper `NightShiftBonusPolicy`), and keep `StaffMember` focused strictly on employee identity and formatting.
+
+Replace `payroll_policies.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-01/ch-07/project/payroll_policies.py"
+  title="payroll_policies.py (Complete Reference — Composable Policies)"
+  mark={[15, 62, 74, 83, 99, 102]}
+/>
+
+Run the finished script from PowerShell:
+
+```powershell title="PowerShell"
+uv run python payroll_policies.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+MULTI-POLICY PAYROLL REPORT
+---------------------------------------------------------------------
+S-01 | Hana Sato    | Front Desk   | Salaried + Night     | ¥ 18,500
+S-02 | Kenji Mori   | Housekeeping | Hourly (10h)         | ¥ 15,750
+S-03 | Yuki Tanaka  | Concierge    | Hourly (0h) + Night  | ¥      0
+---------------------------------------------------------------------
+TOTAL (3 staff): ¥34,250
+```
+
+Look closely at Yuki Tanaka (`S-03`): because `NightShiftBonusPolicy` wraps `HourlyPolicy(1800, 0)` and checks `if base_pay == 0: return 0`, an unworked shift cleanly earns `¥0` regardless of which policy it wraps!
+
+---
+
+## Step 3: Verify Substitutability & Runtime Switching With `pytest`
+
+Create `test_payroll_policies.py` beside `payroll_policies.py`. Notice the `@pytest.mark.parametrize` test—it runs the **exact same contract assertions** against *every* `PayPolicy` subtype to guarantee Liskov Substitutability automatically:
+
+```python title="test_payroll_policies.py"
+import pytest
+from payroll_policies import (
+    HourlyPolicy,
+    NightShiftBonusPolicy,
+    PayPolicy,
+    SalariedPolicy,
+    StaffMember,
+    render_payroll_report,
+)
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        PayPolicy(),
+        SalariedPolicy(16000),
+        HourlyPolicy(1500, 10),
+        NightShiftBonusPolicy(SalariedPolicy(16000), 2500),
+        NightShiftBonusPolicy(HourlyPolicy(1800, 0), 2000),
+    ],
+)
+def test_all_pay_policies_honor_substitutability(policy: PayPolicy) -> None:
+    pay = policy.calculate()
+    assert isinstance(pay, int)
+    assert pay >= 0
+    assert len(policy.describe()) > 0
+
+
+def test_night_shift_bonus_wrapper_behavior() -> None:
+    assert NightShiftBonusPolicy(SalariedPolicy(16000), 2500).calculate() == 18500
+    assert NightShiftBonusPolicy(HourlyPolicy(1800, 0), 2000).calculate() == 0
+
+
+def test_runtime_policy_switch_keeps_same_object_identity() -> None:
+    hana = StaffMember("S-01", "Hana Sato", "Front Desk", HourlyPolicy(1600, 8))
+    original_id = id(hana)
+    assert hana.calculate_pay() == 12800
+
+    hana.change_policy(SalariedPolicy(18000))
+    assert id(hana) == original_id
+    assert hana.calculate_pay() == 18000
+
+
+def test_render_report_totals() -> None:
+    roster = [
+        StaffMember(
+            "S-01",
+            "Hana Sato",
+            "Front Desk",
+            NightShiftBonusPolicy(SalariedPolicy(16000), 2500),
+        ),
+        StaffMember("S-02", "Kenji Mori", "Housekeeping", HourlyPolicy(1500, 10)),
+    ]
+    report = render_payroll_report(roster)
+    assert "Salaried + Night" in report
+    assert "¥34,250" in report
+```
+
+Run your full verification checks:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Add a second composable wrapper policy: `CappedPayPolicy(inner: PayPolicy, max_pay: int)` that caps any inner policy's calculated pay at `max_pay` (rejecting `max_pay < 0` with `ValueError`).
+- Stack it around `NightShiftBonusPolicy(HourlyPolicy(2000, 12), bonus=3000)` to prove wrappers compose arbitrarily deep without adding a single subclass to `StaffMember`!
+- Add it to the `@pytest.mark.parametrize` substitutability test suite.

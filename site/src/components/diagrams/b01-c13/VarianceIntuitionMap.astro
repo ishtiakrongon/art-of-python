@@ -1,0 +1,52 @@
+---
+---
+<svg viewBox="0 0 800 344" width="800" height="344" role="img" aria-labelledby="f13-2-title f13-2-desc">
+  <title id="f13-2-title">Variance Intuition: Why list[Dog] Is NOT a list[Animal], While Sequence[Dog] IS</title>
+  <desc id="f13-2-desc">Two-panel diagram illustrating invariance vs covariance: on the left, aliasing a mutable list[Dog] as list[Animal] lets code append a Cat into a dog list causing a crash; on the right, read-only Sequence[Animal] has no append method so passing list[Dog] is completely safe.</desc>
+  <defs>
+    <marker id="arr-f13-2-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+    <marker id="arr-f13-2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- LEFT PANEL: INVARIANT LIST -->
+  <rect x="14" y="14" width="374" height="316" rx="14" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.8" stroke-dasharray="6 4" />
+  <rect x="28" y="28" width="280" height="26" rx="13" fill="var(--svg-rose-soft)" />
+  <text x="42" y="45" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-rose)">MUTABLE list[T]: INVARIANT (BLOCKED)</text>
+
+  <rect x="28" y="68" width="346" height="54" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="42" y="90" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">dogs: list[Dog] = [Dog("Mochi")]</text>
+  <text x="42" y="110" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">Every item inside `dogs` MUST support .bark()</text>
+
+  <line x1="201" y1="122" x2="201" y2="152" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-f13-2-rose)" />
+  <rect x="28" y="156" width="346" height="62" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5" />
+  <text x="42" y="178" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-rose)">animals: list[Animal] = dogs  # REJECTED!</text>
+  <text x="42" y="198" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">animals.append(Cat("Tama"))   # Sneaks Cat in!</text>
+
+  <line x1="201" y1="218" x2="201" y2="246" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-f13-2-rose)" />
+  <rect x="28" y="250" width="346" height="64" rx="10" fill="var(--svg-card-alt)" stroke="var(--svg-rose)" stroke-width="1.3" />
+  <text x="42" y="272" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-rose)">dogs[1].bark() → AttributeError!</text>
+  <text x="42" y="294" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-ink)">Because list allows writes, list[Dog] ≠ list[Animal].</text>
+
+  <!-- RIGHT PANEL: COVARIANT SEQUENCE -->
+  <rect x="412" y="14" width="374" height="316" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="426" y="28" width="298" height="26" rx="13" fill="var(--svg-emerald-soft)" />
+  <text x="440" y="45" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">READ-ONLY Sequence[T]: COVARIANT (SAFE)</text>
+
+  <rect x="426" y="68" width="346" height="54" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="440" y="90" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">dogs: list[Dog] = [Dog("Mochi")]</text>
+  <text x="440" y="110" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">Passed into def count(xs: Sequence[Animal])</text>
+
+  <line x1="599" y1="122" x2="599" y2="152" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f13-2-em)" />
+  <rect x="426" y="156" width="346" height="62" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="440" y="178" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-emerald)">xs: Sequence[Animal] = dogs   # ALLOWED!</text>
+  <text x="440" y="198" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">Read-only: len(xs), xs[0] OK · NO .append()!</text>
+
+  <line x1="599" y1="218" x2="599" y2="246" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f13-2-em)" />
+  <rect x="426" y="250" width="346" height="64" rx="10" fill="var(--svg-emerald-soft)" />
+  <text x="440" y="272" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">Rule of Thumb for Function Signatures:</text>
+  <text x="440" y="294" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-ink)">Accept Sequence[T] / Mapping[K, V] when only reading!</text>
+</svg>

@@ -1,0 +1,230 @@
+---
+title: "Chapter 17 Project: Priority-Aware Task Dependency Scheduler"
+subtitle: "Build a validated DAG scheduler combining Kahn's topological sort, heapq priority ordering, and explicit CycleError diagnostics."
+bookId: "book-01"
+chapterId: "B01-C17"
+chapterNumber: 17
+part: "Part IV — Objects as Data Structures"
+section: "project"
+readingTime: "22 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project: evolve a validated TaskGraph into a full deterministic Priority-Aware Task Dependency Scheduler with heapq tie-breaking, cycle detection, and pytest suite."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Priority-Aware Task Dependency Scheduler** (`scheduler.py`)—a pure standard-library engine that accepts tasks with priorities and prerequisite edges, validates graph integrity, detects dependency cycles explicitly, and emits a deterministic execution plan.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model each task as an immutable `ScheduledTask(task_id, title, priority=5)` rejecting blank IDs/titles or `priority < 1` with `ValueError`. |
+| **R2** | Reject duplicate task IDs with `DuplicateTaskError` and edges referencing unknown task IDs with `TaskNotFoundError`. |
+| **R3** | Make `add_dependency(task_id, depends_on)` idempotent—registering the exact same dependency twice must not double-count `in_degree`. |
+| **R4** | Produce a **deterministic priority-ordered topological plan** using Kahn's algorithm + `heapq` keyed by `(task.priority, task.task_id)` so equal priorities always tie-break lexically by `task_id` and never crash with `TypeError`. |
+| **R5** | Detect both direct self-loops (`A -> A`) and multi-node cycles (`A -> B -> C -> A`), raising `CycleError` containing the sorted `blocked_task_ids`. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch17_scheduler
+cd D:\python-practice\ch17_scheduler
+```
+
+Workspace files:
+
+```text frame="none"
+ch17_scheduler/
+  scheduler.py        # Evolving implementation (Milestones 1 -> 3)
+  test_scheduler.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Validated Task Graph & In-Degree Tracking
+
+**Goal:** Store `ScheduledTask` nodes, adjacency lists (`depends_on -> [dependents]`), and live `in_degree` counts while rejecting unknown IDs and duplicates cleanly.
+
+<CodeFile
+  src="book-01/ch-17/project/m1_task_graph.py"
+  title="scheduler.py (Milestone 1)"
+  mark={[8, 25, 39, 46]}
+/>
+
+Run Milestone 1:
+
+```powershell title="PowerShell"
+uv run python scheduler.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Initially ready tasks: ['T-01']
+```
+
+<Callout kind="checkpoint" title="Direction Check: Which Way Do Edges Point?">
+  When callers write <code>add_dependency("T-02", depends_on="T-01")</code>, <code>T-01</code> must finish <em>before</em> <code>T-02</code> starts. That means our adjacency list stores <code>self._dependents["T-01"].append("T-02")</code> and increments <code>self._in_degree["T-02"] += 1</code>. Reversing this direction is the #1 bug in dependency graphs!
+</Callout>
+
+---
+
+## Milestone 2: Kahn's Topological Sort With `CycleError`
+
+**Goal:** Implement `execution_order()` using Kahn's algorithm and a FIFO `collections.deque`, verifying that we copy `self._in_degree` so calling `execution_order()` twice never mutates internal graph state!
+
+<CodeFile
+  src="book-01/ch-17/project/m2_kahn_sort.py"
+  title="scheduler.py (Milestone 2)"
+  ins={[9, 43, 44, 57]}
+/>
+
+Run Milestone 2:
+
+```powershell title="PowerShell"
+uv run python scheduler.py
+```
+
+Expected output:
+
+```text frame="terminal"
+['T-01', 'T-02', 'T-03']
+```
+
+---
+
+## Milestone 3: Priority-Aware Scheduling With `heapq` & Custom Exception Hierarchy
+
+**Goal:** Upgrade the FIFO `deque` to a **`heapq` binary min-heap** keyed by `(task.priority, task.task_id)`, introduce a cohesive `SchedulerError` exception hierarchy (`DuplicateTaskError`, `TaskNotFoundError`, `CycleError`), and add `render_plan()` for crisp CLI reporting.
+
+Replace `scheduler.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-01/ch-17/project/scheduler.py"
+  title="scheduler.py (Complete Reference)"
+  ins={[30, 87, 91, 95, 110, 121]}
+/>
+
+Run the finished script:
+
+```powershell title="PowerShell"
+uv run python scheduler.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+PRIORITY-AWARE EXECUTION PLAN
+------------------------------------------------------
+ 1. [P1] T-02   | Emergency plumbing check
+ 2. [P2] T-01   | Guest checkout confirmation
+ 3. [P2] T-03   | Strip & replace linens
+ 4. [P3] T-04   | Restock minibar
+ 5. [P1] T-05   | VIP supervisor inspection
+------------------------------------------------------
+Total scheduled tasks: 5
+```
+
+Trace why this exact order emerged:
+- Initially, both `T-01 [P2]` and `T-02 [P1]` have `in_degree == 0`. The min-heap pops **`T-02`** first because `1 < 2`.
+- Next, `T-01 [P2]` pops and unlocks both `T-03 [P2]` and `T-04 [P3]`.
+- `T-03 [P2]` beats `T-04 [P3]` out of the heap.
+- Only after `T-02`, `T-03`, and `T-04` all complete does `T-05 [P1]` drop from `in_degree=3` to `0`—and immediately runs last! Even though `T-05` has `priority=1`, dependencies are **never** violated.
+
+<Callout kind="engineering-note" title="Non-Destructive Scheduling">
+  Notice line 89: <code>in_degree = dict(self._in_degree)</code>. Because <code>schedule()</code> decrements only a local copy of the in-degree table, you can call <code>schedule()</code> or <code>render_plan()</code> repeatedly—even after adding more tasks—and get consistent results every time!
+</Callout>
+
+---
+
+## Step 4: Verify Automatically With `pytest`
+
+Create `test_scheduler.py` beside `scheduler.py`:
+
+```python title="test_scheduler.py"
+import pytest
+from scheduler import (
+    CycleError,
+    DuplicateTaskError,
+    ScheduledTask,
+    TaskNotFoundError,
+    TaskScheduler,
+)
+
+
+def test_priority_and_dependency_ordering() -> None:
+    sched = TaskScheduler()
+    sched.add_task(ScheduledTask("T-01", "Checkout", priority=2))
+    sched.add_task(ScheduledTask("T-02", "Plumbing", priority=1))
+    sched.add_task(ScheduledTask("T-03", "Linens", priority=2))
+    sched.add_task(ScheduledTask("T-04", "Minibar", priority=3))
+    sched.add_task(ScheduledTask("T-05", "Inspect", priority=1))
+
+    sched.add_dependency("T-03", depends_on="T-01")
+    sched.add_dependency("T-04", depends_on="T-01")
+    sched.add_dependency("T-05", depends_on="T-02")
+    sched.add_dependency("T-05", depends_on="T-03")
+    sched.add_dependency("T-05", depends_on="T-04")
+
+    assert [t.task_id for t in sched.schedule()] == [
+        "T-02",
+        "T-01",
+        "T-03",
+        "T-04",
+        "T-05",
+    ]
+
+
+def test_same_priority_tie_breaks_by_task_id() -> None:
+    sched = TaskScheduler()
+    for tid in ("T-09", "T-02", "T-05", "T-01"):
+        sched.add_task(ScheduledTask(tid, f"Task {tid}", priority=1))
+    assert [t.task_id for t in sched.schedule()] == [
+        "T-01",
+        "T-02",
+        "T-05",
+        "T-09",
+    ]
+
+
+def test_cycle_detection_reports_blocked_tasks() -> None:
+    sched = TaskScheduler()
+    for tid in ("X", "A", "B", "C"):
+        sched.add_task(ScheduledTask(tid, f"Node {tid}", priority=1))
+    sched.add_dependency("A", depends_on="X")
+    sched.add_dependency("B", depends_on="A")
+    sched.add_dependency("C", depends_on="B")
+    sched.add_dependency("A", depends_on="C")
+
+    with pytest.raises(CycleError) as exc:
+        sched.schedule()
+    assert exc.value.blocked_task_ids == ("A", "B", "C")
+
+
+def test_duplicate_and_missing_task_errors() -> None:
+    sched = TaskScheduler()
+    sched.add_task(ScheduledTask("A", "Alpha", priority=1))
+    with pytest.raises(DuplicateTaskError):
+        sched.add_task(ScheduledTask("A", "Dup", priority=2))
+    with pytest.raises(TaskNotFoundError):
+        sched.add_dependency("A", depends_on="MISSING")
+```
+
+Run your full verification checks:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Before heading to the Exercises tab, extend `TaskScheduler` with one high-value diagnostic method:
+- Implement `parallel_waves(self) -> list[list[ScheduledTask]]` that groups tasks into **execution waves**—where every task inside wave `k` can run concurrently once waves `0 .. k-1` finish (sorted by `(priority, task_id)` within each wave), still raising `CycleError` on cyclic graphs.

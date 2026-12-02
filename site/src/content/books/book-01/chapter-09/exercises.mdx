@@ -1,0 +1,132 @@
+---
+title: "Chapter 9 Exercises"
+subtitle: "Six problems practicing dynamic dispatch refactoring, duck-typed test doubles, AttributeError debugging, and polymorphic wrappers."
+bookId: "book-01"
+chapterId: "B01-C09"
+chapterNumber: 9
+part: "Part II — Collaborating Objects & Design Seams"
+section: "exercises"
+readingTime: "35–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice eliminating isinstance chains, writing offline stub and fake test doubles, debugging duck-typing AttributeErrors, and implementing a polymorphic retry wrapper."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code before checking the Solutions page.
+
+---
+
+### Exercise 1 — Eliminate an `if/elif isinstance(...)` Chain (Basic · Refactoring)
+
+Refactor this brittle notification sender so `broadcast_all()` uses pure polymorphic dispatch with **zero `isinstance` calls**:
+
+```python title="brittle_alerts.py"
+class SmsAlert:
+    def __init__(self, phone: str) -> None:
+        self.phone = phone
+
+
+class ScreenAlert:
+    def __init__(self, desk_name: str) -> None:
+        self.desk_name = desk_name
+
+
+def broadcast_all(targets: list[SmsAlert | ScreenAlert], msg: str) -> list[str]:
+    logs: list[str] = []
+    for target in targets:
+        if isinstance(target, SmsAlert):
+            logs.append(f"SMS->{target.phone}: {msg}")
+        elif isinstance(target, ScreenAlert):
+            logs.append(f"SCREEN[{target.desk_name}]: {msg}")
+    return logs
+```
+
+<Hint label="Hint — Move formatting into a shared method name">
+  Give both <code>SmsAlert</code> and <code>ScreenAlert</code> a <code>deliver(self, msg: str) -&gt; str</code> method, then simplify <code>broadcast_all</code> to a one-line list comprehension!
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt: Silent Parameter Mismatch Under Duck Typing (Basic · Debugging)
+
+Look closely at the duck-typed `MobileQrPayment` below—it *does* define `charge`, yet plugging it into Chapter 9's `CheckoutProcessor.process(qr, 4000)` still crashes at runtime! What exact exception is raised, why, and how do you fix it?
+
+```python title="buggy_qr_payment.py"
+from payments import PaymentReceipt
+
+
+class MobileQrPayment:
+    def __init__(self, wallet_id: str) -> None:
+        self.wallet_id = wallet_id
+
+    def charge(self, amount_yen: int) -> PaymentReceipt:
+        return PaymentReceipt(
+            "QR-000", f"QR {self.wallet_id}", amount_yen, True, "Paid"
+        )
+```
+
+<Hint label="Hint — Count the parameters CheckoutProcessor passes">
+  Check <code>CheckoutProcessor.process()</code>: it calls <code>method.charge(amount_yen, ref_id)</code> with <strong>two</strong> arguments after <code>self</code>.
+</Hint>
+
+---
+
+### Exercise 3 — Build a `SplitPayment` Combinator (Intermediate · Implementation)
+
+Using `PaymentReceipt` from `payments.py`, build a `SplitPayment(primary, secondary, primary_cap: int)` class (with no base class!) that splits a charge across two duck-typed payment methods:
+1. Validate `primary_cap > 0` (`ValueError`).
+2. When `charge(amount_yen, ref_id)` is called:
+   - If `amount_yen <= primary_cap`, charge the entire amount to `primary`.
+   - Otherwise, charge `primary_cap` to `primary` with `f"{ref_id}-A"`; if declined, return that declined receipt immediately (do **not** charge `secondary`!).
+   - If `primary` approves, charge the remainder `amount_yen - primary_cap` to `secondary` with `f"{ref_id}-B"`. If `secondary` approves, return an approved `PaymentReceipt(ref_id, "SplitPayment", amount_yen, True, "Split settled")`; otherwise return a declined receipt explaining the secondary failure.
+3. Verify with `pytest` using `HotelVoucherPayment` + `CardPayment` and a `FailingPaymentStub`.
+
+<Hint label="Hint — Short-circuit on primary decline">
+  Compute <code>first_part = min(amount_yen, self.primary_cap)</code> and check <code>if not first_receipt.approved: return first_receipt</code> before touching <code>self.secondary</code>.
+</Hint>
+
+---
+
+### Exercise 4 — Deterministic `FlakyOnceStub` & `RetryOnceWrapper` (Intermediate · Testing)
+
+1. Build `FlakyOnceStub(reason: str = "Transient timeout")`:
+   - On its **first** `.charge(amount_yen, ref_id)` call, returns a declined `PaymentReceipt`.
+   - On its **second** and subsequent calls, returns an approved `PaymentReceipt`.
+   - Tracks `self.calls: int` so tests can assert exact call counts.
+2. Build `RetryOnceWrapper(inner)`:
+   - Calls `self._inner.charge(amount_yen, ref_id)`.
+   - If declined, retries **once** and returns the second receipt.
+3. Write `pytest` tests verifying:
+   - `RetryOnceWrapper(FlakyOnceStub())` succeeds in 2 calls.
+   - `RetryOnceWrapper(FailingPaymentStub())` stops after exactly 2 attempts and returns declined.
+   - `RetryOnceWrapper(CardPayment("4242", 20000))` succeeds on the first try and does **not** double-charge the card!
+
+<Hint label="Hint — Check receipt.approved before retrying">
+  Return immediately when <code>first.approved</code> is <code>True</code> so healthy payment methods are never charged twice!
+</Hint>
+
+---
+
+### Exercise 5 — Duck Typing With Python's Standard Library (`io.StringIO`) (Challenging · Applied)
+
+Write a helper function `export_settlement_lines(receipts, stream) -> int` that writes each receipt's `format_line() + "\n"` to **any** file-like object supporting `.write(text: str)` and returns the number of lines written.
+1. Test it cleanly in `pytest` using `io.StringIO()`—with **zero** temporary files touched on disk!
+2. Explain why accepting a file-like `stream` instead of hardcoding `open("report.txt", "w")` inside `export_settlement_lines` is an application of duck-typed behavioral seams.
+
+<Hint label="Hint — Read back StringIO with .getvalue()">
+  Pass <code>buf = io.StringIO()</code> into <code>export_settlement_lines(receipts, buf)</code>, then assert on <code>buf.getvalue()</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: When Is `isinstance` Still Okay? (Challenging · Design)
+
+We banned `isinstance` from `CheckoutProcessor`, yet Python includes `isinstance()` as a built-in function for a reason. Give **two legitimate situations** in Python where `isinstance()` *is* appropriate (for example, boundary input validation or distinguishing `str` from `Sequence`), and contrast them with **one clear anti-pattern** where polymorphism should replace `isinstance()`.
+
+---
+
+<Callout kind="checkpoint" title="Ready to Check Your Work?">
+  After running your code and tests locally, open <a href="/book-01/chapter-09/solutions/"><strong>4. Solutions</strong></a> to compare against the annotated reference answers.
+</Callout>

@@ -1,0 +1,125 @@
+---
+title: "Chapter 5 Solutions"
+subtitle: "Annotated reference solutions, pointer traces, and performance trade-offs for all six Chapter 5 exercises."
+bookId: "book-01"
+chapterId: "B01-C05"
+chapterNumber: 5
+part: "Part I — Foundations of Objects"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 5: sticky-note trace, Playlist bug fixes, 2D grid row-aliasing fix, identity vs equality analysis, fast manual snapshots, and copy-strategy engineering judgment."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Draw the boxes and arrows whenever bugs feel weird">
+  Whenever two objects mysteriously change at the same time in Python, pause and draw the sticky-note pointer graph on paper (just like Figures 5.1–5.3). Nine times out of ten, you will spot an unintended shared reference in under thirty seconds!
+</Callout>
+
+---
+
+### Solution 1 — Trace the Sticky Notes
+
+**Exact output:**
+
+```text frame="terminal"
+a: [1, 2, 3]
+b: [99]
+c: [1, 2]
+a == c? False
+a is c? False
+```
+
+**Why:**
+- `b = a` aliases the first list; `c = list(a)` allocates a brand-new second list `[1, 2]`.
+- `b.append(3)` mutates the shared list to `[1, 2, 3]`, which `a` still points to.
+- `b = [99]` rebinds `b` onto a third list `[99]` without affecting `a` or `c`.
+- Now `a` is `[1, 2, 3]` and `c` is `[1, 2]`, so both `a == c` and `a is c` are `False`.
+
+---
+
+### Solution 2 — Bug Hunt: Double Aliasing Disaster (`Playlist`)
+
+**The two bugs:**
+1. **Mutable default argument (`tracks: list[Track] = []`):** Created once at `def` time and shared across every `Playlist` created without an explicit `tracks` argument!
+2. **Shallow copy in `backup()` (`self.tracks.copy()`):** Copies only the outer list—every `Track` object inside is shared with the live playlist, so editing `p.tracks[0].title` silently mutates the backup!
+
+**Repaired implementation:**
+
+```python title="fixed_playlist.py"
+from __future__ import annotations
+
+import copy
+
+
+class Track:
+    def __init__(self, title: str, seconds: int) -> None:
+        self.title = title
+        self.seconds = seconds
+
+
+class Playlist:
+    def __init__(
+        self, name: str, tracks: list[Track] | None = None
+    ) -> None:
+        self.name = name
+        self.tracks: list[Track] = [] if tracks is None else list(tracks)
+
+    def backup(self) -> Playlist:
+        return Playlist(
+            f"{self.name} (backup)", copy.deepcopy(self.tracks)
+        )
+```
+
+---
+
+### Solution 3 — The 2D Grid Row-Aliasing Trap
+
+1. **Exact output of the buggy code:**
+   ```text frame="terminal"
+   ['.', 'X', '.']
+   ['.', 'X', '.']
+   ['.', 'X', '.']
+   ```
+2. **Why:** `[["."] * 3]` creates **one** inner row list `['.', '.', '.']`. Multiplying the outer list by `3` repeats three sticky notes pointing to that **exact same inner list** (`grid[0] is grid[1] is grid[2]`). Writing `grid[0][1] = "X"` mutates the one shared row!
+3. **Clean 1-line fix:**
+   ```python
+   grid = [["."] * 3 for _ in range(3)]
+   assert grid[0] is not grid[1]
+   ```
+   The list comprehension evaluates `["."] * 3` three separate times, creating three independent row lists (and repeating the immutable string `"."` inside each row is completely safe).
+
+---
+
+### Solution 4 — Identity vs. Equality
+
+1. **Why `a == b` is `True` but `a is b` is `False`:** CPython caches small integers (`-5`..`256`) at startup, so `10` happens to reuse one cached object. Larger integers like `1000` parsed at runtime (`int("1000")`) allocate a fresh `int` object in memory—same numeric value (`==`), different object address (`is`). Relying on `is` for values is a classic ticking time bomb!
+2. **Why `is None` is bulletproof:** Imagine a class whose `__eq__(self, other)` returns `True` (or raises an error, like NumPy arrays!). Evaluating `obj == None` invokes `obj.__eq__(None)` and can return `True` or crash. Evaluating `obj is None` never calls `__eq__`—it compares memory addresses directly against the singleton `None` object.
+
+---
+
+### Solution 5 — Fast Explicit Snapshot (`fast_snapshot`)
+
+```python title="fast_snapshot.py"
+def fast_snapshot(self) -> ShoppingCart:
+    cloned_items = [
+        CartItem(item.sku, item.name, item.unit_price, item.quantity)
+        for item in self.items
+    ]
+    return ShoppingCart(self.owner, cloned_items)
+```
+
+**Comparison:**
+- **Big-O complexity:** Both `fast_snapshot()` and `copy.deepcopy(self)` are **`O(n)` time and `O(n)` auxiliary space** for `n` items.
+- **Constant-factor speed:** `fast_snapshot()` is dramatically faster (often 5×–20×) because it avoids `copy.deepcopy`'s generic dispatch, recursion, and `memo` dictionary lookups.
+- **Maintenance trade-off:** `copy.deepcopy(self)` automatically picks up any new nested attributes you add to `CartItem` later; `fast_snapshot()` requires updating the constructor call if you add a new field (like `discount_percent`). Prefer `deepcopy` for clarity unless profiling shows copying is a bottleneck—or make `CartItem` immutable (Chapter 11)!
+
+---
+
+### Solution 6 — Alias, Shallow Copy, or Deep Copy?
+
+1. **Read-only 50 MB config dict → Share an alias.** Copying 50 MB wastes time and memory for zero benefit when the consumer never mutates it (and you can wrap it in `types.MappingProxyType` if you want a read-only view!).
+2. **`@property` returning `list[str]` tags → Shallow copy (`tuple(self._tags)` or `list(self._tags)`).** Strings are immutable, so cloning only the outer container is `O(k)` and already 100% mutation-safe.
+3. **Rollback checkpoint of `dict[str, list[CartItem]]` → Deep copy (`copy.deepcopy`).** Multiple layers of mutable objects (`dict` → `list` → `CartItem`) will be mutated in place; anything shallower leaks changes back into the checkpoint.
+4. **Caller-supplied `list[int]` in `Student.__init__` → Shallow copy (`list(initial_scores)`).** Integers are immutable, so copying the outer list breaks aliasing with the caller in `O(k)` without needing `deepcopy`.

@@ -1,0 +1,128 @@
+---
+title: "Chapter 6 Exercises"
+subtitle: "Six practice problems covering UML relationship classification, dict overwrite debugging, multiplicity design, and O(1) indexing."
+bookId: "book-01"
+chapterId: "B01-C06"
+chapterNumber: 6
+part: "Part II — Collaborating Objects & Design Seams"
+section: "exercises"
+readingTime: "35–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice distinguishing Dependency, Association, Aggregation, and Composition, fixing silent dict overwrites, designing clean collaborating classes, and optimizing O(n^2) lookups."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Solve each problem locally in VS Code before checking the Solutions tab.
+
+---
+
+### Exercise 1 — Classify the Four Relationships (Basic · Mental Model)
+
+Identify whether each scenario below is a **Dependency**, **Association**, **Aggregation**, or **Composition**, and state the UML multiplicity at the target end:
+
+1. A `PayrollExporter.export_csv(employees, path)` method accepts a `pathlib.Path` object to write a file and does not keep a reference to it afterward.
+2. A `Reservation` creates and privately stores `NightlyCharge` line items inside `self._charges`; if the reservation is discarded, those line items have no independent meaning.
+3. A `Department` holds a list of `Employee` objects passed into `add_employee(emp)`; when a temporary project department closes, the employees transfer to other departments.
+4. A `KeyCard` stores `self.assigned_room = room` so the door lock reader knows which `Room` the card unlocks.
+
+<Hint label="Hint — Apply the two-question filter">
+  First ask: <em>Is the reference stored on <code>self</code>?</em> (If no → Dependency.) Next ask: <em>Does the owner create and exclusively own the child's lifecycle?</em> (Yes → Composition; No, container of independent items → Aggregation; No, peer link → Association.)
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt: Silent Overwrite & Stale Reference (Basic · Debugging)
+
+The registry below has **two subtle bugs**: one silently corrupts data on duplicate keys, and the other lets a caller accidentally mutate internal state from outside the class. Spot both and repair the class:
+
+```python title="buggy_registry.py"
+class StaffDirectory:
+    def __init__(self) -> None:
+        self._staff: dict[str, str] = {}
+
+    def add(self, staff_id: str, name: str) -> None:
+        self._staff[staff_id] = name
+
+    def all_staff(self) -> dict[str, str]:
+        return self._staff
+```
+
+<Hint label="Hint — Check encapsulation of mutable dicts">
+  What happens if a caller runs <code>d = directory.all_staff(); d.clear()</code>? Remember Chapter 5 on aliasing!
+</Hint>
+
+---
+
+### Exercise 3 — Build a Composed `InspectionChecklist` (Intermediate · Implementation)
+
+Build two collaborating classes in `checklist.py`:
+1. `CheckItem(label: str)`: rejects blank labels (`ValueError`), starts with `passed: bool = False`, and offers `mark_passed() -> None`.
+2. `InspectionChecklist(room_id: str, labels: list[str])`:
+   - Rejects empty `room_id` or an empty `labels` list (`1..*` multiplicity!) or duplicate labels with `ValueError`.
+   - **Composes** its `CheckItem` objects privately inside `self._items: dict[str, CheckItem]`.
+   - Exposes `pass_item(label: str) -> None` (raises `KeyError` if unknown), `is_complete() -> bool` (True only when every item passed), and `remaining_labels() -> tuple[str, ...]`.
+3. Write at least four `pytest` tests covering happy paths, unknown item `KeyError`, empty labels `ValueError`, and duplicate labels `ValueError`.
+
+<Hint label="Hint — Keep CheckItem creation private">
+  Accept plain <code>str</code> labels in <code>InspectionChecklist.__init__</code> and instantiate <code>CheckItem(label)</code> inside the constructor—never expose <code>self._items</code> directly.
+</Hint>
+
+---
+
+### Exercise 4 — Eliminate an `O(n^2)` Lookup Bottleneck (Intermediate · Complexity)
+
+Look at this slow shift-matching function:
+
+```python title="slow_matcher.py"
+def find_unassigned_rooms(
+    all_rooms: list[str],
+    assigned_room_ids: list[str],
+) -> list[str]:
+    result: list[str] = []
+    for room_id in all_rooms:
+        if room_id not in assigned_room_ids:
+            result.append(room_id)
+    return result
+```
+
+1. What is the worst-case time complexity of `find_unassigned_rooms` if `len(all_rooms) == n` and `len(assigned_room_ids) == m`?
+2. Rewrite it to run in **`O(n + m)` expected time** while preserving the original order of `all_rooms`.
+3. Explain the space trade-off of your optimized version.
+
+<Hint label="Hint — One conversion before the loop">
+  Convert <code>assigned_room_ids</code> into a <code>set[str]</code> once before iterating over <code>all_rooms</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Reassigning Tasks Safely (Challenging · Extension)
+
+Extend Chapter 6's `AssignmentBoard` (from `assignment.py`) with two methods:
+1. `reassign_task(self, task_id: str, new_staff_id: str) -> None`:
+   - Verify both `task_id` and `new_staff_id` exist (`KeyError` otherwise).
+   - Reject reassigning a completed task with `ValueError`.
+   - Update `task.assignee` to the new `StaffMember`.
+2. `workload_summary(self) -> dict[str, int]`:
+   - Return a dict mapping every registered `staff_id` to their count of **currently OPEN (incomplete)** tasks (including `0` for staff with no open tasks!).
+
+<Hint label="Hint — Include idle staff in workload_summary">
+  Initialize <code>counts = &#123;sid: 0 for sid in self._staff&#125;</code> first, then iterate over <code>self._tasks.values()</code> incrementing only when <code>not task.completed</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Decomposing a Conference Booking Domain (Challenging · Design)
+
+Suppose a hotel adds a Conference Center with **Halls**, **Corporate Clients**, **Event Bookings**, and **AV Equipment Items** (projectors, microphones shared across bookings).
+
+Sketch the collaborating classes and state:
+1. Which relationships are **Aggregation** vs. **Composition** vs. **Association** vs. **Dependency**?
+2. Which class should own the invariant *"two bookings cannot overlap in the same Hall at the same time"*? Why should `Hall` or `Booking` *not* own that invariant alone?
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare?">
+  After implementing and testing your solutions locally, open <a href="/book-01/chapter-06/solutions/"><strong>4. Solutions</strong></a> to review the annotated reference code and complexity analysis.
+</Callout>

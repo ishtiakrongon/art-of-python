@@ -1,0 +1,194 @@
+---
+title: "Chapter 10 Project: Pluggable Key-Value Storage Engine"
+subtitle: "Invert dependencies with a KeyValueStore Protocol, implement InMemoryStore and JsonFileStore adapters, wire NoteService, and verify parity with a shared pytest contract suite."
+bookId: "book-01"
+chapterId: "B01-C10"
+chapterNumber: 10
+part: "Part II — Collaborating Objects & Design Seams"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project: build a Protocol-based KeyValueStore seam, InMemoryStore and pathlib-backed JsonFileStore adapters, NoteService, and a parametrized pytest shared contract test suite."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Pluggable Key-Value Storage Engine** (`storage.py`) for hotel shift notes. Your high-level `NoteService` will know **zero** details about JSON files, directories, or dictionaries—it talks exclusively to a 4-method `KeyValueStore` `Protocol`.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Define a minimal `KeyValueStore(Protocol)` with four typed methods: `get(key: str) -> str | None`, `set(key: str, value: str) -> None`, `delete(key: str) -> bool`, and `keys() -> list[str]` (always returned sorted). |
+| **R2** | Implement `InMemoryStore` (backed by `dict[str, str]`) and `JsonFileStore` (backed by `pathlib.Path` + UTF-8 JSON) **without** inheriting from `KeyValueStore`—pure structural subtyping! |
+| **R3** | **Adapter parity contract:** Both adapters must return `None` for missing keys, return `True` on first `delete()` and `False` on subsequent deletes (idempotent), return sorted keys, and reject empty `""` keys with `ValueError`. |
+| **R4** | **Safe disk handling:** `JsonFileStore` must treat a not-yet-created file as an empty store, create missing parent directories (`mkdir(parents=True, exist_ok=True)`), write deterministic sorted UTF-8 JSON, and persist data across new `JsonFileStore(path)` instances. |
+| **R5** | Build `NoteService(store: KeyValueStore)` supporting `save_note`, `read_note`, `clear_note`, `list_noted_rooms`, and `render_notes_board`. |
+| **R6** | Write a parametrized **`pytest` shared contract test suite** verifying that `InMemoryStore` and `JsonFileStore` pass identical behavioral assertions. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch10_storage
+cd D:\python-practice\ch10_storage
+```
+
+```text frame="none"
+ch10_storage/
+  storage.py       # KeyValueStore Protocol, adapters & NoteService
+  test_storage.py  # Parametrized shared contract pytest suite
+```
+
+---
+
+## Milestone 1: Define the `KeyValueStore` Protocol, `InMemoryStore` & `NoteService`
+
+**Goal:** Design from the **domain inward**—define the tiny `KeyValueStore` Protocol and `NoteService` first, backed by a zero-I/O `InMemoryStore` adapter.
+
+<CodeFile
+  src="book-01/ch-10/project/m1_protocol_and_memory.py"
+  title="storage.py (Milestone 1)"
+  mark={[6, 15, 37, 40]}
+/>
+
+Run Milestone 1 in PowerShell:
+
+```powershell title="PowerShell"
+uv run python storage.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Room 201: Extra feather pillows
+Cleared 201: True
+Room 201 after clear: None
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice that <code>NoteService.__init__(self, store: KeyValueStore)</code> accepts <code>InMemoryStore()</code> with <strong>0 Pyright errors</strong> even though <code>InMemoryStore</code> never inherits from <code>KeyValueStore</code>! Try temporarily renaming <code>InMemoryStore.delete</code> to <code>remove</code> and running <code>uv run pyright</code>—Pyright catches the mismatch immediately before execution.
+</Callout>
+
+---
+
+## Milestone 2: Add `JsonFileStore` & Complete `NoteService` Reporting
+
+**Goal:** Add the disk-backed `JsonFileStore` using `pathlib.Path` and `json`, plus `list_noted_rooms()` and `render_notes_board()` on `NoteService`—proving both adapters produce byte-for-byte identical service behavior.
+
+Replace `storage.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-01/ch-10/project/storage.py"
+  title="storage.py (Complete Reference)"
+  mark={[18, 28, 53, 66, 94, 114]}
+/>
+
+Run the finished script from PowerShell:
+
+```powershell title="PowerShell"
+uv run python storage.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+=== IN-MEMORY ADAPTER ===
+HOTEL ROOM SHIFT NOTES
+--------------------------------------------------------
+Room 201  | Extra feather pillows
+Room 305  | VIP fruit basket at 15:00
+--------------------------------------------------------
+Active notes: 2
+=== JSON FILE ADAPTER ===
+HOTEL ROOM SHIFT NOTES
+--------------------------------------------------------
+Room 201  | Extra feather pillows
+Room 305  | VIP fruit basket at 15:00
+--------------------------------------------------------
+Active notes: 2
+```
+
+Notice `main()` uses `tempfile.TemporaryDirectory()` so running the demo never clutters your workspace with stray JSON files—and both adapters yield the exact same sorted room board!
+
+---
+
+## Step 3: Lock In Parity With a Shared `pytest` Contract Suite
+
+Create `test_storage.py` beside `storage.py`. Pay special attention to the `@pytest.fixture(params=["memory", "json"])` fixture: every `test_contract_*` function automatically runs against **both** adapters!
+
+```python title="test_storage.py"
+from pathlib import Path
+
+import pytest
+from storage import InMemoryStore, JsonFileStore, KeyValueStore, NoteService
+
+
+@pytest.fixture(params=["memory", "json"])
+def store(request: pytest.FixtureRequest, tmp_path: Path) -> KeyValueStore:
+    if request.param == "memory":
+        return InMemoryStore()
+    return JsonFileStore(tmp_path / "nested" / "store.json")
+
+
+def test_contract_missing_key_returns_none(store: KeyValueStore) -> None:
+    assert store.get("missing") is None
+    assert store.keys() == []
+
+
+def test_contract_set_overwrite_and_sorted_keys(store: KeyValueStore) -> None:
+    store.set("305", "VIP basket")
+    store.set("201", "Extra towels")
+    assert store.get("201") == "Extra towels"
+    assert store.keys() == ["201", "305"]
+
+    store.set("201", "Extra pillows")
+    assert store.get("201") == "Extra pillows"
+
+
+def test_contract_delete_idempotency(store: KeyValueStore) -> None:
+    store.set("201", "Note")
+    assert store.delete("201") is True
+    assert store.get("201") is None
+    assert store.delete("201") is False
+
+
+def test_contract_empty_key_rejected(store: KeyValueStore) -> None:
+    with pytest.raises(ValueError, match="key must not be empty"):
+        store.set("", "value")
+
+
+def test_note_service_parity_across_adapters(store: KeyValueStore) -> None:
+    service = NoteService(store)
+    service.save_note("305", "VIP fruit basket")
+    service.save_note("201", "Late checkout")
+    assert service.list_noted_rooms() == ["201", "305"]
+    assert service.clear_note("201") is True
+    assert service.list_noted_rooms() == ["305"]
+
+
+def test_json_store_persists_across_restarts(tmp_path: Path) -> None:
+    path = tmp_path / "notes.json"
+    JsonFileStore(path).set("401", "Quiet floor requested")
+    assert JsonFileStore(path).get("401") == "Quiet floor requested"
+```
+
+Run your full verification pipeline:
+
+```powershell title="PowerShell"
+uv run pytest -v
+uv run ruff check .
+uv run pyright
+```
+
+Notice in `pytest -v` output how every contract test runs twice (`[memory]` and `[json]`)!
+
+---
+
+## Independent Extension Challenge
+
+Implement a third adapter—`PrefixedStore(inner: KeyValueStore, prefix: str)`—that namespaces every key transparently (e.g., `PrefixedStore(InMemoryStore(), "notes:")` stores `"201"` as `"notes:201"` inside `inner`, and strips `"notes:"` when returning `keys()`):
+- Do **not** inherit from `KeyValueStore`—satisfy it structurally!
+- Add `"prefixed"` to your `store` fixture (`params=["memory", "json", "prefixed"]`) and verify it passes the **entire** shared contract test suite untouched!

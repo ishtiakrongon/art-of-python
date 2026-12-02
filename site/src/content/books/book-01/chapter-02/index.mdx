@@ -1,0 +1,234 @@
+---
+title: "Chapter 2: Classes, Instances & the Lookup Chain"
+subtitle: "Pop the hood on Python's object lifecycle, see how __dict__ separates class state from instance state, and avoid the shadowing and shared-mutable traps."
+bookId: "book-01"
+chapterId: "B01-C02"
+chapterNumber: 2
+part: "Part I — Foundations of Objects"
+section: "theory"
+readingTime: "20 min read"
+pythonVersion: "Python 3.14"
+description: "Master __new__ vs __init__, instance vs class __dict__, Python's attribute lookup ladder, class-attribute shadowing, shared mutable class state bugs, and O(n) scan vs O(1) maintained aggregates."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import ObjectCreationTimeline from '@/components/diagrams/b01-c02/ObjectCreationTimeline.astro';
+import AttributeLookupLadder from '@/components/diagrams/b01-c02/AttributeLookupLadder.astro';
+import ClassAttributeShadowing from '@/components/diagrams/b01-c02/ClassAttributeShadowing.astro';
+
+## 2.1 The Opening Mystery: Where Do Attributes Actually Live?
+
+In Chapter 1, you learned that a single `Employee` class stamps out independent instances, each holding its own attributes while sharing one copy of every method.
+
+Now imagine you are building a gradebook for **Sakura Academy**. Every student has:
+- Personal data that differs per student: `name`, `student_id`, and their list of `scores`.
+- School-wide policy that applies to *everyone*: `school_name = "Sakura Academy"` and `passing_score = 60`.
+
+Two practical questions hit you immediately:
+1. When you call `hana = Student("Hana Sato", "S-101")`, **what actually happens step by step** before Python hands you `hana`?
+2. When you read `hana.passing_score` or `hana.scores`, **where does Python look**, and what goes catastrophically wrong if you put a list on the class body or reassign `hana.passing_score = 70`?
+
+Once you understand Python's two dictionaries—**instance `__dict__`** and **class `__dict__`**—none of these behaviors will ever feel mysterious again.
+
+---
+
+## 2.2 The Object Creation Lifecycle: `__new__` vs. `__init__`
+
+Many tutorials casually call `__init__` "the constructor." That is slightly inaccurate—and knowing the real two-step sequence pays off every time you debug object creation or read framework code.
+
+When you evaluate `Student("Hana Sato", "S-101")`, Python's metaclass machinery (`type.__call__`) runs **two distinct methods in order**:
+
+1. **`__new__(cls, ...)` — The True Constructor:** Allocates a fresh, blank `Student` object in heap memory and returns it. At the moment `__new__` finishes, the object exists, has a unique memory `id(...)`, and its attribute dictionary `__dict__` is completely empty (`{}`).
+2. **`__init__(self, ...)` — The Initializer:** Receives that freshly allocated object as `self` and populates its starting attributes (`self.name`, `self.student_id`, `self.scores`). Because the object was *already* created by `__new__`, `__init__` configures it in place and must always return `None`.
+
+Watch both steps happen live in Python 3.14:
+
+<CodeFile
+  src="book-01/ch-02/examples/lifecycle_new_vs_init.py"
+  title="lifecycle_new_vs_init.py"
+  mark={[9, 10, 15, 17, 18]}
+/>
+
+Run that script and inspect the `id(...)` values (your exact address number will differ, but all three lines will print the **exact same `id`**):
+
+```text frame="terminal"
+1. __new__ allocated id=1843383717232
+   __dict__ right after __new__: {}
+2. __init__ received id=1843383717232
+   __dict__ at end of __init__:  {'name': 'Hana Sato', 'student_id': 'S-101'}
+3. Caller received id=1843383717232 -> Hana Sato
+```
+
+<Figure
+  number="2.1"
+  caption="Calling Student(...) invokes __new__ first to allocate an empty object, passes that same object into __init__ to populate __dict__, and finally hands the initialized reference back to the caller."
+>
+  <ObjectCreationTimeline />
+</Figure>
+
+<Callout kind="engineering-note" title="When should you actually override __new__?">
+  In 98% of everyday application classes, you should <strong>never</strong> override <code>__new__</code>—let <code>object.__new__</code> allocate the instance and put all setup logic in <code>__init__</code>. You only override <code>__new__</code> when subclassing immutable built-ins (like <code>int</code>, <code>str</code>, or <code>tuple</code>, whose values cannot be changed once allocated) or implementing specialized object pools/singletons.
+</Callout>
+
+---
+
+## 2.3 Inside `__dict__`: Instance Storage vs. Class Storage
+
+Every ordinary Python object stores its own instance attributes in a dictionary named `__dict__`. Meanwhile, the class itself is *also* an object in memory, with its own namespace mapping (`Student.__dict__`, exposed as a read-only `mappingproxy`) holding class attributes and method functions.
+
+Let's inspect both namespaces side by side:
+
+<CodeFile
+  src="book-01/ch-02/examples/dict_inspection.py"
+  title="dict_inspection.py"
+  mark={[7, 12, 23, 24, 25, 27]}
+/>
+
+Running `dict_inspection.py` reveals the exact memory split:
+
+```text frame="terminal"
+hana.__dict__ : {'name': 'Hana Sato', 'student_id': 'S-101', 'scores': [92]}
+kenji.__dict__: {'name': 'Kenji Mori', 'student_id': 'S-102', 'scores': []}
+'passing_score' in hana.__dict__: False
+'passing_score' in Student.__dict__: True
+'add_score' in Student.__dict__: True
+hana.passing_score -> 60
+```
+
+Look closely at line 3 and line 6 of that output:
+- `'passing_score' in hana.__dict__` is **`False`**—Hana does *not* carry her own copy of `passing_score`.
+- Yet evaluating `hana.passing_score` returns **`60`**!
+
+How did Python find `60` when it was not inside `hana.__dict__`? By climbing the **Attribute Lookup Ladder**.
+
+---
+
+## 2.4 How Python Resolves `obj.attr`: The Lookup Ladder
+
+When your code reads `hana.attr` (for ordinary attributes without special data descriptors, which we will cover in Chapter 15), Python follows a deterministic search chain:
+
+1. **Check the instance first (`hana.__dict__`):** If `"attr"` is found here, return its value immediately. This is how `hana.scores` returns `[92]` while `kenji.scores` returns `[]`.
+2. **Fall back to the class (`type(hana).__dict__`):** If `"attr"` is not on the instance, search `Student.__dict__` (and then any parent classes in Method Resolution Order, covered in Chapter 8). This is how `hana.passing_score` finds `60` and `hana.add_score` finds the method function.
+3. **Fail loudly (`AttributeError`):** If the name exists nowhere on the instance or its class hierarchy, Python raises `AttributeError: 'Student' object has no attribute '...'`.
+
+<Figure
+  number="2.2"
+  caption="Python resolves attribute reads by checking the instance namespace first, falling back to the class namespace if missed, and raising AttributeError only when the entire chain is exhausted."
+>
+  <AttributeLookupLadder />
+</Figure>
+
+<Callout kind="definition" title="Class Attributes vs. Instance Attributes">
+  <ul>
+    <li><strong>Class attributes</strong> are defined directly inside the <code>class</code> body and stored once in <code>Class.__dict__</code>. Use them for shared constants, school-wide policies, or read-only defaults—and annotate them with <code>typing.ClassVar[T]</code> so Pyright knows they belong to the class, not individual instances.</li>
+    <li><strong>Instance attributes</strong> are assigned on <code>self</code> inside <code>__init__</code> (e.g., <code>self.scores = []</code>) and stored separately in each object's <code>__dict__</code>. Use them for data that varies per object or changes over an object's lifetime.</li>
+  </ul>
+</Callout>
+
+---
+
+## 2.5 The Class-Attribute Shadowing Trap
+
+Here is one of the sneakiest surprises in Python OOP: **reading** an attribute climbs the lookup ladder (`instance` → `class`), whereas **assigning** an attribute on an instance (`obj.attr = value`) **always writes directly into `obj.__dict__`**.
+
+Watch what happens when a developer tries to raise the passing score by assigning through `hana`:
+
+<CodeFile
+  src="book-01/ch-02/examples/shadowing_trap.py"
+  title="shadowing_trap.py"
+  mark={[16, 19]}
+/>
+
+Run it and look at the divergence:
+
+```text frame="terminal"
+Hana sees:    70 (shadowed on instance!)
+Kenji sees:   65 (falls back to class)
+Class value:  65
+```
+
+Let's trace why Hana is now permanently out of sync with the rest of the school:
+1. Line 16 (`hana.passing_score = 70`) did **not** modify `Student.passing_score`. Instead, it inserted a brand-new key `"passing_score": 70` into `hana.__dict__`.
+2. From that moment on, whenever anyone reads `hana.passing_score`, Step 1 of the lookup ladder hits `70` inside `hana.__dict__` and stops—**shadowing** (hiding) `Student.passing_score`.
+3. When line 19 later updates the official school policy (`Student.passing_score = 65`), `kenji` immediately sees `65` because he still falls back to `Student.__dict__`. Meanwhile, `hana` stays silently stuck on `70`!
+
+<Figure
+  number="2.3"
+  caption="Assigning s1.passing_score = 70 inserts an instance key into s1.__dict__, blocking fallback to Student.__dict__. Later class-level updates reach s2 cleanly while s1 remains shadowed."
+>
+  <ClassAttributeShadowing />
+</Figure>
+
+<Callout kind="mistake" title="Never Update a Shared Policy Through self">
+  If you annotate <code>passing_score: ClassVar[int] = 60</code>, Pyright will actually <strong>catch</strong> accidental writes like <code>hana.passing_score = 70</code> at static-check time! To update a class attribute intentionally, always assign on the class itself: <code>Student.passing_score = 65</code> (or via a <code>@classmethod</code>, which you will master in Chapter 3).
+</Callout>
+
+---
+
+## 2.6 Debugging Lab: The Shared Mutable Class Attribute Bug
+
+You just saw that **reassigning** `self.passing_score = 70` shadows a class attribute with a new instance attribute. Now compare that with **mutating in place** (`self.scores.append(95)`):
+
+- **Reassignment (`=`)** creates a new entry in `self.__dict__`.
+- **In-place mutation (`.append(...)`)** *reads* `self.scores` first via the lookup ladder—finds the **single list object** sitting in `BrokenStudent.__dict__`—and mutates that shared list in place!
+
+Inspect this classic production bug:
+
+<CodeFile
+  src="book-01/ch-02/examples/errors/mutable_class_attr_bug.py"
+  title="mutable_class_attr_bug.py (Intentional Bug)"
+  del={[7]}
+/>
+
+When `trigger_bug()` runs, `hana.add_score(95)` and `hana.add_score(88)` mutate `BrokenStudent.scores`. Because `kenji` never got his own `scores` list in `kenji.__dict__`, reading `kenji.scores` falls back to that exact same class list—and the assertion blows up:
+
+```text frame="terminal"
+AssertionError: Shared class list leaked Hana's scores into Kenji: [95, 88]
+```
+
+**Why this bug is so dangerous in real applications:** Unit tests that only create *one* `Student` pass 100% of the time! The cross-contamination only appears in production when two users interact with the server at the same time.
+
+**The rule is ironclad:**
+- **Never** put a mutable container (`list`, `dict`, `set`) as a class attribute intended to hold per-instance data.
+- **Always** create fresh per-instance mutable containers inside `__init__`: `self.scores: list[int] = []`.
+
+*(In Chapter 5, you will meet the close cousin of this bug: the mutable default parameter `def __init__(self, scores: list[int] = [])`—another way a single list accidentally gets shared across instances!)*
+
+---
+
+## 2.7 Cost & Trade-Off: `O(n)` Linear Scan vs. `O(1)` Maintained Aggregate
+
+As your objects accumulate collections like `self.scores`, you will face a classic data-structure design decision: **should derived statistics like `average()` be computed on demand or maintained incrementally?**
+
+Compare both implementations side by side:
+
+<CodeFile
+  src="book-01/ch-02/examples/scan_vs_maintained.py"
+  title="scan_vs_maintained.py"
+  mark={[16, 28, 33]}
+/>
+
+| Strategy | `add_score()` cost | `average()` cost | Complexity & Risk |
+|---|---|---|---|
+| **On-demand scan (`ScanScoreBook`)** | `O(1)` amortized | `O(n)` over `n` scores | **Zero sync bugs.** `self.scores` is the single source of truth. |
+| **Maintained aggregate (`CachedScoreBook`)** | `O(1)` amortized | `O(1)` constant time | **Sync invariant risk.** If *any* future method removes, edits, or replaces a score without updating `_running_total`, `average()` silently lies! |
+
+<Callout kind="engineering-note" title="Default to Single Source of Truth First">
+  A student takes 5 to 50 exams per term—scanning 50 integers in Python takes under a microsecond. Reaching for a cached <code>_running_total</code> prematurely introduces duplicate state that can drift out of sync whenever you add <code>drop_lowest_score()</code> or <code>edit_score()</code>. Compute on demand in <code>O(n)</code> until real profiling proves you are querying millions of items in a hot loop—and if you do cache, seal the backing list behind private methods (Chapter 4) so nothing can bypass the cache update!
+</Callout>
+
+---
+
+## 2.8 Chapter Summary & Mastery Check
+
+Before switching to the **Guided Project** tab, test your understanding out loud:
+
+- **Lifecycle:** What is the exact difference between `__new__` and `__init__`, and what does `obj.__dict__` contain between those two calls?
+- **Lookup Ladder:** Trace every step Python takes when evaluating `hana.passing_score`, `hana.scores`, and `hana.nonexistent`.
+- **Shadowing vs. Mutation:** Why does `hana.passing_score = 70` only affect `hana`, whereas `hana.scores.append(95)` on a class-level `scores = []` corrupts `kenji` too?
+- **`ClassVar`:** Why should shared class policies be annotated with `ClassVar[int]`?
+- **Scan vs. Cache:** Why is an `O(n)` `sum(self.scores) / len(self.scores)` usually better engineering than maintaining a separate `_running_total` for small per-object lists?
+
+Ready to build? Open **2. Guided Project** to engineer the **Student Gradebook & Transcript Manager** step by step!

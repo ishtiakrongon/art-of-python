@@ -1,0 +1,153 @@
+---
+title: "Chapter 4 Exercises"
+subtitle: "Six sharp exercises on @property encapsulation, infinite recursion debugging, validate-before-mutate atomicity, custom exceptions, and Python's bool-is-int runtime trap."
+bookId: "book-01"
+chapterId: "B01-C04"
+chapterNumber: 4
+part: "Part I — Foundations of Objects"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice writing read-only and validated @property accessors, fixing property recursion bugs, enforcing atomic validate-before-mutate updates, and designing immutable return snapshots."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise in your local editor before viewing the Solutions tab.
+
+---
+
+### Exercise 1 — Trace the `bool`-is-`int` & Property Trap (Basic · Mental Model)
+
+Predict the **exact output** (including which lines pass vs. raise exceptions) without running Python first, then check locally:
+
+```python title="encapsulation_trace.py"
+class SafeBox:
+    def __init__(self, coins: int) -> None:
+        self._coins = coins
+        self.__code = "9999"
+
+    @property
+    def coins(self) -> int:
+        return self._coins
+
+
+box = SafeBox(10)
+print("A:", isinstance(False, int))
+print("B:", box.coins + True)
+print("C:", hasattr(box, "__code"))
+print("D:", hasattr(box, "_SafeBox__code"))
+```
+
+<Hint label="Hint — Remember how Python compiles __code">
+  Inside class <code>SafeBox</code>, double-underscore attributes are rewritten to <code>_ClassName__attr</code>. And remember what integer value <code>True</code> equals!
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt: Three Encapsulation Failures (Basic · Debugging)
+
+The `Thermostat` class below has **three distinct bugs** (one causes `RecursionError`, one allows illegal temperatures below absolute zero `-273.15°C`, and one leaks internal mutable history). Spot all three and repair the class:
+
+```python title="buggy_thermostat.py"
+class Thermostat:
+    def __init__(self, celsius: float) -> None:
+        self._history: list[float] = []
+        self._celsius = celsius
+        self._history.append(celsius)
+
+    @property
+    def celsius(self) -> float:
+        return self.celsius
+
+    @celsius.setter
+    def celsius(self, value: float) -> None:
+        self._celsius = value
+        if value < -273.15:
+            raise ValueError("Below absolute zero!")
+        self._history.append(value)
+
+    @property
+    def history(self) -> list[float]:
+        return self._history
+```
+
+<Hint label="Hint 1 — Check getter and setter order">
+  Look at line 9 (what attribute does the getter read?) and lines 13–15 (does the setter mutate <code>_celsius</code> BEFORE or AFTER validating <code>value &lt; -273.15</code>?). Also check whether <code>__init__</code> validates the starting temperature!
+</Hint>
+
+<Hint label="Hint 2 — Check history">
+  If a caller writes <code>t.history.clear()</code>, what happens to <code>t._history</code>? How can you prevent that cleanly?
+</Hint>
+
+---
+
+### Exercise 3 — Build an Encapsulated `GiftCard` (Intermediate · Implementation)
+
+Create `gift_card.py` implementing a strict `GiftCard` class:
+
+1. Custom exception `CardDepletedError(ValueError)`.
+2. Store `_code: str`, `_balance_yen: int`, and `_redeemed_items: list[str]`.
+3. Expose read-only properties `code`, `balance`, and `redeemed_items` (returning a `tuple[str, ...]`).
+4. Validate `opening_balance` and `redeem(item_name, cost_yen)` with an exact whole-yen guard that **rejects `bool`**, `float`, `str`, and `<= 0` amounts.
+5. `redeem(item_name: str, cost_yen: int) -> None` must validate blank `item_name`, exact positive `int` cost, and sufficient balance (`CardDepletedError`) **before mutating** `_balance_yen` or `_redeemed_items`.
+6. Write at least **four `pytest` tests** including `bool` rejection, read-only `AttributeError`, and atomic unchanged state after `CardDepletedError`.
+
+<Hint label="Hint — Order your checks at the top of redeem()">
+  Check <code>item_name.strip()</code>, validate <code>cost_yen</code> (rejecting <code>bool</code>), check <code>cost_yen &gt; self._balance_yen</code>, and ONLY THEN subtract and append!
+</Hint>
+
+---
+
+### Exercise 4 — Refactoring Public Attributes to `@property` Without Breaking Callers (Intermediate · Refactoring)
+
+Suppose version 1 of a shipping library had a plain public attribute:
+
+```python
+class Parcel:
+    def __init__(self, weight_grams: int) -> None:
+        self.weight_grams = weight_grams
+```
+
+Hundreds of callers across your company already read `parcel.weight_grams` and assign `parcel.weight_grams = 500`. Now business rules require rejecting `weight_grams <= 0` or `bool` values on both construction and reassignment.
+
+1. Refactor `Parcel` using `@property` and `@weight_grams.setter` so **zero existing valid callers have to change a single character of their code**.
+2. Explain why this seamless upgrade path is the #1 reason Python developers do *not* write boilerplate `get_x()` / `set_x()` methods up front (unlike Java)!
+
+---
+
+### Exercise 5 — Why Returning `self._transactions` Directly Breaks Encapsulation (Intermediate · Security & Invariants)
+
+Look at our `YenWallet` project:
+
+```python
+@property
+def transactions(self) -> tuple[str, ...]:
+    return tuple(self._transactions)
+```
+
+1. Suppose instead we wrote `return self._transactions` (returning the internal `list` directly). Show a 2-line caller snippet that corrupts the wallet's audit log **even though `transactions` has no setter**!
+2. What is the time and auxiliary space complexity of `tuple(self._transactions)` when a wallet has `n` transactions?
+3. When might returning `tuple(self._transactions)` become a performance concern, and what lightweight alternative exists in Python?
+
+<Hint label="Hint — Read-only property vs. mutable returned object">
+  A read-only property blocks <code>wallet.transactions = []</code>, NOT in-place methods like <code>wallet.transactions.append(...)</code> or <code>.clear()</code> on a returned list!
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: Property vs. Method? (Challenging · API Design)
+
+In Python, `@property` makes a function call *look* like an instant attribute read. For each of the four candidates below on a `BankAccount` or `Order` class, decide whether it should be a **`@property`** or a **regular method (`()`)**—and justify why:
+
+1. `balance` (returns `self._balance_yen` in `O(1)`).
+2. `fetch_latest_exchange_rate()` (makes an HTTP request to a currency API over the network).
+3. `item_count` (returns `len(self._items)` in `O(1)`).
+4. `export_pdf_statement(path)` (renders and writes a PDF file to disk).
+
+---
+
+<Callout kind="checkpoint" title="Ready to Review?">
+  Compare your implementations and design answers in <a href="/book-01/chapter-04/solutions/"><strong>4. Solutions</strong></a>.
+</Callout>

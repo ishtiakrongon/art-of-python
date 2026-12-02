@@ -1,0 +1,254 @@
+---
+title: "Chapter 1 Project: Hotel Shift Payroll Calculator"
+subtitle: "Build a tested, typed payroll calculator from scratch in VS Code across four incremental milestones."
+bookId: "book-01"
+chapterId: "B01-C01"
+chapterNumber: 1
+part: "Part I — Foundations of Objects"
+section: "project"
+readingTime: "20 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step local guided project: evolve a procedural payroll baseline into a validated, overtime-aware Employee class with a formatted shift report and pytest suite."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Hotel Shift Payroll Calculator**, a clean, standard-library-only Python module that computes individual shift pay and prints an aligned payroll summary for a hotel shift.
+
+> **Domain Note:** This is a fictional, whole-yen, whole-hour teaching model—not real Japanese statutory payroll law. Every monetary figure is an exact integer (`int`), and every shift duration is a whole number of hours (`int`).
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Store each employee's `name`, `role`, `hourly_rate`, `hours_worked`, and optional `allowance` (default `0`). |
+| **R2** | Up to **8 hours** are paid at `hourly_rate`. Hours **beyond 8** earn a **25% overtime premium**, computed with whole-yen integer division: `(hourly_rate * 125) // 100`. |
+| **R3** | **Zero-hour policy:** If `hours_worked == 0`, total pay is **`¥0`** (no shift allowance is granted for an unworked shift). |
+| **R4** | **Input guards:** Reject blank names or negative `hourly_rate`, `hours_worked`, or `allowance` immediately with `ValueError`. |
+| **R5** | **Batch reporting:** Provide `total_payroll(employees)` and `render_payroll_report(employees)` to summarize an arbitrary list of staff. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+Create a fresh folder for this project in your practice workspace and open it in VS Code on the right half of your screen:
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch01_payroll
+cd D:\python-practice\ch01_payroll
+```
+
+You will create two files inside `ch01_payroll/`:
+
+```text frame="none"
+ch01_payroll/
+  payroll.py        # Your evolving implementation (Milestones 1 -> 4)
+  test_payroll.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Start With a Typed Procedural Baseline
+
+**Goal:** Before reaching for classes, prove the basic math works with one small typed function. Create `payroll.py` and type this baseline:
+
+<CodeFile
+  src="book-01/ch-01/project/m1_procedural.py"
+  title="payroll.py (Milestone 1)"
+/>
+
+Run it from PowerShell:
+
+```powershell title="PowerShell"
+uv run python payroll.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Hana Sato:  ¥14,000
+Kenji Mori: ¥9,800
+Total:      ¥23,800
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice how <code>hana_pay</code> and <code>kenji_pay</code> are just plain integers—once computed, you've lost the employee's name, role, hours, and hourly rate. You couldn't print a rich shift table without keeping parallel variables for every single staff member!
+</Callout>
+
+---
+
+## Milestone 2: Bundle State and Behavior Into `Employee`
+
+**Goal:** Replace the floating variables with an `Employee` class that owns its attributes and knows how to compute its pay and format its own summary line.
+
+Update `payroll.py` to match Milestone 2 (notice the highlighted class structure):
+
+<CodeFile
+  src="book-01/ch-01/project/m2_employee_class.py"
+  title="payroll.py (Milestone 2)"
+  ins={[4, 5, 19, 22]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python payroll.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Hana Sato    | Front Desk   |  8h | ¥ 14,000
+Kenji Mori   | Housekeeping |  6h | ¥  9,800
+```
+
+**Why this design is cleaner:** Look at `format_line(self)`—it uses Python format specifiers (`<12` left-aligns width 12, `>7,` right-aligns with comma separators). Because formatting lives right next to the attributes, adding a third employee in `main()` takes **one single line**, not four parallel variables.
+
+---
+
+## Milestone 3: Protect Invariants, Overtime & Zero-Hour Rules
+
+**Goal:** Now enforce Requirements **R2**, **R3**, and **R4**! Look carefully at the **green highlighted lines** we are adding to `Employee`:
+
+1. **Named constants** (`STANDARD_SHIFT_HOURS = 8`, `OVERTIME_BONUS_PERCENT = 25`) replace mysterious magic numbers.
+2. **Validation in `__init__`** rejects blank names and negative numbers *before* assigning attributes (`ValueError`).
+3. **Helper methods** (`regular_hours()` and `overtime_hours()`) break the overtime math into tiny, self-documenting, easily testable pieces.
+4. **Early guard** `if self.hours_worked == 0: return 0` enforces the zero-hour policy cleanly before any arithmetic runs.
+
+Update `payroll.py`:
+
+<CodeFile
+  src="book-01/ch-01/project/m3_allowances.py"
+  title="payroll.py (Milestone 3)"
+  ins={[3, 4, 15, 16, 17, 18, 19, 20, 21, 22, 30, 31, 33, 34, 37, 38, 40, 41, 42, 43, 44]}
+/>
+
+<Callout kind="engineering-note" title="Why validate BEFORE assigning self.name = ...?">
+  Checking all inputs at the top of <code>__init__</code> guarantees that an invalid <code>Employee</code> can never be half-constructed. In Chapter 4, we will extend this same <strong>validate-before-mutate</strong> discipline to methods that modify objects after creation.
+</Callout>
+
+---
+
+## Milestone 4: Multi-Employee Aggregation & Formatted Report
+
+**Goal:** Bring everything together into the complete reference `payroll.py` by adding:
+- `format_line(self)` displaying both regular and overtime hours (`8h + 2h OT`),
+- `total_payroll(employees: list[Employee]) -> int` (a clean plain function—remember Section 1.7!),
+- `render_payroll_report(employees: list[Employee]) -> str` returning the formatted report string instead of printing directly (returning a `str` makes it trivial to unit-test!).
+
+Replace `payroll.py` with the final complete version:
+
+<CodeFile
+  src="book-01/ch-01/project/payroll.py"
+  title="payroll.py (Complete Reference)"
+  ins={[54, 62, 69]}
+/>
+
+Run the finished script from PowerShell:
+
+```powershell title="PowerShell"
+uv run python payroll.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+HOTEL SHIFT PAYROLL SUMMARY
+------------------------------------------------------
+Hana Sato      | Front Desk   |  8h + 2h OT | ¥ 18,000
+Kenji Mori     | Housekeeping |  6h + 0h OT | ¥  9,800
+Yuki Tanaka    | Concierge    |  0h + 0h OT | ¥      0
+------------------------------------------------------
+TOTAL (3 staff): ¥27,800
+```
+
+Verify the math by hand for Hana:
+- Regular: `8h × ¥1,600 = ¥12,800`
+- Overtime rate: `(1600 × 125) // 100 = ¥2,000/h` → `2h × ¥2,000 = ¥4,000`
+- Shift allowance: `+ ¥1,200`
+- **Total:** `12,800 + 4,000 + 1,200 = ¥18,000`. Exact!
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Manually eyeing terminal output works once, but breaks the moment you refactor. Create `test_payroll.py` beside `payroll.py` to lock in every rule and edge case:
+
+```python title="test_payroll.py"
+import pytest
+from payroll import Employee, render_payroll_report, total_payroll
+
+
+def test_regular_shift_with_allowance() -> None:
+    kenji = Employee("Kenji Mori", "Housekeeping", 1500, 6, 800)
+    assert kenji.regular_hours() == 6
+    assert kenji.overtime_hours() == 0
+    assert kenji.calculate_pay() == 9800
+
+
+def test_overtime_shift_calculation() -> None:
+    hana = Employee("Hana Sato", "Front Desk", 1600, 10, 1200)
+    assert hana.regular_hours() == 8
+    assert hana.overtime_hours() == 2
+    assert hana.calculate_pay() == 18000
+
+
+def test_zero_hours_receives_no_allowance() -> None:
+    yuki = Employee("Yuki Tanaka", "Concierge", 1800, 0, 1000)
+    assert yuki.calculate_pay() == 0
+
+
+def test_instances_have_independent_state() -> None:
+    hana = Employee("Hana Sato", "Front Desk", 1600, 8, 1200)
+    kenji = Employee("Kenji Mori", "Housekeeping", 1500, 6, 800)
+    kenji.hours_worked = 10
+    assert hana.hours_worked == 8
+    assert hana.calculate_pay() == 14000
+
+
+def test_total_payroll_and_empty_roster() -> None:
+    staff = [
+        Employee("Hana Sato", "Front Desk", 1600, 10, 1200),
+        Employee("Kenji Mori", "Housekeeping", 1500, 6, 800),
+        Employee("Yuki Tanaka", "Concierge", 1800, 0, 1000),
+    ]
+    assert total_payroll(staff) == 27800
+    assert total_payroll([]) == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "rate", "hours", "allowance"),
+    [
+        ("   ", 1600, 8, 0),
+        ("Hana", -100, 8, 0),
+        ("Hana", 1600, -1, 0),
+        ("Hana", 1600, 8, -500),
+    ],
+)
+def test_invalid_inputs_raise_value_error(
+    name: str, rate: int, hours: int, allowance: int
+) -> None:
+    with pytest.raises(ValueError):
+        Employee(name, "Staff", rate, hours, allowance)
+```
+
+Run `pytest` and your static checks in PowerShell:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: What Is Still Missing?">
+  Look closely at <code>Employee</code> in Milestone 4: our validation runs inside <code>__init__</code>, so <code>Employee("Hana", "Desk", -100, 8)</code> is safely rejected. <strong>Wait—what happens if someone writes <code>hana.hours_worked = -5</code> AFTER creating the object?</strong> Right now, Python allows it! That exact loophole is why we will learn <strong>Encapsulation and <code>@property</code></strong> in Chapter 4.
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Before checking the Exercises tab, try adding one feature on your own inside `payroll.py`:
+- Write a function `highest_paid(employees: list[Employee]) -> Employee | None` that returns the `Employee` with the largest `calculate_pay()` (returning `None` if the list is empty).
+- Write two `pytest` tests: one with a normal roster and one with an empty list `[]`.

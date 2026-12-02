@@ -1,0 +1,123 @@
+---
+title: "Chapter 16 Exercises"
+subtitle: "Six problems covering Big-O analysis, balanced-bracket stacks, bounded deques, linked-list reversal, and command-history edge cases."
+bookId: "book-01"
+chapterId: "B01-C16"
+chapterNumber: 16
+part: "Part IV — Objects as Data Structures"
+section: "exercises"
+readingTime: "35–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice stack and queue ADTs, complexity trade-offs, bracket validation, ring-buffer deques, linked list reversal, and snapshot vs. delta undo memory design."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Solve each problem locally in VS Code before reading the Solutions page.
+
+---
+
+### Exercise 1 — Trace Dual-Stack State by Hand (Basic · Mental Model)
+
+Trace the `TextEditor` from our Guided Project step by step and write down `text`, `undo_depth`, and `redo_depth` after **every numbered line**:
+
+```python
+ed = TextEditor("Room ")
+ed.insert("101")       # (1)
+ed.insert(" OK")       # (2)
+ed.undo()              # (3)
+ed.undo()              # (4)
+ed.redo()              # (5)
+ed.delete_last(2)      # (6)
+ed.insert("05")        # (7)
+```
+
+<Hint label="Hint — Watch line (6) carefully">
+  At line (5), <code>redo_depth</code> is <code>1</code>. Is <code>delete_last(2)</code> a new mutating edit? What does <code>_apply()</code> do to <code>_redo_stack</code>?
+</Hint>
+
+---
+
+### Exercise 2 — Balanced Brackets Validator With `Stack[str]` (Basic · Implementation)
+
+Write a typed function `is_balanced(expression: str) -> bool` using your `Stack[str]` ADT that returns `True` if every opening bracket `(`, `[`, `{` is closed by the matching closing bracket `)`, `]`, `}` in proper LIFO order, ignoring all non-bracket characters.
+
+Examples:
+- `is_balanced("({[a + b]})")` -> `True`
+- `is_balanced("([)]")` -> `False`
+- `is_balanced("(((")` -> `False`
+- `is_balanced(")")` -> `False`
+
+<Hint label="Hint — Mapping closers to openers">
+  Keep a small lookup dict <code>{'PAIRS = {"}": "{", "]": "[", ")": "("}'}</code>. When you see a closer, check that the stack is non-empty AND <code>stack.pop() == PAIRS[ch]</code>. At the end, what must be true about the stack?
+</Hint>
+
+---
+
+### Exercise 3 — Spot the Hidden Quadratic Loop (Intermediate · Performance Debugging)
+
+A backend engineer wrote this batch event processor:
+
+```python
+def process_events(events: list[str]) -> list[str]:
+    processed: list[str] = []
+    pending = list(events)
+    while pending:
+        item = pending.pop(0)
+        processed.append(item.upper())
+    return processed
+```
+
+1. What is the **time complexity** of `process_events` for `n` events, and why?
+2. Rewrite `process_events` in **two** distinct `O(n)` ways:
+   - Version A using `collections.deque` (when items may also be dynamically appended during processing).
+   - Version B using a plain iteration / list comprehension (when no new items are enqueued during processing).
+
+<Hint label="Hint — Check which end pop(0) hits">
+  Remember Figure 16.1: each <code>pending.pop(0)</code> shifts all remaining elements one slot left.
+</Hint>
+
+---
+
+### Exercise 4 — Bounded Sliding-Window Queue (`RecentLog[T]`) (Intermediate · ADT Design)
+
+Design a typed generic class `RecentLog[T]` that retains **only the most recent `capacity` items** added to it:
+1. `__init__(self, capacity: int) -> None` — reject `capacity <= 0` with `ValueError`.
+2. `record(self, entry: T) -> None` — add an entry in `O(1)` time; if already at capacity, automatically evict the oldest entry in `O(1)` time.
+3. `snapshot(self) -> tuple[T, ...]` — return an immutable tuple of retained entries from oldest to newest.
+4. `__len__(self) -> int` — current number of entries (`<= capacity`).
+
+<Hint label="Hint — collections.deque has a superpower">
+  Pass <code>maxlen=capacity</code> to <code>deque(maxlen=capacity)</code>! Calling <code>append()</code> on a full bounded deque automatically drops the leftmost item in strict <code>O(1)</code> time.
+</Hint>
+
+---
+
+### Exercise 5 — In-Place Reversal of `SinglyLinkedList[T]` (Challenging · Pointer Mechanics)
+
+Add a `reverse(self) -> None` method to `SinglyLinkedList[T]` from `singly_linked_list.py` that reverses the list **in place** in `O(n)` time and `O(1)` extra space (without creating a Python `list` or allocating new `Node` objects).
+
+Verify:
+- Reversing `[]` leaves `[]`.
+- Reversing `["a"]` leaves `["a"]`.
+- Reversing `["a", "b", "c"]` produces `["c", "b", "a"]` and preserves `len(linked) == 3`.
+
+<Hint label="Hint — Three sliding pointers">
+  Track <code>prev: Node[T] | None = None</code> and <code>current = self._head</code>. Inside the loop: save <code>nxt = current.next</code>, point <code>current.next = prev</code>, then advance <code>prev = current</code> and <code>current = nxt</code>. After the loop, update <code>self._head = prev</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Trade-Off: Full Snapshots vs. Delta Commands (Challenging · Architecture)
+
+In our Guided Project, `EditCommand` stored the full `before` and `after` text strings on every edit.
+1. Suppose a user edits a **1 MB document** 500 times (typing one character per edit). Roughly how much memory does full-snapshot history consume?
+2. How would **delta commands** (storing `(operation, position, changed_text)` instead of whole document copies) change memory usage and complexity?
+3. When are full snapshots actually the *better* engineering choice?
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare?">
+  After writing and testing your answers locally, open <a href="/book-01/chapter-16/solutions/"><strong>4. Solutions</strong></a> to compare your implementations and complexity reasoning.
+</Callout>

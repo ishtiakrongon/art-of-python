@@ -1,0 +1,88 @@
+---
+---
+<svg viewBox="0 0 760 350" width="760" height="350" role="img" aria-labelledby="f11-title f11-desc">
+  <title id="f11-title">Scattered Procedural Data vs. Cohesive Employee Object</title>
+  <desc id="f11-desc">Side-by-side comparison showing loose dictionaries and separate functions on the left, contrasted with an Employee object bundling attributes and methods inside a single clear boundary on the right.</desc>
+  <defs>
+    <marker id="arr-f11-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+    <marker id="arr-f11-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- LEFT PANEL: Procedural -->
+  <rect x="14" y="14" width="346" height="322" rx="14" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.5" stroke-dasharray="6 4" />
+  <rect x="28" y="28" width="234" height="26" rx="13" fill="var(--svg-rose-soft)" />
+  <text x="42" y="45" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-rose)">PROCEDURAL: SCATTERED PIECES</text>
+
+  <!-- Loose dict box -->
+  <rect x="28" y="72" width="178" height="126" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="40" y="93" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-ink)">hana (dict)</text>
+  <line x1="28" y1="102" x2="206" y2="102" stroke="var(--svg-border)" />
+  <text x="40" y="121" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">"name": "Hana"</text>
+  <text x="40" y="139" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">"hourly_rate": 1600</text>
+  <text x="40" y="157" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">"hours_worked": 8</text>
+  <text x="40" y="175" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-rose)">"allowence": 1200</text>
+  <text x="40" y="190" font-family="var(--font-display)" font-size="9.8" font-weight="700" fill="var(--svg-rose)">↑ silent key typo!</text>
+
+  <!-- Loose functions -->
+  <rect x="220" y="76" width="128" height="44" rx="8" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.3" />
+  <text x="284" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--svg-ink)">calculate_pay()</text>
+  <text x="284" y="111" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-muted)">expects "allowance"</text>
+
+  <rect x="220" y="142" width="128" height="44" rx="8" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.3" />
+  <text x="284" y="162" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--svg-ink)">format_slip()</text>
+  <text x="284" y="177" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-muted)">expects "role"</text>
+
+  <!-- Fragile arrows -->
+  <line x1="206" y1="112" x2="217" y2="100" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#arr-f11-rose)" />
+  <line x1="206" y1="158" x2="217" y2="162" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#arr-f11-rose)" />
+
+  <!-- Bottom note left -->
+  <rect x="32" y="216" width="314" height="102" rx="10" fill="var(--svg-rose-soft)" />
+  <text x="46" y="238" font-family="var(--font-display)" font-size="12.5" font-weight="800" fill="var(--svg-rose)">Why this starts fighting back:</text>
+  <text x="46" y="259" font-family="var(--font-body)" font-size="12" fill="var(--svg-ink)">• Data and rules live in separate places</text>
+  <text x="46" y="279" font-family="var(--font-body)" font-size="12" fill="var(--svg-ink)">• String keys silently break on typos</text>
+  <text x="46" y="299" font-family="var(--font-body)" font-size="12" fill="var(--svg-ink)">• Any code can put -500 hours into the dict</text>
+
+  <!-- CENTER VS BADGE -->
+  <circle cx="380" cy="175" r="20" fill="var(--svg-accent)" />
+  <text x="380" y="180" text-anchor="middle" font-family="var(--font-display)" font-size="12.5" font-weight="800" fill="#FFFFFF">VS</text>
+
+  <!-- RIGHT PANEL: Object-Oriented -->
+  <rect x="400" y="14" width="346" height="322" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="414" y="28" width="234" height="26" rx="13" fill="var(--svg-emerald-soft)" />
+  <text x="428" y="45" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-emerald)">OBJECT: COHESIVE CAPSULE</text>
+
+  <!-- Single unified Employee capsule -->
+  <rect x="422" y="68" width="302" height="134" rx="12" fill="var(--svg-bg)" stroke="var(--svg-accent)" stroke-width="2" />
+  <rect x="422" y="68" width="302" height="32" rx="12" fill="var(--svg-accent-soft)" />
+  <rect x="422" y="88" width="302" height="12" fill="var(--svg-accent-soft)" />
+  <text x="573" y="89" text-anchor="middle" font-family="var(--font-mono)" font-size="13" font-weight="700" fill="var(--svg-accent)">hana : Employee</text>
+
+  <!-- Left half: State -->
+  <text x="436" y="118" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-muted)">STATE (ATTRIBUTES)</text>
+  <text x="436" y="137" font-family="var(--font-mono)" font-size="11.5" fill="var(--svg-ink)">name = "Hana Sato"</text>
+  <text x="436" y="155" font-family="var(--font-mono)" font-size="11.5" fill="var(--svg-ink)">hourly_rate = 1600</text>
+  <text x="436" y="173" font-family="var(--font-mono)" font-size="11.5" fill="var(--svg-ink)">hours_worked = 8</text>
+  <text x="436" y="191" font-family="var(--font-mono)" font-size="11.5" fill="var(--svg-ink)">allowance = 1200</text>
+
+  <!-- Vertical divider -->
+  <line x1="582" y1="106" x2="582" y2="196" stroke="var(--svg-border)" stroke-width="1.2" />
+
+  <!-- Right half: Behavior -->
+  <text x="594" y="118" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-muted)">BEHAVIOR (METHODS)</text>
+  <rect x="594" y="128" width="118" height="28" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1" />
+  <text x="653" y="146" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--svg-emerald)">calculate_pay()</text>
+  <rect x="594" y="164" width="118" height="28" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1" />
+  <text x="653" y="182" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--svg-emerald)">pay_slip()</text>
+
+  <!-- Bottom note right -->
+  <rect x="422" y="216" width="302" height="102" rx="10" fill="var(--svg-emerald-soft)" />
+  <text x="436" y="238" font-family="var(--font-display)" font-size="12.5" font-weight="800" fill="var(--svg-emerald)">What bundling gives you:</text>
+  <text x="436" y="259" font-family="var(--font-body)" font-size="12" fill="var(--svg-ink)">• State &amp; rules travel together as one unit</text>
+  <text x="436" y="279" font-family="var(--font-body)" font-size="12" fill="var(--svg-ink)">• Pyright &amp; VS Code autocomplete every field</text>
+  <text x="436" y="299" font-family="var(--font-body)" font-size="12" fill="var(--svg-ink)">• __init__ rejects invalid data at the door</text>
+</svg>

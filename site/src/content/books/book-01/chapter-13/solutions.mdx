@@ -1,0 +1,158 @@
+---
+title: "Chapter 13 Solutions"
+subtitle: "Annotated reference answers, Pyright-verified snippets, and variance reasoning for all six Chapter 13 exercises."
+bookId: "book-01"
+chapterId: "B01-C13"
+chapterNumber: 13
+part: "Part III — Modern Typed Python & The Data Model"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 13: variance quiz, typing.Self & HasId bug fixes, PEP 695 Result[T, E], group_by[T, K], @overload first_or_default, and TypedDict vs dataclass vs Protocol."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Verify every snippet with Pyright">
+  In static typing exercises, passing <code>pytest</code> alone is only half the test—always run <code>uv run pyright</code> to confirm your type signatures really protect callers!
+</Callout>
+
+---
+
+### Solution 1 — Static Type-Check Prediction
+
+1. **`f1(dogs)` → REJECT.** `list` is **invariant**; passing `list[Dog]` as `list[Animal]` would allow `f1` to append a `Cat` into `dogs`.
+2. **`f2(dogs)` → ACCEPT.** `Sequence` is read-only and **covariant**; every element read from `dogs` is guaranteed to be an `Animal`.
+3. **`f3(name_animal)` → ACCEPT.** Function argument types are **contravariant**: `f3` only promises to pass a `Dog` into `cb`, and `name_animal` can safely handle *any* `Animal` (including every `Dog`).
+4. **`f4(name_dog)` → REJECT.** `f4` might pass a `Cat` (an `Animal`) into `cb`, which would crash `name_dog` expecting `Dog`-specific attributes!
+
+---
+
+### Solution 2 — Bug Hunt (`Self` and Upper Bound)
+
+```python title="fixed_generic.py"
+from collections.abc import Sequence
+from typing import Protocol, Self
+
+
+class Filter:
+    def __init__(self) -> None:
+        self.rules: list[str] = []
+
+    def add_rule(self, rule: str) -> Self:
+        self.rules.append(rule)
+        return self
+
+
+class RoomFilter(Filter):
+    def clean_only(self) -> Self:
+        return self.add_rule("clean == True")
+
+
+class HasId(Protocol):
+    @property
+    def id(self) -> str: ...
+
+
+def extract_ids[T: HasId](items: Sequence[T]) -> list[str]:
+    return [item.id for item in items]
+```
+
+Two fixes:
+1. Return `Self` from `Filter.add_rule` so `RoomFilter.add_rule(...)` preserves `RoomFilter`.
+2. Bound `[T: HasId]` (and widen `list[T]` to read-only `Sequence[T]`!) so Pyright knows every item has `.id`.
+
+---
+
+### Solution 3 — Generic `Result[T, E]` Wrapper
+
+```python title="result_type.py"
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class Ok[T]:
+    value: T
+
+
+@dataclass(frozen=True, slots=True)
+class Err[E]:
+    error: E
+
+
+type Result[T, E] = Ok[T] | Err[E]
+
+
+def parse_positive_int(raw: str) -> Result[int, str]:
+    try:
+        num = int(raw.strip())
+    except ValueError:
+        return Err(f"Not an integer: {raw!r}")
+    if num <= 0:
+        return Err(f"Expected positive int, got {num}")
+    return Ok(num)
+
+
+res = parse_positive_int("42")
+if isinstance(res, Ok):
+    doubled: int = res.value * 2  # Narrowed cleanly to int!
+```
+
+---
+
+### Solution 4 — Generic `group_by[T, K]`
+
+```python title="group_by_util.py"
+from collections.abc import Callable, Hashable, Iterable
+
+
+def group_by[T, K: Hashable](
+    items: Iterable[T],
+    key_fn: Callable[[T], K],
+) -> dict[K, list[T]]:
+    groups: dict[K, list[T]] = {}
+    for item in items:
+        groups.setdefault(key_fn(item), []).append(item)
+    return groups
+```
+
+Notice the optional upper bound `K: Hashable`: it ensures callers cannot accidentally group by an unhashable key like a `list`! Time complexity is **`O(n)`** average case, auxiliary space **`O(n)`**.
+
+---
+
+### Solution 5 — Precise `@overload` for `first_or_default`
+
+```python title="first_or_default.py"
+from collections.abc import Iterable
+from typing import overload
+
+_MISSING = object()
+
+
+@overload
+def first_or_default[T](items: Iterable[T]) -> T | None: ...
+
+
+@overload
+def first_or_default[T, D](items: Iterable[T], default: D) -> T | D: ...
+
+
+def first_or_default[T, D](
+    items: Iterable[T], default: D | object = _MISSING
+) -> T | D | None:
+    for item in items:
+        return item
+    if default is _MISSING:
+        return None
+    return default  # type: ignore[return-value]
+```
+
+Now `x = first_or_default([10, 20], 0)` is inferred as strictly `int`, while `y = first_or_default([10, 20])` is inferred as `int | None`!
+
+---
+
+### Solution 6 — `TypedDict` vs. `@dataclass` vs. `Protocol`
+
+1. **Parsed JSON webhook payload → `TypedDict`.** The data is already a plain Python `dict` from `json.loads()`; `TypedDict` checks key names and value types with zero runtime conversion overhead.
+2. **Persistence contract for `InMemoryRepository[T]` → `Protocol`.** Any class with a matching `.id` property qualifies structurally—no forced base class or tight coupling.
+3. **Core domain `Reservation` → `@dataclass(frozen=True, slots=True)`.** Bundles validated invariants (`__post_init__`), domain behavior methods, immutability, and value semantics in one cohesive object.

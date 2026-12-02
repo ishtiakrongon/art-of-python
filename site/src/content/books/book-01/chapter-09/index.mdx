@@ -1,0 +1,168 @@
+---
+title: "Chapter 9: Polymorphism & Duck Typing"
+subtitle: "Eliminate brittle if/elif isinstance() chains with dynamic dispatch, design pluggable behavioral seams, and inject deterministic test fakes without network calls."
+bookId: "book-01"
+chapterId: "B01-C09"
+chapterNumber: 9
+part: "Part II — Collaborating Objects & Design Seams"
+section: "theory"
+readingTime: "19 min read"
+pythonVersion: "Python 3.14"
+description: "Master polymorphism and Python duck typing, replace isinstance chains with dynamic dispatch, inject fake/stub collaborators in unit tests, and understand why runtime duck typing motivates Chapter 10's static Protocols."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import IfElifVsPolymorphism from '@/components/diagrams/b01-c09/IfElifVsPolymorphism.astro';
+import FakeGatewayInjection from '@/components/diagrams/b01-c09/FakeGatewayInjection.astro';
+
+## 9.1 The Opening Problem: The `if/elif isinstance(...)` Hub
+
+Imagine your hotel checkout system accepts credit cards and stay vouchers. A natural first instinct is to write one central checkout function that inspects each payment object's type and branches accordingly:
+
+<CodeFile
+  src="book-01/ch-09/examples/isinstance_chain_smell.py"
+  title="isinstance_chain_smell.py (Brittle Hub Anti-Pattern)"
+  del={[16, 18]}
+/>
+
+It works fine on day one with two payment types. Now watch what happens over the next six months:
+1. Accounting adds **Bank Transfers** → you must reopen and edit `charge_brittle()`.
+2. Marketing adds **Loyalty Points** → edit `charge_brittle()` again.
+3. Front Desk adds **Corporate Invoices** → edit `charge_brittle()` a third time—plus every *other* reporting or refund function that copied the same `if/elif isinstance(...)` ladder!
+4. QA wants to test what happens when a payment gateway times out → they *cannot* pass a test stub into `charge_brittle()` without adding a fake `elif isinstance(method, TestStub)` branch to production code!
+
+Whenever you see an `if/elif isinstance(...)` ladder dispatching behavior by type, you are manually re-implementing something Python already does far better for you: **polymorphism**.
+
+---
+
+## 9.2 Polymorphism & Duck Typing in Python
+
+**Polymorphism** (Greek for *"many shapes"*) means one caller interacts with many different object types through the **exact same method call**, letting each object decide *how* to carry out the operation via **dynamic dispatch**.
+
+In languages like Java or C++, polymorphism normally requires every participating class to inherit from a shared base class or explicitly declare `implements Interface`. Python goes one step further with **Duck Typing**:
+
+<Callout kind="definition" title="Duck Typing">
+  <em>"If it walks like a duck and quacks like a duck, Python treats it as a duck."</em> A caller cares only whether an object provides the expected method (like <code>.charge(amount)</code>)—<strong>not</strong> what class it inherits from!
+</Callout>
+
+Watch three completely unrelated classes—sharing **zero** base classes—plug into the exact same `process_all()` function:
+
+<CodeFile
+  src="book-01/ch-09/examples/duck_typing_polymorphism.py"
+  title="duck_typing_polymorphism.py"
+  mark={[12, 22, 32, 36, 38]}
+/>
+
+Running this script produces:
+
+```text frame="terminal"
+Card ****4242: approved ¥12,000
+Voucher STAY-50: redeemed ¥8,000
+Points M-104: spent ¥3,500 equiv
+```
+
+Look closely at `process_all()` on lines 36–38: **zero `isinstance()` checks, zero imports of `CardPayment` or `PointsWallet`, zero edits required when a fourth payment method arrives tomorrow.**
+
+<Figure
+  number="9.1"
+  caption="Left: An if/elif isinstance() hub forces central edits for every new type and blocks test doubles. Right: Polymorphic dynamic dispatch turns method.charge() into a clean plug-in socket."
+>
+  <IfElifVsPolymorphism />
+</Figure>
+
+You have already relied on Python's duck typing since day one:
+- `len(x)` works on `str`, `list`, `dict`, `set`, and any custom class defining `__len__`.
+- `for item in x:` works on lists, files, ranges, and custom iterators—none of which share a common base class besides `object`.
+- `json.dump(data, fp)` accepts a real disk file *or* an in-memory `io.StringIO()` because both provide `.write(str)`.
+
+---
+
+## 9.3 Behavioral Seams & Injecting Fakes/Stubs in Unit Tests
+
+The single biggest practical payoff of polymorphism in backend engineering is **testability**.
+
+Suppose `BookingCheckout` needs to handle both successful payments and upstream gateway timeouts gracefully. If `BookingCheckout` constructs a real credit-card client inside its own `__init__`, every unit test either hits a slow live network, needs secret API keys, or fails whenever the hotel Wi-Fi drops.
+
+Instead, pass the payment collaborator **into** `BookingCheckout` (a clean **behavioral seam**):
+
+<CodeFile
+  src="book-01/ch-09/examples/stub_injection_demo.py"
+  title="stub_injection_demo.py"
+  mark={[9, 13, 18, 29]}
+/>
+
+Running this prints:
+
+```text frame="terminal"
+[PAID] ¥15,000 (fake-ok)
+Recorded charges: [15000]
+[FAILED] ¥15,000 (Bank maintenance window)
+```
+
+<Figure
+  number="9.2"
+  caption="Because CheckoutProcessor interacts only through the .charge() seam, production passes real payment rules while pytest injects fast, offline FailingPaymentStub or RecordingFake objects with zero network I/O or credentials."
+>
+  <FakeGatewayInjection />
+</Figure>
+
+<Callout kind="engineering-note" title="Stub vs. Fake (Quick Vocabulary)">
+  <ul>
+    <li><strong>Stub:</strong> A tiny test double that returns canned responses (e.g., <code>FailingPaymentStub</code> always returns declined with <code>"Gateway maintenance"</code>).</li>
+    <li><strong>Fake:</strong> A lightweight working in-memory implementation (e.g., <code>RecordingApprovedFake</code> storing charged amounts in a Python list, or an in-memory dictionary store in Chapter 10).</li>
+  </ul>
+</Callout>
+
+---
+
+## 9.4 Debugging Lab: When a Duck Quacks With the Wrong Name
+
+Pure runtime duck typing is wonderfully concise—but it has **one notorious blind spot**. Look at `GiftCardPayment` below:
+
+<CodeFile
+  src="book-01/ch-09/examples/errors/duck_typing_typo_bug.py"
+  title="duck_typing_typo_bug.py (Intentional Bug)"
+  del={[17]}
+/>
+
+Notice that `run_checkout` is typed with `payment_method: Any`. Because `Any` disables static type checking on that parameter, **Pyright reports 0 errors**—and Python only discovers the misspelled method name when `run_checkout` actually executes at runtime:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "duck_typing_typo_bug.py", line 27, in trigger_bug
+    return run_checkout(gift_card, 5000)
+  File "duck_typing_typo_bug.py", line 22, in run_checkout
+    return payment_method.charge(amount)
+           ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'GiftCardPayment' object has no attribute 'charge'
+```
+
+**Pause and savor this cliffhanger!**
+
+Pure duck typing gives you freedom from inheritance, while `Any` leaves a gap where misspelled methods or wrong parameter lists only explode at runtime. What if Python could give you **both**: zero required inheritance *and* static Pyright verification before your code ever runs?
+
+That exact capability is **`typing.Protocol`**—the star of **Chapter 10**!
+
+---
+
+## 9.5 Cost & Mental Model: Linear Batch Dispatch
+
+When `CheckoutProcessor.process_batch(orders)` processes `n` heterogeneous orders (`CardPayment`, `BankTransferPayment`, `HotelVoucherPayment`, `FailingPaymentStub`) in one loop:
+- Each `method.charge(amount_yen, ref_id)` performs one fast attribute lookup and direct method call—**`O(1)`** dispatch cost per item, independent of how many payment classes exist in your codebase (unlike a growing `if/elif isinstance(...)` chain!).
+- Processing `n` orders visits each order once in **`O(n)`** time and appends one `PaymentReceipt` per order in **`O(n)`** memory.
+
+---
+
+## 9.6 Chapter Summary & Mastery Check
+
+Before switching to the **Guided Project** tab, verify that you can answer these five questions cleanly:
+
+- **Killing `isinstance` chains:** Why does an `if/elif isinstance(...)` hub violate clean design as a codebase grows?
+- **Duck typing:** Why can `CardPayment`, `BankTransferPayment`, and `HotelVoucherPayment` plug into `CheckoutProcessor` without inheriting from a shared base class?
+- **Test seams:** How does injecting a `FailingPaymentStub` make failure-path unit tests fast, offline, and 100% deterministic?
+- **Stub vs. Fake:** What is the practical difference between a stub and a fake in unit testing?
+- **The duck-typing gap:** Why did `GiftCardPayment.pay()` crash only at runtime with `AttributeError`, and what tool in Chapter 10 closes that gap statically?
+
+Ready to build? Click **2. Guided Project** to engineer the **Multi-Method Payment Simulator**!

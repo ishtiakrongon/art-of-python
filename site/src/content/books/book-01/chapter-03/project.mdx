@@ -1,0 +1,218 @@
+---
+title: "Chapter 3 Project: Library Membership Card System"
+subtitle: "Build a subclass-safe library card manager with borrow quotas, bound checkout/return workflows, dict & CSV @classmethod constructors, and circulation reporting."
+bookId: "book-01"
+chapterId: "B01-C03"
+chapterNumber: 3
+part: "Part I — Foundations of Objects"
+section: "project"
+readingTime: "22 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project: build LibraryCard and JuniorLibraryCard with quota guards, from_dict and from_csv_line @classmethod constructors returning Self, and a full pytest suite."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Library Membership Card System** for a municipal library network. Cards track active loans against a per-member borrowing quota and must be constructible from direct Python calls, JSON-style dictionaries, and CSV export lines.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Store `card_id` (normalized uppercase), `member_name` (stripped), `max_books` (defaulting to class-level `default_max_books = 3`), `borrowed_books: list[str]`, and `lifetime_checkouts: int`. |
+| **R2** | Reject blank `card_id`, blank `member_name`, blank `book_code`, or `max_books <= 0` immediately with `ValueError`. |
+| **R3** | **Quota & duplicate guards:** `borrow(book_code)` must reject duplicate active borrows and reject checkouts when `remaining_quota() <= 0`. `return_book(book_code)` must reject codes not currently checked out. |
+| **R4** | **Alternative constructors:** Provide `@classmethod` `from_dict(cls, payload) -> Self` and `from_csv_line(cls, line) -> Self` that delegate to `cls(...)` so subclasses like `JuniorLibraryCard` (`default_max_books = 2`) keep their exact class and default quota! |
+| **R5** | **Clean helpers & reporting:** Put stateless code normalization in a plain module-level helper `normalize_code()`, and summarize active circulation with `total_active_loans()` and `render_circulation_report()`. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch03_library
+cd D:\python-practice\ch03_library
+```
+
+Create two files inside `ch03_library/`:
+
+```text frame="none"
+ch03_library/
+  membership.py        # Your evolving implementation (Milestones 1 -> 3)
+  test_membership.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Core `LibraryCard` With Quota & Duplicate Guards
+
+**Goal:** Build the canonical `__init__`, `remaining_quota()`, `borrow()`, and `return_book()` methods, normalizing all card and book codes to uppercase so `"py-101"` and `"PY-101"` always match consistently.
+
+Create `membership.py`:
+
+<CodeFile
+  src="book-01/ch-03/project/m1_card_core.py"
+  title="membership.py (Milestone 1)"
+  mark={[7, 29, 32, 36, 38, 42]}
+/>
+
+Run it from PowerShell:
+
+```powershell title="PowerShell"
+uv run python membership.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+LIB-101 (Hana Sato): ['PY-101', 'OOP-202']
+Remaining quota: 0
+After return: ['OOP-202'] (left=1)
+```
+
+---
+
+## Milestone 2: Subclass-Safe `@classmethod` Constructors & Module Helper
+
+**Goal:** Extract the repeated `.strip().upper()` + non-empty guard into a clean module-level helper `normalize_code(raw, label)` (remember Figure 3.3!), then add `from_dict()` and `from_csv_line()` returning `Self`, plus `JuniorLibraryCard(LibraryCard)` to prove subclass safety.
+
+Update `membership.py`:
+
+<CodeFile
+  src="book-01/ch-03/project/m2_alt_constructors.py"
+  title="membership.py (Milestone 2)"
+  ins={[3, 6, 7, 8, 9, 10, 34, 35, 48, 49, 67, 68]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python membership.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+LibraryCard: LIB-101 quota=4
+JuniorLibraryCard: LIB-202 quota=2
+```
+
+<Callout kind="checkpoint" title="Milestone 2 Checkpoint">
+  Look at line 74: <code>JuniorLibraryCard.from_csv_line("LIB-202, Sora Ito")</code> omitted the third CSV column. Because <code>from_csv_line</code> called <code>cls(...)</code> with <code>max_books=None</code>, <code>JuniorLibraryCard.__init__</code> looked up <code>self.default_max_books</code> and automatically applied the junior quota of <code>2</code>!
+</Callout>
+
+---
+
+## Milestone 3: Complete Circulation Manager & Lifetime Statistics
+
+**Goal:** Add `lifetime_checkouts` (maintained in `O(1)` inside `borrow()`), `active_count()`, `has_borrowed()`, `format_status()`, and the standalone circulation report functions `total_active_loans()` and `render_circulation_report()`.
+
+Replace `membership.py` with the complete reference version:
+
+<CodeFile
+  src="book-01/ch-03/project/membership.py"
+  title="membership.py (Complete Reference)"
+  ins={[40, 65, 71, 83, 91, 107, 111]}
+/>
+
+Run the finished script:
+
+```powershell title="PowerShell"
+uv run python membership.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+CITY LIBRARY — ACTIVE CIRCULATION SUMMARY
+------------------------------------------------------------------
+LIB-101 | Hana Sato    | 2/4 out | total=3  | OOP-204, SQL-301
+LIB-102 | Kenji Mori   | 1/3 out | total=1  | NET-110
+LIB-203 | Sora Ito     | 2/2 out | total=2  | KID-001, KID-002
+------------------------------------------------------------------
+MEMBERS: 3 | ACTIVE LOANS: 5
+```
+
+Notice Hana's line (`2/4 out | total=3`): she borrowed `PY-101` and `OOP-204`, returned `PY-101`, and borrowed `SQL-301`. Active loans dropped and rose back to `2`, while `lifetime_checkouts` stayed accurate at `3` in `O(1)` time!
+
+---
+
+## Step 4: Verify Automatically With `pytest`
+
+Create `test_membership.py` beside `membership.py`:
+
+```python title="test_membership.py"
+import pytest
+from membership import (
+    JuniorLibraryCard,
+    LibraryCard,
+    render_circulation_report,
+    total_active_loans,
+)
+
+
+def test_borrow_return_and_quota_exhaustion() -> None:
+    card = LibraryCard("lib-101", "Hana Sato", max_books=2)
+    assert card.card_id == "LIB-101"
+    card.borrow("py-101")
+    card.borrow("oop-202")
+    assert card.active_count() == 2
+    assert card.remaining_quota() == 0
+    assert card.lifetime_checkouts == 2
+
+    with pytest.raises(ValueError, match="quota"):
+        card.borrow("SQL-303")
+
+    card.return_book("py-101")
+    assert card.active_count() == 1
+    assert card.lifetime_checkouts == 2
+
+
+def test_classmethod_constructors_preserve_subclass_type() -> None:
+    adult = LibraryCard.from_dict(
+        {"card_id": "LIB-101", "member_name": "Hana Sato", "max_books": 4}
+    )
+    junior = JuniorLibraryCard.from_csv_line("LIB-203, Sora Ito")
+
+    assert type(adult) is LibraryCard
+    assert adult.max_books == 4
+    assert type(junior) is JuniorLibraryCard
+    assert junior.max_books == 2
+
+
+def test_duplicate_borrow_and_invalid_return_rejected() -> None:
+    card = LibraryCard("LIB-102", "Kenji Mori")
+    card.borrow("NET-110")
+
+    with pytest.raises(ValueError, match="already checked out"):
+        card.borrow("net-110")
+    with pytest.raises(ValueError, match="not checked out"):
+        card.return_book("MISSING-01")
+
+
+def test_circulation_summary() -> None:
+    c1 = LibraryCard("LIB-101", "Hana Sato")
+    c2 = JuniorLibraryCard("LIB-203", "Sora Ito")
+    c1.borrow("PY-101")
+    c2.borrow("KID-001")
+    assert total_active_loans([c1, c2]) == 2
+    assert "ACTIVE LOANS: 2" in render_circulation_report([c1, c2])
+```
+
+Run your full verification suite:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Before switching to Exercises, try extending `membership.py` on your own:
+- Add a `@classmethod` `from_pipe_line(cls, line: str) -> Self` that parses pipe-delimited records like `"LIB-301 | Aoi Ito | 5"`.
+- Add a plain module-level function `load_cards_from_csv(lines: list[str]) -> list[LibraryCard]` that skips blank lines and comment lines starting with `#`, returning a list of parsed `LibraryCard` objects.
+- Write `pytest` tests verifying both valid imports and malformed rows.

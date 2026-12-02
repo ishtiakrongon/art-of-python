@@ -1,0 +1,171 @@
+---
+title: "Chapter 13: Generics & Modern Static Typing"
+subtitle: "Write reusable, type-safe containers and APIs using Python 3.12+ PEP 695 generics, variance intuition, typing.Self, @overload, TypedDict, and Python 3.14 PEP 649."
+bookId: "book-01"
+chapterId: "B01-C13"
+chapterNumber: 13
+part: "Part III — Modern Typed Python & The Data Model"
+section: "theory"
+readingTime: "21 min read"
+pythonVersion: "Python 3.14"
+description: "Master PEP 695 generic classes and functions, Protocol upper bounds, covariance vs invariance vs contravariance, typing.Self, @overload, TypedDict, and Python 3.14 PEP 649 deferred annotations."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import GenericBlueprint from '@/components/diagrams/b01-c13/GenericBlueprint.astro';
+import VarianceIntuitionMap from '@/components/diagrams/b01-c13/VarianceIntuitionMap.astro';
+
+## 13.1 The Opening Problem: Copy-Paste Repositories vs. `Any`
+
+Suppose your hotel backend needs an in-memory store for `Room` objects, another for `Guest` objects, and another for `HousekeepingTask` objects. Each store needs the exact same logic: `add`, `get`, `delete`, `list_all`, and `find_where`.
+
+Without generics, you face two bad choices:
+1. **Copy-paste `RoomRepository`, `GuestRepository`, `TaskRepository`**—tripling maintenance and bugs.
+2. **Write one `Repository` typed with `object` or `Any`**—losing all Pyright protection and autocomplete, so accidentally adding a `Guest` into your room store goes completely unnoticed until production crashes!
+
+**Generics** give you the best of both worlds: write **one** class parameterized by a **type variable `T`**, and let Pyright enforce exact types for every specialization.
+
+<Figure
+  number="13.1"
+  caption="One generic blueprint InMemoryRepository[T: HasId] is specialized statically into InMemoryRepository[Room] and InMemoryRepository[Guest]. Pyright immediately rejects cross-entity mistakes while Python runs a single shared class."
+>
+  <GenericBlueprint />
+</Figure>
+
+---
+
+## 13.2 Modern PEP 695 Syntax (Python 3.12–3.14)
+
+Older Python code required importing `TypeVar` and `Generic`, declaring `T = TypeVar("T")`, and inheriting `class Box(Generic[T]):`. Modern Python (**PEP 695**) replaces that entire ceremony with clean, built-in bracket syntax:
+
+<CodeFile
+  src="book-01/ch-13/examples/pep695_basics.py"
+  title="pep695_basics.py"
+  mark={[7, 10, 15, 22]}
+/>
+
+Look at the three PEP 695 building blocks in action:
+1. **`type EntityId = str` (Line 7):** A lazy, dedicated type alias statement—clearer than plain variable assignment and readable by static tools.
+2. **`def first[T](items: Sequence[T]) -> T:` (Line 15):** Declares `T` right on the function signature. Pass `list[Room]` and Pyright infers the return type is `Room`!
+3. **`def index_by_id[T: HasId](items: Sequence[T]) -> dict[EntityId, T]:` (Line 22):** An **upper bound** (`T: HasId`). Inside the function body, Pyright *knows* `item.id` exists on every `T`, while callers still get back `dict[EntityId, Room]` (not `dict[EntityId, HasId]`).
+
+---
+
+## 13.3 Variance Intuition: Why `list[Dog]` Is NOT a `list[Animal]`
+
+Every Python developer eventually hits a baffling Pyright error:
+> *"Wait—`Dog` inherits from `Animal`! Why does Pyright reject passing a `list[Dog]` to a function expecting `list[Animal]`?!"*
+
+Don't memorize jargon—picture the **cat-insertion bug**:
+
+<Figure
+  number="13.2"
+  caption="Mutable containers like list[T] are invariant because allowing list[Dog] to be treated as list[Animal] would let the receiver append a Cat into a list of dogs! Read-only Sequence[T] has no mutation methods, making it safely covariant."
+>
+  <VarianceIntuitionMap />
+</Figure>
+
+Now the three kinds of **variance** become crystal-clear intuition:
+
+<Callout kind="definition" title="The Three Variance Rules (In Plain English)">
+  <ul>
+    <li><strong>Covariant (read-only producers like <code>Sequence[T]</code>, <code>tuple[T, ...]</code>):</strong> <code>Dog</code> is an <code>Animal</code> ⇒ <code>Sequence[Dog]</code> <strong>IS</strong> a <code>Sequence[Animal]</code>. Safe because nobody can write a <code>Cat</code> into a read-only sequence.</li>
+    <li><strong>Invariant (mutable read+write containers like <code>list[T]</code>, <code>set[T]</code>, <code>dict[K, V]</code>):</strong> <code>list[Dog]</code> is <strong>NOT</strong> a <code>list[Animal]</code> (and vice versa).</li>
+    <li><strong>Contravariant (function inputs like <code>Callable[[T], str]</code>):</strong> Reversed! A function that can format <em>any</em> <code>Animal</code> (<code>Callable[[Animal], str]</code>) can safely be passed where a function formatting a <code>Dog</code> (<code>Callable[[Dog], str]</code>) is expected.</li>
+  </ul>
+</Callout>
+
+See both covariance (`Sequence[Animal]`) and contravariance (`Callable[[Animal], str]`) working cleanly together:
+
+<CodeFile
+  src="book-01/ch-13/examples/variance_intuition.py"
+  title="variance_intuition.py"
+  mark={[21, 30, 32, 42, 43]}
+/>
+
+**Practical takeaway:** In your own function parameters, annotate read-only inputs with `Sequence[T]`, `Iterable[T]`, or `Mapping[K, V]` instead of `list[T]` or `dict[K, V]`. Your callers get wider compatibility *and* Pyright verifies you never accidentally mutate their input!
+
+---
+
+## 13.4 Power Tools: `typing.Self`, `@overload`, and `TypedDict`
+
+Three standard-library typing tools solve 90% of real-world API edge cases:
+
+<CodeFile
+  src="book-01/ch-13/examples/self_overload_typeddict.py"
+  title="self_overload_typeddict.py"
+  mark={[6, 16, 26, 35, 57]}
+/>
+
+1. **`typing.Self` (Line 16):** When a base class method returns `self` for fluent chaining (`QueryBuilder.where(...) -> Self`), subclasses like `RoomQueryBuilder` automatically inherit the return type `RoomQueryBuilder`—so `RoomQueryBuilder().where(...).on_floor(3)` type-checks without casts!
+2. **`@overload` (Lines 26–42):** Expresses *conditional return types* when a flag changes the return type. Calling `lookup_room(catalog, "R-301", strict=True)` guarantees `RoomPayload` (no `None` check needed!), while `strict=False` accurately returns `RoomPayload | None`.
+3. **`TypedDict` (Line 6):** Gives exact per-key types to JSON-like dictionaries (replacing vague `dict[str, str | int | bool]` with strict key checking!).
+
+---
+
+## 13.5 Python 3.14 Spotlight: PEP 649 Deferred Annotation Evaluation
+
+In Python 3.10–3.13, writing a self-referencing class (`next_room: RoomNode | None`) or referencing a class defined later in the file crashed at class creation with `NameError`, forcing developers to either quote types as strings (`"RoomNode | None"`) or add `from __future__ import annotations` at the top of every file.
+
+**Python 3.14 ships PEP 649 enabled by default!** Python now compiles annotations into a lightweight lazy function (`__annotate__`) and evaluates them only when inspected—meaning forward references work natively with **zero string quotes** and **real runtime type objects**:
+
+<CodeFile
+  src="book-01/ch-13/examples/pep649_deferred.py"
+  title="pep649_deferred.py"
+  mark={[12, 13, 24]}
+/>
+
+Running `pep649_deferred.py` on Python 3.14 prints:
+
+```text frame="terminal"
+Linked: R-201 -> R-202
+Resolved annotations: {'room_id': <class 'str'>, 'next_room': __main__.RoomNode | None, 'wing': __main__.WingTag | None}
+```
+
+Notice `WingTag` was defined *after* `RoomNode`, yet `annotationlib.get_annotations(RoomNode)` resolved it to the genuine `<class '__main__.WingTag'> | None` union—not a raw string!
+
+---
+
+## 13.6 Debugging Lab: Invariance Corruption & Runtime Type Erasure
+
+Let's inspect the two biggest conceptual traps with Python generics:
+
+<CodeFile
+  src="book-01/ch-13/examples/errors/type_mismatch_static.py"
+  title="type_mismatch_static.py (Intentional Bugs)"
+  del={[32, 33, 41]}
+/>
+
+### Trap #1: Silencing Pyright's Invariance Warning (`# type: ignore`)
+Line 32 forces `animals: list[Animal] = dogs` past the type checker. Line 33 appends `Cat("Tama")` into `animals`—which is an alias to `dogs`! Line 35 then loops over `dogs` calling `dog.bark()` and crashes at runtime:
+
+```text frame="terminal"
+AttributeError: 'Cat' object has no attribute 'bark'
+```
+
+**Lesson:** When Pyright says `list[Dog]` is incompatible with `list[Animal]`, it is protecting you from real runtime memory corruption. Change the parameter to `Sequence[Animal]` if you only read, or build a new list if you need to append.
+
+### Trap #2: Generics Are Erased at Runtime
+Line 41 tries `isinstance(b, Box[int])`. Python immediately raises:
+
+```text frame="terminal"
+TypeError: Subscripted generics cannot be used with class and instance checks
+```
+
+**Why:** At runtime, `Box(42)` is simply an instance of `Box`—it does **not** carry a hidden runtime tag enforcing `T = int`. Static type parameters exist for Pyright, editors, and documentation. Runtime boundaries (like parsing untrusted HTTP JSON or CSV input) still need explicit runtime validation!
+
+---
+
+## 13.7 Chapter Summary & Mastery Check
+
+Before switching to the Guided Project, verify these five takeaways:
+
+- **PEP 695:** How do you declare a generic class with an upper bound `HasId` and a type alias `EntityId` in Python 3.14?
+- **Variance:** Why is `Sequence[Dog]` a subtype of `Sequence[Animal]`, whereas `list[Dog]` is **not** a subtype of `list[Animal]`?
+- **`typing.Self` & `@overload`:** What problem does `Self` solve in fluent builder hierarchies, and when does `@overload` eliminate unnecessary `None` checks?
+- **PEP 649 (Python 3.14):** Why did our `RoomNode` example reference `RoomNode` and `WingTag` without quotes or `from __future__ import annotations`?
+- **Runtime erasure:** Why does `isinstance(repo, InMemoryRepository[Room])` raise `TypeError`?
+
+Ready to build? Open **2. Guided Project** to engineer our **Typed Generic Repository Library**!

@@ -1,0 +1,70 @@
+---
+---
+<svg viewBox="0 0 820 330" width="820" height="330" role="img" aria-labelledby="f05-1-title f05-1-desc">
+  <title id="f05-1-title">Sticky Notes on Objects: Aliasing vs. Separate Objects</title>
+  <desc id="f05-1-desc">Side-by-side diagram showing aliasing on the left where two variable sticky notes cart_a and cart_b both point to a single list object in memory, contrasted on the right with two separate list objects that are equal in value (==) but distinct in identity (is False).</desc>
+  <defs>
+    <marker id="arr-f05-1-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f05-1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- LEFT PANEL: ALIASING (cart_b = cart_a) -->
+  <rect x="16" y="16" width="382" height="298" rx="14" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.8" />
+  <rect x="30" y="30" width="262" height="26" rx="13" fill="var(--svg-amber-soft)" />
+  <text x="44" y="47" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-amber)">ALIASING: cart_b = cart_a</text>
+
+  <!-- Two sticky notes -->
+  <rect x="34" y="78" width="96" height="44" rx="8" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5" />
+  <text x="82" y="105" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-ink)">cart_a</text>
+
+  <rect x="34" y="152" width="96" height="44" rx="8" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5" />
+  <text x="82" y="179" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-ink)">cart_b</text>
+
+  <!-- Both arrows point to ONE list object -->
+  <path d="M 130 100 L 188 126" fill="none" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f05-1-acc)" />
+  <path d="M 130 174 L 188 148" fill="none" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f05-1-acc)" />
+
+  <!-- Single shared list object -->
+  <rect x="196" y="88" width="184" height="98" rx="12" fill="var(--svg-bg)" stroke="var(--svg-accent)" stroke-width="2" />
+  <text x="288" y="112" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-accent)">ONE LIST OBJECT</text>
+  <line x1="210" y1="122" x2="366" y2="122" stroke="var(--svg-border)" />
+  <text x="288" y="144" text-anchor="middle" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">["Matcha", "Yuzu",</text>
+  <text x="288" y="164" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-amber)"> "Mochi"]</text>
+
+  <!-- Left summary -->
+  <rect x="34" y="218" width="346" height="78" rx="10" fill="var(--svg-amber-soft)" />
+  <text x="48" y="242" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">cart_a is cart_b  ──►  True</text>
+  <text x="48" y="262" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">Mutating via cart_b.append("Mochi")</text>
+  <text x="48" y="280" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-amber)">immediately changes what cart_a sees!</text>
+
+  <!-- RIGHT PANEL: TWO SEPARATE OBJECTS -->
+  <rect x="422" y="16" width="382" height="298" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="436" y="30" width="286" height="26" rx="13" fill="var(--svg-emerald-soft)" />
+  <text x="450" y="47" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">SEPARATE OBJECTS: list_b = list(list_a)</text>
+
+  <!-- Sticky note 1 -> Object 1 -->
+  <rect x="440" y="76" width="96" height="44" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="488" y="103" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-ink)">list_a</text>
+  <line x1="536" y1="98" x2="592" y2="98" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f05-1-em)" />
+  <rect x="600" y="72" width="186" height="52" rx="10" fill="var(--svg-bg)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="693" y="94" text-anchor="middle" font-family="var(--font-display)" font-size="9.8" font-weight="800" fill="var(--svg-emerald)">LIST OBJECT #1</text>
+  <text x="693" y="113" text-anchor="middle" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">["Matcha", "Yuzu"]</text>
+
+  <!-- Sticky note 2 -> Object 2 -->
+  <rect x="440" y="150" width="96" height="44" rx="8" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.5" />
+  <text x="488" y="177" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-ink)">list_b</text>
+  <line x1="536" y1="172" x2="592" y2="172" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f05-1-em)" />
+  <rect x="600" y="146" width="186" height="52" rx="10" fill="var(--svg-bg)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <text x="693" y="168" text-anchor="middle" font-family="var(--font-display)" font-size="9.8" font-weight="800" fill="var(--svg-violet)">LIST OBJECT #2</text>
+  <text x="693" y="187" text-anchor="middle" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">["Matcha", "Yuzu"]</text>
+
+  <!-- Right summary -->
+  <rect x="440" y="218" width="346" height="78" rx="10" fill="var(--svg-emerald-soft)" />
+  <text x="454" y="242" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">list_a == list_b  ──►  True  (same value)</text>
+  <text x="454" y="262" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-emerald)">list_a is list_b  ──►  False (2 objects!)</text>
+  <text x="454" y="280" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">Appending to list_b never touches list_a.</text>
+</svg>

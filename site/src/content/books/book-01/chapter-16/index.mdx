@@ -1,0 +1,254 @@
+---
+title: "Chapter 16: ADTs & Linear Structures"
+subtitle: "Separate what a data structure promises from how it stores bytes—and never pay an O(n) shift tax for an O(1) queue again."
+bookId: "book-01"
+chapterId: "B01-C16"
+chapterNumber: 16
+part: "Part IV — Objects as Data Structures"
+section: "theory"
+readingTime: "22 min read"
+pythonVersion: "Python 3.14"
+description: "Master Abstract Data Types, PEP 695 generic Stack[T] and Queue[T], dynamic array amortized O(1) growth vs. list.pop(0) O(n) shifts, collections.deque blocks, linked nodes, and dual-stack undo/redo history."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import DynamicArrayVsPopZero from '@/components/diagrams/b01-c16/DynamicArrayVsPopZero.astro';
+import DequeBlockStructure from '@/components/diagrams/b01-c16/DequeBlockStructure.astro';
+import DualStackUndoRedo from '@/components/diagrams/b01-c16/DualStackUndoRedo.astro';
+
+## 16.1 Opening Problem: When a Plain `list` Quietly Destroys Latency
+
+By Chapter 15, you know how to design cohesive classes, guard invariants with properties and descriptors, express generic types cleanly, and integrate with Python's data model. Now we shift perspective for **Part IV**: **objects as data structures**.
+
+Suppose your hotel operations console receives guest service requests—towel deliveries, late checkouts, taxi bookings—and dispatches them strictly in arrival order (first in, first out). A developer reaches for Python's most familiar container, `list`, and writes:
+
+```python
+pending.append(request)       # add to back
+next_job = pending.pop(0)     # remove from front
+```
+
+With 20 requests on a quiet Tuesday, it runs instantaneously. Six months later, during a festival weekend, an overnight batch processor drains 40,000 queued events through that exact `pop(0)` loop—and suddenly a 1-millisecond task stalls for nearly **1.5 seconds**.
+
+Nothing crashed. No type error fired. The code was *functionally correct*, yet its **asymptotic performance** collapsed from `O(n)` to `O(n^2)` because the developer exposed an arbitrary `list` instead of choosing the right **Abstract Data Type (ADT)** and backing structure.
+
+---
+
+## 16.2 What Is an Abstract Data Type (ADT)?
+
+Throughout Book I, we separated *interface* from *implementation* (Chapter 10). An **Abstract Data Type** applies that exact discipline to data containers.
+
+<Callout kind="definition" title="Abstract Data Type (ADT)">
+  An <strong>ADT</strong> specifies a mathematical model of data purely through:
+  <ol>
+    <li><strong>Its allowed operations</strong> (e.g., <code>push</code>, <code>pop</code>, <code>peek</code> for a Stack; <code>enqueue</code>, <code>dequeue</code> for a Queue).</li>
+    <li><strong>Its behavioral invariants</strong> (e.g., Last-In First-Out vs. First-In First-Out, and what happens on an empty container).</li>
+    <li><strong>Its complexity guarantees</strong> (e.g., <code>O(1)</code> end operations).</li>
+  </ol>
+  An ADT intentionally hides <em>how</em> bytes are laid out in memory—whether backed by a Python <code>list</code>, a <code>collections.deque</code>, or a linked chain of node objects.
+</Callout>
+
+Why wrap a `list` or `deque` inside a class like `Stack[T]` or `Queue[T]`?
+- **Contract enforcement:** A caller holding a raw `list` can accidentally call `items.pop(0)`, `items.insert(2, x)`, or `items.sort()`, shattering LIFO or FIFO order. A `Stack[T]` exposes *only* valid stack operations.
+- **Swappable internals:** If you later change a queue's backing storage—or add instrumentation, max-capacity bounds, or audit hooks—zero callers break.
+- **Self-documenting domain intent:** Reading `undo_history: Stack[EditCommand]` communicates the exact access pattern immediately.
+
+---
+
+## 16.3 Building a Typed Generic `Stack[T]` With PEP 695
+
+A **Stack** obeys the **LIFO (Last-In, First-Out)** invariant—just like a stack of freshly pressed hotel towels or browser back-navigation history. Using Python 3.12+ / 3.14 **PEP 695** type parameter syntax (introduced in Chapter 13), we can write a crisp, reusable `Stack[T]`:
+
+<CodeFile
+  src="book-01/ch-16/examples/generic_stack.py"
+  title="generic_stack.py"
+  mark={[6, 10, 14, 20]}
+/>
+
+Running `generic_stack.py` prints:
+
+```text frame="terminal"
+Depth: 3, Current: /rooms/302/edit
+Back -> /rooms/302/edit
+Back -> /rooms/302
+Remaining top: /lobby
+```
+
+Notice four deliberate design choices:
+1. **Private backing storage (`self._items`):** Callers cannot index into the middle or sort the stack without visibly crossing the `_` boundary.
+2. **Explicit empty-stack guards:** Both `pop()` and `peek()` raise `IndexError` with clear diagnostic messages rather than returning `None` (which would become ambiguous if `T` itself could be `None`, such as `Stack[str | None]`).
+3. **Pythonic dunders (`__len__`, `__bool__`):** `len(pages)` and `while pages:` work naturally in `O(1)` time.
+4. **Tail-only list operations:** We *only* touch the right end (`append`, `pop`, `[-1]`). Let's see why that single choice makes `Stack[T]` fast.
+
+---
+
+## 16.4 Under the Hood: Amortized `O(1)` Append vs. `O(n)` `list.pop(0)`
+
+In CPython, a `list` is **not** a linked list—it is a **contiguous dynamic array of pointers** (`PyObject **`) stored side-by-side in memory.
+
+That memory layout produces two radically different performance profiles:
+
+1. **Appending to the tail (`list.append()`): Amortized `O(1)`**
+   When a `list` runs out of allocated slots, CPython allocates a larger contiguous block (with geometric over-allocation—roughly growing by ~12.5% plus a small constant for large lists, and faster for tiny lists), copies the existing pointers over, and leaves **spare free slots** at the tail. Most subsequent `append()` calls simply drop a pointer into the next free slot in a single step! Because resizes happen exponentially less often as `n` grows, the *average* cost per `append()` across `n` insertions is **amortized `O(1)`**, and `list.pop()` at the tail is strict **`O(1)`**.
+2. **Removing from the front (`list.pop(0)`): Strict `O(n)`**
+   Index `0` must always live at the very beginning of the contiguous array. Removing slot `0` leaves a hole that CPython must immediately close by shifting **every remaining pointer** (`[1] -> [0]`, `[2] -> [1]`, ..., `[n-1] -> [n-2]`) one slot to the left! Removing `n` elements one-by-one from the front therefore performs `(n - 1) + (n - 2) + ... + 1 = n(n - 1)/2` shifts—**`O(n^2)` total work**.
+
+<Figure
+  number="16.1"
+  caption="Python's list over-allocates spare tail slots so append() is amortized O(1) and pop() is O(1). Calling pop(0), however, forces CPython to shift all n - 1 remaining pointers leftward—turning a queue drain into O(n²)."
+>
+  <DynamicArrayVsPopZero />
+</Figure>
+
+Let's measure the difference directly rather than taking Big-O on faith:
+
+<CodeFile
+  src="book-01/ch-16/examples/list_vs_deque_bench.py"
+  title="list_vs_deque_bench.py"
+/>
+
+Actual measured timings on Python 3.14:
+
+```text frame="terminal"
+n= 5,000: list.pop(0)=  22.36 ms | deque.popleft()= 0.10 ms (218.8x slower)
+n=20,000: list.pop(0)= 390.42 ms | deque.popleft()= 0.41 ms (948.6x slower)
+n=40,000: list.pop(0)=1405.81 ms | deque.popleft()= 1.07 ms (1317.3x slower)
+```
+
+Look closely at the scaling curve:
+- Doubling `n` from `20,000` to `40,000` **roughly quadrupled** `list.pop(0)` (`390 ms -> 1406 ms`)—classic **`O(n^2)`** quadratic explosion.
+- Meanwhile, `deque.popleft()` barely doubled (`0.41 ms -> 1.07 ms`)—clean **`O(n)`** linear scaling, over **1,300x faster** at 40,000 items!
+
+---
+
+## 16.5 `Queue[T]` and Why `collections.deque` Gives `O(1)` at Both Ends
+
+To build a proper **FIFO (First-In, First-Out)** queue, we back `Queue[T]` with `collections.deque` (pronounced *"deck"*, short for **double-ended queue**):
+
+<CodeFile
+  src="book-01/ch-16/examples/generic_queue.py"
+  title="generic_queue.py"
+  mark={[8, 12, 16, 22]}
+/>
+
+Running `generic_queue.py` outputs:
+
+```text frame="terminal"
+Next up: Room 201: Extra towels (3 waiting)
+Serving -> Room 201: Extra towels
+Serving -> Room 405: Late checkout
+Serving -> Room 108: Airport taxi
+```
+
+How does `collections.deque` avoid shifting elements when `popleft()` or `appendleft()` runs?
+
+<Figure
+  number="16.2"
+  caption="CPython's collections.deque links fixed-size 64-element blocks in both directions. Moving leftindex or rightindex handles both ends in O(1) without shifting existing elements, while preserving CPU cache locality."
+>
+  <DequeBlockStructure />
+</Figure>
+
+<Callout kind="under-the-hood" title="Why CPython Uses Blocks Instead of Single-Element Nodes">
+  A textbook doubly linked list allocates a separate heap object with <code>prev</code> and <code>next</code> pointers for <em>every single item</em>—wasting memory and thrashing the CPU cache. CPython's <code>deque</code> packs <strong>64 pointers per C block</strong> and links only the blocks! You get true <code>O(1)</code> operations at both ends <em>and</em> fast contiguous scanning inside each block. The trade-off: random indexing near the middle (<code>d[len(d) // 2]</code>) must hop across blocks in <code>O(n)</code> time.
+</Callout>
+
+---
+
+## 16.6 Linked Nodes Under the Hood (and When Stdlib Wins)
+
+Even though `collections.deque` beats hand-rolled Python linked lists in speed and memory, understanding **pointer-based node structures** is essential for reasoning about graphs, trees (Chapter 17), and LRU caches.
+
+Here is a clean, `__slots__`-optimized `SinglyLinkedList[T]` showing how head insertion and removal rewire a single reference without touching any other node:
+
+<CodeFile
+  src="book-01/ch-16/examples/singly_linked_list.py"
+  title="singly_linked_list.py"
+  mark={[11, 27, 35]}
+/>
+
+Running it prints:
+
+```text frame="terminal"
+Nodes: Assign -> Clean -> Inspect
+Popped head: Assign
+Remaining: ['Clean', 'Inspect']
+```
+
+### Linear Structure Comparison Cheat Sheet
+
+| Operation | Python `list` | `collections.deque` | `SinglyLinkedList` |
+|---|---|---|---|
+| Access by index `a[i]` | `O(1)` | `O(n)` (ends are `O(1)`) | `O(n)` |
+| Append / Pop right end | Amortized `O(1)` / `O(1)` | `O(1)` | `O(n)` without tail pointer (`O(1)` append with tail; `O(n)` pop) |
+| Prepend / Pop left end | `O(n)` (shifts all!) | `O(1)` | `O(1)` |
+| Search by value (`in`) | `O(n)` | `O(n)` | `O(n)` |
+| Memory overhead | Low (contiguous array) | Low (64-item C blocks) | Higher (one Python `Node` object per item) |
+
+<Callout kind="engineering-note" title="Production Rule of Thumb">
+  In real Python applications, <strong>always reach for <code>list</code> (stacks, random access) or <code>collections.deque</code> (queues, sliding windows, bounded <code>maxlen</code> buffers)</strong> rather than shipping a custom Python linked list. Build a thin typed ADT wrapper (<code>Stack[T]</code>, <code>Queue[T]</code>) around them when you want to enforce strict domain invariants and hide mutation hazards.
+</Callout>
+
+---
+
+## 16.7 Dual-Stack Architecture & Debugging Lab: The Stale-Redo Bug
+
+One of the cleanest applications of the `Stack[T]` ADT is **command-history Undo/Redo** (found in text editors, spreadsheets, CAD tools, and form builders).
+
+Two stacks collaborate as mirrors:
+- **`_undo_stack`**: stores edits that have been applied (top = most recent edit).
+- **`_redo_stack`**: stores edits that were just undone (top = most recently undone edit).
+
+Look carefully at what happens when a user edits, undoes, and then makes a **brand-new edit**:
+
+<Figure
+  number="16.3"
+  caption="When a user edits after an undo, history forks onto a new timeline. Clearing _redo_stack immediately guarantees that a later redo() cannot resurrect stale snapshots from the abandoned branch."
+>
+  <DualStackUndoRedo />
+</Figure>
+
+Now look at the classic bug that bites almost everyone building Undo/Redo for the first time—**forgetting to clear `_redo_stack` on a new edit**:
+
+<CodeFile
+  src="book-01/ch-16/examples/errors/stale_redo_bug.py"
+  title="stale_redo_bug.py (Intentional Bug)"
+  del={[21]}
+/>
+
+Watch what happens when we run `stale_redo_bug.py`:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "stale_redo_bug.py", line 55, in <module>
+    trigger_bug()
+    ~~~~~~~~~~~^^
+  File "stale_redo_bug.py", line 47, in trigger_bug
+    raise AssertionError(
+    ...<2 lines>...
+    )
+AssertionError: History corrupted! Expected 'Hello Kyoto', got stale snapshot 'Hello Tokyo'
+```
+
+**Why did `"Hello Tokyo"` come back from the dead?**
+1. `insert("Tokyo")` moved text to `"Hello Tokyo"`.
+2. `undo()` reverted text to `"Hello "` and pushed `"Hello Tokyo"` onto `_redo_stack`.
+3. `insert("Kyoto")` created a new timeline (`"Hello Kyoto"`), **but left `"Hello Tokyo"` sitting on `_redo_stack`**.
+4. Calling `redo()` popped that orphaned snapshot and silently clobbered `"Hello Kyoto"`!
+
+**The one-line invariant fix:** every state-mutating edit operation (`insert`, `delete_last`, etc.) MUST execute `self._redo_stack.clear()`—ideally inside a single private helper `_apply(...)` so no future edit method can ever forget it.
+
+---
+
+## 16.8 Chapter Summary & Mastery Check
+
+Before opening the **Guided Project**, verify you can answer these five questions cleanly:
+
+- **ADT vs. Implementation:** What is the difference between a `Queue[T]` ADT and `collections.deque`?
+- **Dynamic Array Cost:** Why is `list.append()` amortized `O(1)` while `list.pop(0)` is `O(n)` (and draining `n` elements with `pop(0)` is `O(n^2)`)?
+- **`deque` Internals:** Why does `collections.deque` support `O(1)` operations at both ends without losing cache locality, and which operation is still `O(n)`?
+- **Empty Guards:** Why should `Stack.pop()` raise `IndexError` instead of silently returning `None`?
+- **Timeline Invariant:** Why must a new edit after `undo()` immediately clear `_redo_stack`?
+
+Ready to engineer the full dual-stack editor? Open **2. Guided Project** to build the **Command-History Undo/Redo Text Editor** step by step!

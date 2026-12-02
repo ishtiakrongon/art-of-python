@@ -1,0 +1,151 @@
+---
+title: "Chapter 6 Solutions"
+subtitle: "Annotated reference answers, verified code, and design explanations for all six Chapter 6 exercises."
+bookId: "book-01"
+chapterId: "B01-C06"
+chapterNumber: 6
+part: "Part II — Collaborating Objects & Design Seams"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 6: UML relationship classification, registry encapsulation fix, composed InspectionChecklist, O(n+m) set optimization, AssignmentBoard extensions, and domain decomposition."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Focus on boundaries and invariants">
+  Compare how your code separates entity state from coordinator invariants—not whether your variable names are identical to ours.
+</Callout>
+
+---
+
+### Solution 1 — Classify the Four Relationships
+
+1. **`PayrollExporter` → `Path`: Dependency (`1`).** `Path` is used only during `export_csv` and never stored on the exporter.
+2. **`Reservation` → `NightlyCharge`: Composition (`1..*`).** Created and owned privately by `Reservation`; meaningless outside it.
+3. **`Department` → `Employee`: Aggregation (`0..*`).** Container groups independent employees whose lifecycles outlive the department.
+4. **`KeyCard` → `Room`: Association (`0..1` or `1`).** The card stores a peer reference to an independent `Room` object without owning the room.
+
+---
+
+### Solution 2 — Bug Hunt (`StaffDirectory`)
+
+The two bugs were:
+1. **Silent duplicate overwrite:** `self._staff[staff_id] = name` overwrote an existing staff record without warning.
+2. **Leaked mutable internal dict:** `all_staff()` returned `self._staff` directly, allowing callers to call `.clear()` or mutate keys behind the class's back.
+
+**Fixed implementation:**
+
+```python title="fixed_registry.py"
+class StaffDirectory:
+    def __init__(self) -> None:
+        self._staff: dict[str, str] = {}
+
+    def add(self, staff_id: str, name: str) -> None:
+        if not staff_id.strip() or not name.strip():
+            raise ValueError("staff_id and name must not be empty.")
+        if staff_id in self._staff:
+            raise ValueError(f"Duplicate staff_id: {staff_id!r}")
+        self._staff[staff_id] = name.strip()
+
+    def all_staff(self) -> dict[str, str]:
+        return dict(self._staff)  # shallow copy protects internal table
+```
+
+---
+
+### Solution 3 — Composed `InspectionChecklist`
+
+```python title="checklist.py"
+class CheckItem:
+    def __init__(self, label: str) -> None:
+        if not label.strip():
+            raise ValueError("CheckItem label must not be empty.")
+        self.label = label.strip()
+        self.passed = False
+
+    def mark_passed(self) -> None:
+        self.passed = True
+
+
+class InspectionChecklist:
+    def __init__(self, room_id: str, labels: list[str]) -> None:
+        if not room_id.strip():
+            raise ValueError("room_id must not be empty.")
+        if not labels:
+            raise ValueError("Checklist requires at least one item.")
+
+        self.room_id = room_id.strip()
+        self._items: dict[str, CheckItem] = {}
+        for raw_label in labels:
+            item = CheckItem(raw_label)
+            if item.label in self._items:
+                raise ValueError(f"Duplicate checklist item: {item.label!r}")
+            self._items[item.label] = item
+
+    def pass_item(self, label: str) -> None:
+        if label not in self._items:
+            raise KeyError(f"Unknown checklist item: {label!r}")
+        self._items[label].mark_passed()
+
+    def is_complete(self) -> bool:
+        return all(item.passed for item in self._items.values())
+
+    def remaining_labels(self) -> tuple[str, ...]:
+        return tuple(
+            item.label for item in self._items.values() if not item.passed
+        )
+```
+
+---
+
+### Solution 4 — Eliminating the `O(n * m)` Scan
+
+1. **Original complexity:** Checking `room_id not in assigned_room_ids` on a `list` scans up to `m` elements for *each* of the `n` rooms → **`O(n * m)`** worst-case time (effectively `O(n^2)` when `m ≈ n`).
+2. **Optimized implementation:**
+
+```python title="fast_matcher.py"
+def find_unassigned_rooms(
+    all_rooms: list[str],
+    assigned_room_ids: list[str],
+) -> list[str]:
+    assigned_set = set(assigned_room_ids)  # O(m) expected
+    return [r for r in all_rooms if r not in assigned_set]  # O(n) expected
+```
+
+3. **Complexity & trade-off:** Building `assigned_set` takes `O(m)` expected time and `O(m)` auxiliary memory. Each membership test `r not in assigned_set` then runs in `O(1)` expected time, giving **`O(n + m)` expected total time** while preserving the exact ordering of `all_rooms`.
+
+---
+
+### Solution 5 — `reassign_task` & `workload_summary`
+
+```python title="assignment_extensions.py"
+    def reassign_task(self, task_id: str, new_staff_id: str) -> None:
+        if task_id not in self._tasks:
+            raise KeyError(f"Unknown task_id: {task_id!r}")
+        new_staff = self.get_staff(new_staff_id)
+        task = self._tasks[task_id]
+        if task.completed:
+            raise ValueError(f"Cannot reassign completed task {task_id!r}.")
+        task.assignee = new_staff
+
+    def workload_summary(self) -> dict[str, int]:
+        counts: dict[str, int] = {sid: 0 for sid in self._staff}
+        for task in self._tasks.values():
+            if not task.completed:
+                counts[task.assignee.staff_id] += 1
+        return counts
+```
+
+Notice how `workload_summary` guarantees every registered staff member appears in the returned dictionary—even with `0` open tasks—which makes load-balancing dispatchers trivial to write.
+
+---
+
+### Solution 6 — Conference Booking Domain Decomposition
+
+1. **Suggested relationships:**
+   - **Composition:** `EventBooking ◆── 1..* ── ScheduleSlot` (or `InvoiceLineItem`) — created and owned strictly inside one booking.
+   - **Aggregation:** `ConferenceCalendar ◇── 0..* ── Hall`, `ConferenceCalendar ◇── 0..* ── CorporateClient`, and `EventBooking ◇── 0..* ── AvEquipment` (shared projectors/mics exist independently and return to inventory after the event).
+   - **Association:** `EventBooking ─── 1 ──> Hall` and `EventBooking ─── 1 ──> CorporateClient`.
+   - **Dependency:** `EventBooking.quote_price(tax_policy)` temporarily uses a `TaxPolicy` calculator without storing it.
+2. **Where the non-overlap invariant lives:** Put it on a coordinator (`ConferenceCalendar` or `HallScheduler`)—*not* on a single `EventBooking` (which only sees itself and shouldn't know about every other booking in the building) and *not* by bloating `Hall` with scheduling queries across dates. Centralizing cross-booking conflict detection in `ConferenceCalendar` keeps `Hall` and `EventBooking` small, focused, and independently testable.

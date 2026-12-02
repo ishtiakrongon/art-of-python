@@ -1,0 +1,150 @@
+---
+title: "Chapter 18 Solutions"
+subtitle: "Annotated capstone solutions, atomic write implementation, fault-injection seams, and your bridge to Book II."
+bookId: "book-01"
+chapterId: "B01-C18"
+chapterNumber: 18
+part: "Part V — Book I Capstone Synthesis"
+section: "solutions"
+readingTime: "15 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 18 Capstone exercises: dependency boundary audit, atomic temp-file writes, priority escalation, staff workload aggregation, Protocol fault injection, and multi-user scaling preview."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Book I Complete — Think in Seams">
+  Every solution below reinforces the central lesson of Book I: clean classes protect local invariants, and clean Protocols isolate volatile I/O from timeless domain logic.
+</Callout>
+
+---
+
+### Solution 1 — Architectural Dependency Audit
+
+1. **REJECT (`import json` inside `domain.py`):** Violates the pure-core boundary. Mixing file persistence into `HousekeepingTask` couples domain tests to the filesystem and breaks dependency inversion.
+2. **ACCEPT (`SqliteTaskRepository` in `repository.py`):** Textbook Open/Closed Principle + Dependency Inversion! Because `HousekeepingService` depends only on the `TaskRepository` `Protocol`, plugging in SQLite requires **zero** edits to `domain.py` or `service.py`.
+3. **REJECT (moving state checks to `cli.py`):** Fatal domain leak! The moment a web API, background job, or test calls `HousekeepingService` directly instead of `cli.py`, the `DIRTY -> ASSIGNED` rule vanishes and invalid states enter the database. Business invariants **always** live inside the domain layer.
+
+---
+
+### Solution 2 — Atomic Temp-File Replacement in `JsonTaskRepository`
+
+```python title="atomic_write.py"
+def _write_all(self, tasks: dict[str, HousekeepingTask]) -> None:
+    records = [tasks[room].to_record() for room in sorted(tasks.keys())]
+    tmp_file = self._path.with_suffix(".tmp")
+    try:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        serialized = json.dumps(records, indent=2) + "\n"
+        tmp_file.write_text(serialized, encoding="utf-8")
+        tmp_file.replace(self._path)
+    except OSError as exc:
+        raise PersistenceError(
+            f"Failed to write task store {self._path}: {exc}"
+        ) from exc
+```
+
+Why this is much safer: `tmp_file.write_text(...)` finishes writing all bytes before `tmp_file.replace(self._path)` swaps the directory entry atomically—preventing half-written JSON corruption on sudden crashes.
+
+---
+
+### Solution 3 — Priority Escalation With Terminal-State Guard
+
+On `HousekeepingTask` (`domain.py`):
+
+```python
+def escalate_priority(self, new_priority: int) -> None:
+    if self._status == TaskStatus.CLEAN:
+        raise InvalidTransitionError(
+            f"Room {self._room_number}: cannot escalate a CLEAN task."
+        )
+    if not 1 <= new_priority <= 5:
+        raise ValueError("priority must be between 1 and 5.")
+    if new_priority >= self._priority:
+        raise ValueError(
+            "New priority must be more urgent than current priority."
+        )
+    self._priority = new_priority
+```
+
+On `HousekeepingService` (`service.py`):
+
+```python
+def escalate_task(
+    self, room_number: str, new_priority: int
+) -> HousekeepingTask:
+    task = self._require_task(room_number)
+    task.escalate_priority(new_priority)
+    self._repo.save(task)
+    return task
+```
+
+Notice again: all three guards run **before** `self._priority = new_priority`, and `self._repo.save(task)` only runs if `escalate_priority()` succeeds!
+
+---
+
+### Solution 4 — Staff Workload Report (`workload_by_staff`)
+
+```python
+def workload_by_staff(self) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for task in self._repo.list_all():
+        if task.status != TaskStatus.CLEAN and task.assigned_to is not None:
+            counts[task.assigned_to] = counts.get(task.assigned_to, 0) + 1
+    return counts
+```
+
+- **Time complexity:** **`O(n)`** average case for `n` tasks (one pass + expected `O(1)` dict increments).
+- **Auxiliary space complexity:** **`O(s)`** where `s` is the number of active staff members (`s <= n`).
+
+---
+
+### Solution 5 — Fault-Injection Test Double via `Protocol`
+
+```python title="test_fault_injection.py"
+import pytest
+from housekeeping import (
+    HousekeepingService,
+    HousekeepingTask,
+    PersistenceError,
+)
+
+
+class FailingSaveRepository:
+    """Structural TaskRepository double injecting a storage failure."""
+
+    def __init__(self) -> None:
+        self._task = HousekeepingTask("302", priority=2)
+
+    def get(self, room_number: str) -> HousekeepingTask | None:
+        return self._task if room_number == "302" else None
+
+    def save(self, task: HousekeepingTask) -> None:
+        raise PersistenceError("Disk full")
+
+    def list_all(self) -> list[HousekeepingTask]:
+        return [self._task]
+
+    def delete(self, room_number: str) -> bool:
+        return False
+
+
+def test_storage_failure_propagates_cleanly() -> None:
+    service = HousekeepingService(FailingSaveRepository())
+    with pytest.raises(PersistenceError, match="Disk full"):
+        service.assign_task("302", "Hana Sato")
+```
+
+Notice there is **zero** `unittest.mock.patch` magic and **zero** subclassing—pure structural typing via `Protocol`!
+
+---
+
+### Solution 6 — Capstone Architecture Retrospective & Bridge to Book II–IV
+
+1. **What stays vs. what changes:**
+   - **`domain.py` & `service.py` stay almost completely unchanged!** State transition rules (`ALLOWED_TRANSITIONS`), entity invariants, and domain exceptions remain identical whether triggered by a CLI or an HTTP endpoint.
+   - **`repository.py` gets a new adapter** (`PostgresTaskRepository` using SQLAlchemy 2.x) implementing the same `TaskRepository` contract.
+   - **`cli.py` is joined (or replaced) by a FastAPI router layer** mapping HTTP verbs + JSON bodies to `HousekeepingService` calls and translating `HousekeepingError` subclasses into clean HTTP status codes.
+2. **The new multi-user concurrency problem:**
+   - When Supervisor A and Supervisor B both call `assign_task("302", ...)` at the exact same millisecond, both could read `status=DIRTY`, both pass validation in memory, and the second `save()` silently overwrites the first (**lost update / race condition**)!
+   - Solving that cleanly requires **database ACID transactions, row-level locking (`SELECT ... FOR UPDATE`), or optimistic version columns**—exactly what you will master as you continue through **Book II (System Design)**, **Book III (Backend Fundamentals)**, and **Book IV (The Art of FastAPI)**!

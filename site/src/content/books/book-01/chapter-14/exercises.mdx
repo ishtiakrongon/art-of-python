@@ -1,0 +1,138 @@
+---
+title: "Chapter 14 Exercises"
+subtitle: "Six problems covering generator exhaustion, try/finally teardown, lazy streaming filters, custom iterators, and memory-complexity trade-offs."
+bookId: "book-01"
+chapterId: "B01-C14"
+chapterNumber: 14
+part: "Part III — Modern Typed Python & The Data Model"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice tracing lazy generator execution, fixing leaking context managers, implementing a lazy rolling-window generator and a timed context manager, and analyzing O(1) vs O(n) streaming."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Solve each problem locally in VS Code before checking the Solutions tab.
+
+---
+
+### Exercise 1 — Trace Lazy Execution Order (Basic · Mental Model)
+
+Predict the **exact line-by-line output** of this script before running it:
+
+```python title="trace_gen.py"
+from collections.abc import Iterator
+
+
+def produce() -> Iterator[int]:
+    for n in [1, 2, 3]:
+        print(f"producing {n}")
+        yield n * 10
+
+
+stream = produce()
+print("generator created")
+first = next(stream)
+print("got:", first)
+second = next(stream)
+print("got:", second)
+```
+
+<Hint label="Hint — When does the body of a generator start running?">
+  Calling <code>produce()</code> does NOT execute line 5 yet—execution only begins on the first <code>next()</code> call and pauses immediately at each <code>yield</code>!
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt: Silent Exhaustion & Resource Leak (Basic · Debugging)
+
+This helper module has **two severe bugs**: one silently computes a wrong average (`0.0`), and the other leaks open file handles when an exception occurs. Spot and fix both:
+
+```python title="buggy_stream.py"
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+
+def average_positive(nums: Iterable[int]) -> float:
+    positives = (n for n in nums if n > 0)
+    count = sum(1 for _ in positives)
+    if count == 0:
+        return 0.0
+    return sum(positives) / count  # BUG 1!
+
+
+@contextmanager
+def open_utf8(path: Path) -> Iterator[object]:
+    handle = path.open("r", encoding="utf-8")
+    yield handle
+    handle.close()  # BUG 2!
+```
+
+<Hint label="Hint — Count how many times `positives` is iterated">
+  <code>count = sum(1 for _ in positives)</code> exhausts <code>positives</code> before <code>sum(positives)</code> ever runs! And what happens to <code>handle.close()</code> if the caller raises inside the <code>with</code> block?
+</Hint>
+
+---
+
+### Exercise 3 — Build a `Timer` Context Manager (Intermediate · Context Managers)
+
+Implement a reusable class-based Context Manager `Timer` using `time.perf_counter()`:
+1. On `__enter__`, record the start timestamp and return `self`.
+2. On `__exit__`, compute `self.elapsed_ms = (perf_counter() - start) * 1000.0`—guaranteed to be populated even if an exception is raised inside the `with` block!
+3. Never suppress exceptions (`return False`).
+4. Write two `pytest` tests: one checking `timer.elapsed_ms >= 0` on normal exit, and one verifying `timer.elapsed_ms >= 0` even when a `ValueError` escapes the `with` block.
+
+<Hint label="Hint — Use time.perf_counter()">
+  <code>time.perf_counter()</code> is monotonic and high-resolution—never use wall-clock <code>datetime.now()</code> for elapsed timings!
+</Hint>
+
+---
+
+### Exercise 4 — Lazy `chunked[T]` Batch Generator (Intermediate · Generics + Generators)
+
+Write a PEP 695 lazy generator function:
+
+```python
+def chunked[T](items: Iterable[T], size: int) -> Iterator[list[T]]:
+    ...
+```
+
+Requirements:
+1. Raise `ValueError("size must be positive.")` immediately if `size <= 0`—**careful!** Think about why a validation check inside a generator body wouldn't raise until `next()` is called unless you structure it properly!
+2. Yield consecutive lists of length `size` (with the final chunk shorter if items don't divide evenly), using only `O(size)` auxiliary memory.
+3. Example: `list(chunked([1, 2, 3, 4, 5], 2))` → `[[1, 2], [3, 4], [5]]`.
+
+<Hint label="Hint — Eager validation + lazy inner generator">
+  Validate <code>if size &lt;= 0: raise ValueError(...)</code> in a regular wrapper function, then <code>return _gen()</code> so bad arguments fail immediately on call rather than lazily later!
+</Hint>
+
+---
+
+### Exercise 5 — Streaming Top-N Memory Analysis (Challenging · Complexity)
+
+Suppose you have a 50-million-row CSV file and want the **3 most expensive** `InventoryItem` records by `stock_value_yen()`.
+1. Explain why `sorted(stream_valid_items(rows), key=..., reverse=True)[:3]` destroys your `O(1)` memory advantage.
+2. How does `heapq.nlargest(3, stream_valid_items(rows), key=lambda item: item.stock_value_yen())` preserve bounded memory? What is its auxiliary space complexity in terms of `n` rows and `k = 3`?
+
+<Hint label="Hint — How big is the heap?">
+  <code>heapq.nlargest(k, iterable, key=...)</code> maintains a fixed-size min-heap of only <code>k</code> elements in memory while streaming all <code>n</code> elements!
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: List vs. Generator? (Challenging · Design)
+
+For each scenario below, decide whether to return a **concrete `list`/`tuple`** or a **lazy `Iterator`/generator**, and justify in 2 sentences:
+1. A function reading lines from a 4 GB web-server access log to count 500 errors.
+2. `Order.lines` on a shopping cart holding 3–15 items that UI, tax calculator, and receipt printer all inspect repeatedly.
+3. A function generating an infinite sequence of sequential invoice numbers (`"INV-0001"`, `"INV-0002"`, ...).
+4. `InMemoryRepository.list_all()` returning a snapshot of 50 rooms stored in a dictionary.
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting?">
+  Compare your implementations and complexity analyses in <a href="/book-01/chapter-14/solutions/"><strong>4. Solutions</strong></a>.
+</Callout>

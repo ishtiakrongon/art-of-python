@@ -1,0 +1,147 @@
+---
+title: "Chapter 15 Exercises"
+subtitle: "Six deep problems testing attribute lookup precedence, descriptor state bugs, reusable validators, __slots__ inheritance pitfalls, and __init_subclass__."
+bookId: "book-01"
+chapterId: "B01-C15"
+chapterNumber: 15
+part: "Part III — Modern Typed Python & The Data Model"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice tracing Python's 5-stage attribute lookup order, diagnosing shared-descriptor and __slots__ bugs, writing a OneOf descriptor and LazyProperty non-data descriptor, and avoiding metaclasses."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Solve each problem locally before opening the Solutions tab.
+
+---
+
+### Exercise 1 — Trace the 5-Stage Attribute Lookup (Basic · Mental Model)
+
+Predict the **exact output** of this script before running it:
+
+```python title="trace_lookup.py"
+class ReadOnlyTen:
+    def __get__(self, instance: object | None, owner: type) -> int:
+        return 10
+
+    def __set__(self, instance: object, value: int) -> None:
+        raise AttributeError("Read-only!")
+
+
+class DefaultTwenty:
+    def __get__(self, instance: object | None, owner: type) -> int:
+        return 20
+
+
+class Demo:
+    a = ReadOnlyTen()
+    b = DefaultTwenty()
+
+    def __getattr__(self, name: str) -> str:
+        return f"missing:{name}"
+
+
+d = Demo()
+d.__dict__["a"] = 999
+d.__dict__["b"] = 888
+
+print("d.a ->", d.a)
+print("d.b ->", d.b)
+print("d.c ->", d.c)
+```
+
+<Hint label="Hint — Check Figure 15.1">
+  Which class defines <code>__set__</code> (making it a Data Descriptor that beats <code>d.__dict__</code>), and which defines only <code>__get__</code>?
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt: Broken Slotted Inheritance & Shared Descriptor (Basic · Debugging)
+
+This snippet has **two sneaky bugs**: one silently re-introduces `__dict__` on `DeluxeBooking`, and the other causes `b1` and `b2` to overwrite each other's `code`. Spot and fix both:
+
+```python title="buggy_internals.py"
+class UpperCode:
+    def __init__(self) -> None:
+        self.saved = ""
+
+    def __get__(self, instance: object | None, owner: type) -> str:
+        return self.saved
+
+    def __set__(self, instance: object, value: str) -> None:
+        self.saved = value.strip().upper()
+
+
+class BaseBooking:
+    __slots__ = ("_code",)
+    code = UpperCode()
+
+
+class DeluxeBooking(BaseBooking):
+    def __init__(self, code: str) -> None:
+        self.code = code
+```
+
+<Hint label="Hint — Check both `self.saved` and `DeluxeBooking`">
+  1. Where is <code>UpperCode</code> storing its value? 2. Did <code>DeluxeBooking</code> declare <code>__slots__ = ()</code>?
+</Hint>
+
+---
+
+### Exercise 3 — Build a `OneOf` Data Descriptor (Intermediate · Implementation)
+
+Write a typed Data Descriptor `OneOf` that accepts an `Iterable[str]` of allowed choices (rejecting empty choices at descriptor construction time!):
+1. Store allowed choices in a `frozenset[str]` for `O(1)` membership tests.
+2. Implement `__set_name__`, overloaded `__get__`, and `__set__` (raising `TypeError` for non-`str` and `ValueError` listing the allowed values for invalid strings).
+3. Prove it works on both a standard class and a `__slots__` class with `pytest`.
+
+<Hint label="Hint — Use getattr/setattr with _{name}">
+  Just like <code>NonEmptyString</code> in the project, using <code>setattr(instance, self._storage_name, value)</code> makes <code>OneOf</code> work seamlessly with both <code>__dict__</code> and <code>__slots__</code>!
+</Hint>
+
+---
+
+### Exercise 4 — Build Your Own `LazyCached` Non-Data Descriptor (Intermediate · Internals)
+
+Have you ever wondered how `@functools.cached_property` computes a value once and then reads it at pure `dict`-lookup speed forever afterward? **It exploits Non-Data Descriptor precedence!**
+
+Implement a `LazyCached[T]` Non-Data Descriptor (defining **only** `__init__`, `__set_name__`, and `__get__`—NO `__set__`!):
+1. On the first access `obj.expensive`, `__get__` calls the wrapped function `func(instance)`, stores the result directly in `instance.__dict__[self._name] = result`, and returns `result`.
+2. On every subsequent access `obj.expensive`, Stage 2 (`instance.__dict__`) **automatically shadows** Stage 3 (the Non-Data Descriptor), so `__get__` is **never even called again**!
+3. Write a `pytest` test with a call counter proving the underlying function executes **exactly once** across 5 attribute reads.
+
+<Hint label="Hint — Why omitting __set__ is the entire secret">
+  Because <code>LazyCached</code> has NO <code>__set__</code>, it is a Non-Data Descriptor (Stage 3). The moment <code>instance.__dict__[self._name] = value</code> populates Stage 2, Python hits Stage 2 directly on every future read!
+</Hint>
+
+---
+
+### Exercise 5 — Subclassing `str` With `__new__` (Challenging · Immutable Creation)
+
+Write a `NormalizedSku(str)` immutable subclass using `__new__` that:
+1. Strips whitespace and uppercases the input string (`" sku-101 "` → `"SKU-101"`).
+2. Rejects empty strings or strings not starting with `"SKU-"` with `ValueError`.
+3. Verify that `NormalizedSku(" sku-101 ") == "SKU-101"`, `isinstance(..., str)` is `True`, and it can be used as a `dict` key.
+
+<Hint label="Hint — Call super().__new__(cls, cleaned)">
+  Validate and normalize inside <code>def __new__(cls, raw: str) -&gt; NormalizedSku:</code>, then return <code>super().__new__(cls, cleaned)</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: Property vs. Descriptor vs. `__init_subclass__` vs. Metaclass (Challenging · Design)
+
+For each scenario below, pick the simplest clean tool (**`@property`**, **Custom Descriptor**, **`__init_subclass__`**, or **Metaclass**) and justify your choice in 2 sentences:
+1. A single `Wallet` class needs one read-only computed attribute `balance_yen`.
+2. Twelve different domain models each have 3–5 fields needing identical non-empty trimmed string and bounded integer validation.
+3. A plugin system needs every concrete `PaymentAdapter` subclass to automatically register itself by `provider_name` in a lookup dictionary when defined.
+4. You need to customize how the class namespace dictionary itself is constructed *before* the class body finishes executing (like `enum.Enum` preventing duplicate member names at definition time).
+
+---
+
+<Callout kind="checkpoint" title="Ready to Review?">
+  Compare your work against <a href="/book-01/chapter-15/solutions/"><strong>4. Solutions</strong></a>.
+</Callout>

@@ -1,0 +1,222 @@
+---
+title: "Chapter 13 Project: Typed Generic Repository Library"
+subtitle: "Build a reusable, type-safe PEP 695 InMemoryRepository[T: HasId] with atomic batch inserts, @overload strict lookups, predicates, and TypedDict snapshots."
+bookId: "book-01"
+chapterId: "B01-C13"
+chapterNumber: 13
+part: "Part III — Modern Typed Python & The Data Model"
+section: "project"
+readingTime: "22 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project building a generic PEP 695 InMemoryRepository[T: HasId] supporting Room and Guest entities with full Pyright and pytest verification."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Typed Generic Repository Library**, a clean data-access foundation that any domain entity with a string `id` can plug into without inheritance or boilerplate.
+
+### Functional & Type-Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Define `type EntityId = str`, a structural `HasId(Protocol)`, and explicit domain exceptions `RepositoryError`, `DuplicateEntityError`, and `EntityNotFoundError`. |
+| **R2** | Implement `class InMemoryRepository[T: HasId]:` with `O(1)` average-case `add`, `get`, and `delete`, plus `list_all`, `count`, and `find_where(predicate: Callable[[T], bool]) -> list[T]`. |
+| **R3** | Provide fluent `add_many(entities: Iterable[T]) -> Self` that validates **all** IDs before mutating (atomic batch insert—no partial corruption on duplicate IDs!). |
+| **R4** | Use `@overload` on `get(entity_id, *, strict=True/False)` so `strict=True` returns `T` (raising `EntityNotFoundError` if missing) while `strict=False` returns `T | None`. |
+| **R5** | Compose `InMemoryRepository[Room]` and `InMemoryRepository[Guest]` into a `HotelSnapshot(TypedDict)` summary with zero Pyright errors. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch13_repository
+cd D:\python-practice\ch13_repository
+```
+
+Create `repository.py` and `test_repository.py`.
+
+---
+
+## Milestone 1: Structural `HasId` Protocol & Domain Errors
+
+**Goal:** Define the type alias, `HasId` Protocol, domain exception hierarchy, and two unrelated frozen dataclasses (`Room`, `Guest`) that satisfy `HasId` structurally without inheriting from it.
+
+<CodeFile
+  src="book-01/ch-13/project/m1_protocol_and_bounds.py"
+  title="repository.py (Milestone 1)"
+  mark={[6, 9, 16, 20, 24]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python repository.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Room(id='R-301')
+Guest(id='G-104')
+```
+
+---
+
+## Milestone 2: Core PEP 695 `InMemoryRepository[T: HasId]`
+
+**Goal:** Implement the generic repository class backed by `dict[EntityId, T]` with `add`, `get`, `delete`, and `list_all`.
+
+<CodeFile
+  src="book-01/ch-13/project/m2_generic_repository.py"
+  title="repository.py (Milestone 2)"
+  ins={[26, 30, 32, 39, 46, 53]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python repository.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Fetched: Room(id='R-301', floor=3, room_type='Deluxe')
+All rooms: 2
+```
+
+<Callout kind="checkpoint" title="Try Breaking Pyright on Purpose!">
+  In VS Code, temporarily add <code>rooms.add("not-a-room")</code> inside <code>main()</code> and run <code>uv run pyright</code>. Pyright immediately catches the mismatch before you ever execute the file!
+</Callout>
+
+---
+
+## Milestone 3: Fluent `Self`, `@overload` Lookups & Predicates
+
+**Goal:** Add `add_many(...) -> Self`, `@overload`-typed `get(..., strict=...)`, and `find_where(predicate: Callable[[T], bool]) -> list[T]`.
+
+<CodeFile
+  src="book-01/ch-13/project/m3_predicates_and_self.py"
+  title="repository.py (Milestone 3)"
+  ins={[36, 41, 46, 59]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python repository.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Dirty rooms: ['R-101', 'R-202']
+Optional missing: None
+```
+
+---
+
+## Milestone 4: Complete Atomic Repository & `HotelSnapshot`
+
+**Goal:** Make `add_many` atomic (validate all incoming IDs—including duplicates inside the incoming batch itself—before mutating `self._items`), add `delete` and `count`, and wire up `HotelSnapshot(TypedDict)`.
+
+<CodeFile
+  src="book-01/ch-13/project/repository.py"
+  title="repository.py (Complete Reference)"
+  ins={[47, 108, 114]}
+/>
+
+Run the complete reference module:
+
+```powershell title="PowerShell"
+uv run python repository.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+HOTEL REPOSITORY SNAPSHOT
+------------------------------------------
+Total rooms:   3
+Dirty rooms:   R-204, R-305
+VIP guests:    Hana Sato, Yuki Tanaka
+Lookup R-204:  Room(id='R-204', floor=2, room_type='Deluxe', clean=False)
+Missing guest: None
+```
+
+---
+
+## Step 5: Automated Verification With `pytest` & `pyright`
+
+Create `test_repository.py`:
+
+```python title="test_repository.py"
+import pytest
+from repository import (
+    DuplicateEntityError,
+    EntityNotFoundError,
+    Guest,
+    InMemoryRepository,
+    Room,
+    build_snapshot,
+)
+
+
+def test_crud_and_domain_errors() -> None:
+    rooms = InMemoryRepository[Room]()
+    r1 = Room("R-101", 1, "Standard", clean=True)
+    rooms.add(r1)
+    assert rooms.get("R-101") == r1
+    assert rooms.get("R-999", strict=False) is None
+
+    with pytest.raises(DuplicateEntityError):
+        rooms.add(r1)
+    with pytest.raises(EntityNotFoundError):
+        rooms.get("R-999")
+
+    assert rooms.delete("R-101") == r1
+    assert rooms.count() == 0
+
+
+def test_add_many_is_atomic() -> None:
+    guests = InMemoryRepository[Guest]()
+    g1 = Guest("G-01", "Hana Sato", vip=True)
+    g2 = Guest("G-02", "Kenji Mori")
+    guests.add(g1)
+
+    with pytest.raises(DuplicateEntityError):
+        guests.add_many([g2, g1])
+
+    assert guests.count() == 1
+    assert guests.get("G-02", strict=False) is None
+
+
+def test_snapshot_aggregation() -> None:
+    rooms = InMemoryRepository[Room]().add_many(
+        [Room("R-101", 1, "Std", clean=True), Room("R-204", 2, "Dlx", clean=False)]
+    )
+    guests = InMemoryRepository[Guest]().add_many(
+        [Guest("G-01", "Hana Sato", vip=True)]
+    )
+    assert build_snapshot(rooms, guests) == {
+        "total_rooms": 2,
+        "dirty_room_ids": ["R-204"],
+        "vip_guest_names": ["Hana Sato"],
+    }
+```
+
+Run all checks:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Add an **`upsert(self, entity: T) -> bool`** method to `InMemoryRepository[T: HasId]` that inserts `entity` if its `id` is new (returning `True`) or replaces the existing entry if its `id` already exists (returning `False`), plus a **`group_by[K](self, key_fn: Callable[[T], K]) -> dict[K, list[T]]`** generic method that groups entities by any hashable key (e.g., `room_repo.group_by(lambda r: r.floor)` → `dict[int, list[Room]]`)!

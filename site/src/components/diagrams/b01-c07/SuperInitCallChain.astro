@@ -1,0 +1,62 @@
+---
+---
+<svg viewBox="0 0 800 326" width="800" height="326" role="img" aria-labelledby="f07-2-title f07-2-desc">
+  <title id="f07-2-title">super().__init__() Initialization Call Chain</title>
+  <desc id="f07-2-desc">Step-by-step call flow showing HourlyStaff.__init__ calling super().__init__ to validate and initialize StaffMember attributes on self before attaching hourly_rate and hours_worked, contrasted with missing super() leaving self half-initialized.</desc>
+  <defs>
+    <marker id="arr-f07-2-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f07-2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Step 1: Call site -->
+  <rect x="16" y="20" width="214" height="74" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <rect x="28" y="30" width="60" height="20" rx="10" fill="var(--svg-accent-soft)" />
+  <text x="58" y="44" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-accent)">STEP 1</text>
+  <text x="28" y="68" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">HourlyStaff("S-02",</text>
+  <text x="28" y="84" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-muted)">  "Kenji", 1500, 10)</text>
+
+  <line x1="230" y1="57" x2="268" y2="57" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f07-2-acc)" />
+
+  <!-- Step 2: Subclass __init__ -->
+  <rect x="276" y="14" width="234" height="106" rx="12" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <rect x="288" y="24" width="142" height="20" rx="10" fill="var(--svg-violet-soft)" />
+  <text x="359" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-violet)">STEP 2 · SUBCLASS</text>
+  <text x="288" y="62" font-family="var(--font-mono)" font-size="10.6" font-weight="700" fill="var(--svg-ink)">HourlyStaff.__init__</text>
+  <text x="288" y="82" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-emerald)">1. super().__init__(...)</text>
+  <text x="288" y="102" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-muted)">2. self.hourly_rate = 1500</text>
+
+  <!-- Arrow down-right to Base __init__ -->
+  <line x1="510" y1="67" x2="548" y2="67" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f07-2-em)" />
+
+  <!-- Step 3: Base __init__ -->
+  <rect x="556" y="14" width="228" height="106" rx="12" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="568" y="24" width="136" height="20" rx="10" fill="var(--svg-card)" />
+  <text x="636" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-emerald)">STEP 3 · BASE CLASS</text>
+  <text x="568" y="62" font-family="var(--font-mono)" font-size="10.6" font-weight="700" fill="var(--svg-ink)">StaffMember.__init__</text>
+  <text x="568" y="82" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-ink)">• validates non-empty</text>
+  <text x="568" y="102" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-ink)">• sets self.staff_id, name</text>
+
+  <!-- Resulting instance memory box (Good) -->
+  <rect x="16" y="154" width="376" height="156" rx="12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="30" y="166" width="254" height="24" rx="12" fill="var(--svg-emerald-soft)" />
+  <text x="44" y="182" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-emerald)">WITH super().__init__() · COMPLETE SELF</text>
+  <text x="34" y="212" font-family="var(--font-mono)" font-size="11" fill="var(--svg-emerald)">self.staff_id    = "S-02"   (from base)</text>
+  <text x="34" y="232" font-family="var(--font-mono)" font-size="11" fill="var(--svg-emerald)">self.name        = "Kenji"  (from base)</text>
+  <text x="34" y="252" font-family="var(--font-mono)" font-size="11" fill="var(--svg-violet)">self.hourly_rate = 1500     (from child)</text>
+  <text x="34" y="272" font-family="var(--font-mono)" font-size="11" fill="var(--svg-violet)">self.hours       = 10       (from child)</text>
+  <text x="34" y="296" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-ink)">✓ Inherited badge_line() works immediately</text>
+
+  <!-- Resulting instance memory box (Broken) -->
+  <rect x="408" y="154" width="376" height="156" rx="12" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.6" stroke-dasharray="6 4" />
+  <rect x="422" y="166" width="268" height="24" rx="12" fill="var(--svg-rose-soft)" />
+  <text x="436" y="182" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-rose)">FORGOT super().__init__() · HALF-BUILT</text>
+  <text x="426" y="212" font-family="var(--font-mono)" font-size="11" fill="var(--svg-rose)">self.staff_id    = [MISSING!]</text>
+  <text x="426" y="232" font-family="var(--font-mono)" font-size="11" fill="var(--svg-rose)">self.name        = [MISSING!]</text>
+  <text x="426" y="252" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">self.hourly_rate = 1500</text>
+  <text x="426" y="272" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">self.hours       = 10</text>
+  <text x="426" y="296" font-family="var(--font-mono)" font-size="10.6" font-weight="700" fill="var(--svg-rose)">✗ badge_line() → AttributeError!</text>
+</svg>

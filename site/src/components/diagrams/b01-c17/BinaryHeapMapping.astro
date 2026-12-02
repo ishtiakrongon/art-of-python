@@ -1,0 +1,105 @@
+---
+---
+<svg viewBox="0 0 820 390" width="820" height="390" role="img" aria-labelledby="f17-1-title f17-1-desc">
+  <title id="f17-1-title">Binary Min-Heap Tree to Flat Python List Mapping</title>
+  <desc id="f17-1-desc">Shows a 6-node binary min-heap tree on top with (priority, task_id) tuples and its exact flat Python list array storage below, connected by index formulas left = 2*i + 1, right = 2*i + 2, and parent = (i - 1) // 2.</desc>
+  <defs>
+    <marker id="arr-f17-1-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f17-1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <rect x="14" y="14" width="792" height="362" rx="14" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <rect x="28" y="26" width="424" height="26" rx="13" fill="var(--svg-accent-soft)" />
+  <text x="42" y="43" font-family="var(--font-display)" font-size="11.8" font-weight="800" fill="var(--svg-accent)">BINARY MIN-HEAP: CONCEPTUAL TREE ↔ FLAT PYTHON LIST</text>
+
+  <!-- Tree edges -->
+  <!-- 0 -> 1, 2 -->
+  <line x1="250" y1="88" x2="148" y2="144" stroke="var(--svg-border)" stroke-width="2" />
+  <line x1="278" y1="88" x2="380" y2="144" stroke="var(--svg-border)" stroke-width="2" />
+  <!-- 1 -> 3, 4 -->
+  <line x1="130" y1="176" x2="80" y2="220" stroke="var(--svg-border)" stroke-width="2" />
+  <line x1="158" y1="176" x2="208" y2="220" stroke="var(--svg-border)" stroke-width="2" />
+  <!-- 2 -> 5 -->
+  <line x1="372" y1="176" x2="328" y2="220" stroke="var(--svg-border)" stroke-width="2" />
+
+  <!-- Tree Nodes -->
+  <!-- Node 0 (min root) -->
+  <rect x="200" y="60" width="128" height="34" rx="17" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="2" />
+  <text x="264" y="81" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-emerald)">[0] (1, "J-101")</text>
+
+  <!-- Node 1 -->
+  <rect x="82" y="144" width="128" height="34" rx="17" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="146" y="165" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">[1] (1, "J-102")</text>
+
+  <!-- Node 2 -->
+  <rect x="318" y="144" width="128" height="34" rx="17" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="382" y="165" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">[2] (2, "J-150")</text>
+
+  <!-- Node 3 -->
+  <rect x="24" y="218" width="118" height="32" rx="16" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="83" y="238" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">[3] (3, "J-204")</text>
+
+  <!-- Node 4 -->
+  <rect x="154" y="218" width="118" height="32" rx="16" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="213" y="238" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">[4] (4, "J-301")</text>
+
+  <!-- Node 5 -->
+  <rect x="284" y="218" width="118" height="32" rx="16" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="343" y="238" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">[5] (5, "J-410")</text>
+
+  <!-- Right side: Formula & Invariant Box -->
+  <rect x="478" y="60" width="310" height="190" rx="12" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="496" y="84" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">INDEX ARITHMETIC (NO POINTER OBJECTS!)</text>
+  <line x1="496" y1="94" x2="772" y2="94" stroke="var(--svg-border)" />
+  <text x="496" y="116" font-family="var(--font-mono)" font-size="11.2" fill="var(--svg-ink)">left_child(i)  = 2 * i + 1</text>
+  <text x="496" y="138" font-family="var(--font-mono)" font-size="11.2" fill="var(--svg-ink)">right_child(i) = 2 * i + 2</text>
+  <text x="496" y="160" font-family="var(--font-mono)" font-size="11.2" fill="var(--svg-ink)">parent(i)      = (i - 1) // 2</text>
+
+  <rect x="496" y="176" width="274" height="60" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.2" />
+  <text x="510" y="196" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-emerald)">HEAP INVARIANT</text>
+  <text x="510" y="213" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">heap[i] &lt;= heap[2*i+1] &amp; heap[2*i+2]</text>
+  <text x="510" y="229" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">Minimum always sits at index 0 → O(1) peek</text>
+
+  <!-- Flat Python List Representation -->
+  <text x="32" y="282" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-muted)">ACTUAL PYTHON LIST IN MEMORY (heapq operates in-place on list):</text>
+
+  <g font-family="var(--font-mono)" text-anchor="middle">
+    <!-- index 0 -->
+    <text x="95" y="302" font-size="10" font-weight="700" fill="var(--svg-emerald)">i = 0</text>
+    <rect x="34" y="308" width="122" height="36" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+    <text x="95" y="330" font-size="10.8" font-weight="700" fill="var(--svg-emerald)">(1, "J-101")</text>
+
+    <!-- index 1 -->
+    <text x="223" y="302" font-size="10" font-weight="700" fill="var(--svg-accent)">i = 1</text>
+    <rect x="162" y="308" width="122" height="36" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5" />
+    <text x="223" y="330" font-size="10.8" font-weight="700" fill="var(--svg-ink)">(1, "J-102")</text>
+
+    <!-- index 2 -->
+    <text x="351" y="302" font-size="10" font-weight="700" fill="var(--svg-accent)">i = 2</text>
+    <rect x="290" y="308" width="122" height="36" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5" />
+    <text x="351" y="330" font-size="10.8" font-weight="700" fill="var(--svg-ink)">(2, "J-150")</text>
+
+    <!-- index 3 -->
+    <text x="479" y="302" font-size="10" fill="var(--svg-muted)">i = 3 (2*1+1)</text>
+    <rect x="418" y="308" width="122" height="36" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+    <text x="479" y="330" font-size="10.8" fill="var(--svg-ink)">(3, "J-204")</text>
+
+    <!-- index 4 -->
+    <text x="607" y="302" font-size="10" fill="var(--svg-muted)">i = 4 (2*1+2)</text>
+    <rect x="546" y="308" width="122" height="36" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+    <text x="607" y="330" font-size="10.8" fill="var(--svg-ink)">(4, "J-301")</text>
+
+    <!-- index 5 -->
+    <text x="735" y="302" font-size="10" fill="var(--svg-muted)">i = 5 (2*2+1)</text>
+    <rect x="674" y="308" width="114" height="36" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+    <text x="731" y="330" font-size="10.8" fill="var(--svg-ink)">(5, "J-410")</text>
+  </g>
+
+  <!-- Curved arc from i=1 to i=3 and i=4 -->
+  <path d="M 223 344 Q 351 372 475 346" fill="none" stroke="var(--svg-accent)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-f17-1-acc)" />
+  <path d="M 223 344 Q 415 376 603 346" fill="none" stroke="var(--svg-accent)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-f17-1-acc)" />
+</svg>

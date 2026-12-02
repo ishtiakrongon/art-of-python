@@ -1,0 +1,44 @@
+---
+---
+<svg viewBox="0 0 820 342" width="820" height="342" role="img" aria-labelledby="f04-3-title f04-3-desc">
+  <title id="f04-3-title">Static Type-Checker World vs. Python Runtime World</title>
+  <desc id="f04-3-desc">Side-by-side diagram contrasting Pyright static type checking before execution with the live Python runtime interpreter, highlighting how untrusted runtime data bypasses type hints and how bool subclasses int so isinstance(True, int) evaluates to True.</desc>
+
+  <!-- LEFT PANEL: STATIC WORLD -->
+  <rect x="16" y="16" width="380" height="310" rx="14" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <rect x="30" y="30" width="276" height="26" rx="13" fill="var(--svg-accent-soft)" />
+  <text x="44" y="47" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">STATIC WORLD (PYRIGHT / VS CODE)</text>
+
+  <text x="32" y="80" font-family="var(--font-body)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">Runs BEFORE your code executes:</text>
+
+  <rect x="32" y="94" width="348" height="84" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.3" />
+  <text x="46" y="116" font-family="var(--font-mono)" font-size="11.2" fill="var(--svg-ink)">def deposit(self, amount: int) -&gt; None:</text>
+  <text x="46" y="138" font-family="var(--font-mono)" font-size="11" fill="var(--svg-emerald)">wallet.deposit(500)     # OK</text>
+  <text x="46" y="158" font-family="var(--font-mono)" font-size="11" fill="var(--svg-rose)">wallet.deposit("500")   # Pyright flags!</text>
+
+  <rect x="32" y="196" width="348" height="112" rx="10" fill="var(--svg-accent-soft)" />
+  <text x="46" y="220" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">What Pyright CANNOT protect against:</text>
+  <text x="46" y="242" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">• Business bounds: deposit(-500) is a valid int!</text>
+  <text x="46" y="262" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">• Untrusted JSON/API inputs typed as Any</text>
+  <text x="46" y="282" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">• bool is a subclass of int in Python's type tree!</text>
+
+  <!-- RIGHT PANEL: RUNTIME WORLD -->
+  <rect x="424" y="16" width="380" height="310" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="438" y="30" width="276" height="26" rx="13" fill="var(--svg-emerald-soft)" />
+  <text x="452" y="47" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">RUNTIME WORLD (PYTHON 3.14)</text>
+
+  <text x="440" y="80" font-family="var(--font-body)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">Python ignores annotations — YOUR guards run:</text>
+
+  <!-- The bool trap callout inside Runtime panel -->
+  <rect x="440" y="94" width="348" height="84" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.4" />
+  <text x="454" y="116" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-rose)">THE CLASSIC PYTHON TRAP: bool ⊂ int</text>
+  <text x="454" y="138" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">isinstance(True, int)  ──►  <tspan font-weight="800" fill="var(--svg-rose)">True!</tspan></text>
+  <text x="454" y="158" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">1000 + True            ──►  <tspan font-weight="800" fill="var(--svg-rose)">1001</tspan> (silent bug!)</text>
+
+  <!-- The Runtime Guard Solution -->
+  <rect x="440" y="196" width="348" height="112" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="454" y="218" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">DEFENSIVE BOUNDARY GUARD:</text>
+  <text x="454" y="242" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">if isinstance(v, bool) or not isinstance(v, int):</text>
+  <text x="454" y="262" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">    raise TypeError("whole-yen int required")</text>
+  <text x="454" y="286" font-family="var(--font-body)" font-size="11" fill="var(--svg-emerald)">Blocks True, False, 12.5, "500", and None!</text>
+</svg>

@@ -1,0 +1,172 @@
+---
+title: "Chapter 4 Solutions"
+subtitle: "Annotated reference answers, verified code, and design explanations for all six Chapter 4 exercises."
+bookId: "book-01"
+chapterId: "B01-C04"
+chapterNumber: 4
+part: "Part I — Foundations of Objects"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 4: bool-is-int trace, Thermostat bug fixes, GiftCard class, seamless Parcel property upgrade, immutable tuple ledger analysis, and property-vs-method API judgment."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Check atomicity in every failure test">
+  A great unit test for an invariant doesn't just assert that <code>pytest.raises(...)</code> happened—it ALSO asserts right after the <code>with</code> block that every attribute stayed completely unchanged!
+</Callout>
+
+---
+
+### Solution 1 — Trace the `bool`-is-`int` & Property Trap
+
+**Exact output:**
+
+```text frame="terminal"
+A: True
+B: 11
+C: False
+D: True
+```
+
+**Why:**
+- `A`: `bool` subclasses `int`, so `isinstance(False, int)` is `True`.
+- `B`: `True` has integer value `1`, so `10 + True == 11`.
+- `C` and `D`: `__code` was name-mangled by Python to `_SafeBox__code` inside `box.__dict__`.
+
+---
+
+### Solution 2 — Bug Hunt: Three Encapsulation Failures (`Thermostat`)
+
+**The three bugs:**
+1. **Infinite recursion in getter (`return self.celsius`):** Calls the `celsius` property recursively until `RecursionError`. Must return `self._celsius`.
+2. **Mutate-before-validate in setter (and skipped validation in `__init__`):** Setting `self._celsius = value` *before* checking `value < -273.15` leaves `_celsius` corrupted at an impossible temperature when `ValueError` is raised! And `__init__` bypassed the setter completely.
+3. **Leaking mutable `_history` list:** Returning `self._history` directly lets callers run `t.history.clear()` and erase the audit trail. Return `tuple(self._history)` instead.
+
+**Repaired implementation:**
+
+```python title="fixed_thermostat.py"
+ABSOLUTE_ZERO_C = -273.15
+
+
+class Thermostat:
+    def __init__(self, celsius: float) -> None:
+        self._history: list[float] = []
+        self._celsius: float = 0.0
+        self.celsius = celsius  # Routes through validated setter!
+
+    @property
+    def celsius(self) -> float:
+        return self._celsius
+
+    @celsius.setter
+    def celsius(self, value: float) -> None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise TypeError("Temperature must be a real number.")
+        if value < ABSOLUTE_ZERO_C:
+            raise ValueError("Temperature cannot be below -273.15°C.")
+        self._celsius = float(value)
+        self._history.append(self._celsius)
+
+    @property
+    def history(self) -> tuple[float, ...]:
+        return tuple(self._history)
+```
+
+---
+
+### Solution 3 — Encapsulated `GiftCard`
+
+```python title="gift_card.py"
+class CardDepletedError(ValueError):
+    """Raised when a redemption exceeds remaining gift card balance."""
+
+
+def _require_whole_yen(value: object, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{field} must be a whole-yen int.")
+    if value <= 0:
+        raise ValueError(f"{field} must be positive.")
+    return value
+
+
+class GiftCard:
+    def __init__(self, code: str, opening_balance: int) -> None:
+        if not code.strip():
+            raise ValueError("Card code must not be empty.")
+        clean_balance = _require_whole_yen(opening_balance, "opening_balance")
+        self._code = code.strip().upper()
+        self._balance_yen = clean_balance
+        self._redeemed_items: list[str] = []
+
+    @property
+    def code(self) -> str:
+        return self._code
+
+    @property
+    def balance(self) -> int:
+        return self._balance_yen
+
+    @property
+    def redeemed_items(self) -> tuple[str, ...]:
+        return tuple(self._redeemed_items)
+
+    def redeem(self, item_name: str, cost_yen: int) -> None:
+        if not item_name.strip():
+            raise ValueError("item_name must not be empty.")
+        clean_cost = _require_whole_yen(cost_yen, "cost_yen")
+        if clean_cost > self._balance_yen:
+            raise CardDepletedError(
+                f"Need ¥{clean_cost:,}, only ¥{self._balance_yen:,} left."
+            )
+        self._balance_yen -= clean_cost
+        self._redeemed_items.append(item_name.strip())
+```
+
+---
+
+### Solution 4 — Seamless Upgrade to `@property` (`Parcel`)
+
+```python title="parcel.py"
+class Parcel:
+    def __init__(self, weight_grams: int) -> None:
+        self._weight_grams = 0
+        self.weight_grams = weight_grams
+
+    @property
+    def weight_grams(self) -> int:
+        return self._weight_grams
+
+    @weight_grams.setter
+    def weight_grams(self, value: int) -> None:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise TypeError("weight_grams must be a whole int.")
+        if value <= 0:
+            raise ValueError("weight_grams must be positive.")
+        self._weight_grams = value
+```
+
+**Why this matters in Python:** Because `@property` preserves the exact `parcel.weight_grams` dot-access syntax for both reading and writing, you can start simple with plain attributes and seamlessly add validation *later* without breaking any caller. Writing preemptive `get_weight()` / `set_weight()` methods "just in case" is unnecessary boilerplate in Python!
+
+---
+
+### Solution 5 — Mutable List Leak vs. Immutable Tuple Snapshot
+
+1. **Corrupting the ledger even without a setter:**
+   ```python
+   wallet.transactions.clear()
+   wallet.transactions.append("DEPOSIT +¥999,999,999")
+   ```
+   A read-only `@property` prevents *rebinding* `wallet.transactions = ...`, NOT mutating the returned list object in place!
+2. **Complexity:** `tuple(self._transactions)` takes **`O(n)` time** and **`O(n)` auxiliary space** to copy all `n` references into a new tuple.
+3. **When to optimize:** If a long-lived ledger grows to hundreds of thousands of entries and callers inspect `transactions` inside a tight loop, copying all `n` entries on every read wastes memory and CPU. Alternatives include returning an iterator/generator (Chapter 14) or exposing targeted query methods like `recent_transactions(limit: int = 10) -> tuple[str, ...]` (`O(limit)`).
+
+---
+
+### Solution 6 — `@property` vs. Regular Method
+
+1. **`balance` → `@property`.** Fast `O(1)` lookup, zero side effects, reads like a natural attribute of the account.
+2. **`fetch_latest_exchange_rate()` → Regular method.** Performs slow network I/O and can fail with timeouts—parentheses warn callers that real work is happening!
+3. **`item_count` → `@property`.** Instant `O(1)` read (`len(self._items)`) with no side effects.
+4. **`export_pdf_statement(path)` → Regular method.** Takes an argument, performs disk I/O, and has visible side effects—never hide I/O behind a property!

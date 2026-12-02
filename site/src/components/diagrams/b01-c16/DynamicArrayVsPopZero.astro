@@ -1,0 +1,111 @@
+---
+---
+<svg viewBox="0 0 820 392" width="820" height="392" role="img" aria-labelledby="f16-1-title f16-1-desc">
+  <title id="f16-1-title">Dynamic Array Amortized O(1) Append vs. list.pop(0) O(n) Shift</title>
+  <desc id="f16-1-desc">Top panel illustrates Python list geometric over-allocation making append() amortized O(1). Bottom panel illustrates list.pop(0) forcing every remaining pointer in the contiguous array to shift one slot left in O(n) time.</desc>
+  <defs>
+    <marker id="arr-f16-1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="arr-f16-1-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+    <marker id="arr-f16-1-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+  </defs>
+
+  <!-- TOP PANEL: list.append() Amortized O(1) -->
+  <rect x="14" y="14" width="792" height="174" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <rect x="28" y="26" width="388" height="26" rx="13" fill="var(--svg-emerald-soft)" />
+  <text x="42" y="43" font-family="var(--font-display)" font-size="11.8" font-weight="800" fill="var(--svg-emerald)">TAIL APPEND: OVER-ALLOCATED CAPACITY → AMORTIZED O(1)</text>
+
+  <!-- Step 1: length 4, capacity 4 (full) -->
+  <text x="32" y="75" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-muted)">Before resize (len=4, cap=4)</text>
+  <g font-family="var(--font-mono)" font-size="11.5" font-weight="700" text-anchor="middle">
+    <rect x="32" y="84" width="54" height="36" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4" />
+    <text x="59" y="106" fill="var(--svg-ink)">"A"</text>
+    <rect x="90" y="84" width="54" height="36" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4" />
+    <text x="117" y="106" fill="var(--svg-ink)">"B"</text>
+    <rect x="148" y="84" width="54" height="36" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4" />
+    <text x="175" y="106" fill="var(--svg-ink)">"C"</text>
+    <rect x="206" y="84" width="54" height="36" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4" />
+    <text x="233" y="106" fill="var(--svg-ink)">"D"</text>
+  </g>
+  <text x="32" y="138" font-family="var(--font-body)" font-size="11" fill="var(--svg-muted)">Buffer is full → next append triggers one growth copy</text>
+
+  <!-- Arrow between before & after -->
+  <line x1="274" y1="102" x2="328" y2="102" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f16-1-em)" />
+  <text x="301" y="92" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">append("E")</text>
+
+  <!-- Step 2: length 5, capacity 8 (spare slots!) -->
+  <text x="342" y="75" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-emerald)">After geometric growth (len=5, cap=8)</text>
+  <g font-family="var(--font-mono)" font-size="11.5" font-weight="700" text-anchor="middle">
+    <rect x="342" y="84" width="50" height="36" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4" />
+    <text x="367" y="106" fill="var(--svg-ink)">"A"</text>
+    <rect x="396" y="84" width="50" height="36" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4" />
+    <text x="421" y="106" fill="var(--svg-ink)">"B"</text>
+    <rect x="450" y="84" width="50" height="36" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4" />
+    <text x="475" y="106" fill="var(--svg-ink)">"C"</text>
+    <rect x="504" y="84" width="50" height="36" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4" />
+    <text x="529" y="106" fill="var(--svg-ink)">"D"</text>
+    <rect x="558" y="84" width="50" height="36" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+    <text x="583" y="106" fill="var(--svg-emerald)">"E"</text>
+    <!-- Spare slots -->
+    <rect x="612" y="84" width="50" height="36" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.3" stroke-dasharray="4 3" />
+    <text x="637" y="106" fill="var(--svg-muted)">free</text>
+    <rect x="666" y="84" width="50" height="36" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.3" stroke-dasharray="4 3" />
+    <text x="691" y="106" fill="var(--svg-muted)">free</text>
+    <rect x="720" y="84" width="50" height="36" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.3" stroke-dasharray="4 3" />
+    <text x="745" y="106" fill="var(--svg-muted)">free</text>
+  </g>
+  <text x="342" y="138" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">Next 3 appends drop straight into reserved slots in O(1) — rare resize cost averages out over n pushes.</text>
+  <text x="342" y="160" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">list.pop() at the tail simply decrements len and clears the last pointer → strict O(1).</text>
+
+  <!-- BOTTOM PANEL: list.pop(0) O(n) Shift -->
+  <rect x="14" y="204" width="792" height="174" rx="14" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.6" />
+  <rect x="28" y="216" width="388" height="26" rx="13" fill="var(--svg-rose-soft)" />
+  <text x="42" y="233" font-family="var(--font-display)" font-size="11.8" font-weight="800" fill="var(--svg-rose)">FRONT REMOVAL: list.pop(0) → O(n) ELEMENT SHIFT</text>
+
+  <!-- Removed slot [0] + shifting slots [1..5] -->
+  <g font-family="var(--font-mono)" text-anchor="middle">
+    <text x="78" y="264" font-size="10.5" fill="var(--svg-rose)">[0] removed</text>
+    <rect x="36" y="272" width="84" height="38" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.6" stroke-dasharray="4 3" />
+    <text x="78" y="295" font-size="11.5" font-weight="700" fill="var(--svg-rose)" text-decoration="line-through">"A"</text>
+
+    <text x="180" y="264" font-size="10.5" fill="var(--svg-muted)">[1] → [0]</text>
+    <rect x="138" y="272" width="84" height="38" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5" />
+    <text x="180" y="295" font-size="11.5" font-weight="700" fill="var(--svg-ink)">"B"</text>
+
+    <text x="282" y="264" font-size="10.5" fill="var(--svg-muted)">[2] → [1]</text>
+    <rect x="240" y="272" width="84" height="38" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5" />
+    <text x="282" y="295" font-size="11.5" font-weight="700" fill="var(--svg-ink)">"C"</text>
+
+    <text x="384" y="264" font-size="10.5" fill="var(--svg-muted)">[3] → [2]</text>
+    <rect x="342" y="272" width="84" height="38" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5" />
+    <text x="384" y="295" font-size="11.5" font-weight="700" fill="var(--svg-ink)">"D"</text>
+
+    <text x="486" y="264" font-size="10.5" fill="var(--svg-muted)">[4] → [3]</text>
+    <rect x="444" y="272" width="84" height="38" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5" />
+    <text x="486" y="295" font-size="11.5" font-weight="700" fill="var(--svg-ink)">"E"</text>
+
+    <text x="588" y="264" font-size="10.5" fill="var(--svg-muted)">... [n-1]</text>
+    <rect x="546" y="272" width="84" height="38" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5" />
+    <text x="588" y="295" font-size="11.5" font-weight="700" fill="var(--svg-ink)">"Z"</text>
+  </g>
+
+  <!-- Leftward shift arrows under boxes -->
+  <path d="M 180 314 Q 130 336 86 315" fill="none" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#arr-f16-1-rose)" />
+  <path d="M 282 314 Q 232 336 188 315" fill="none" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#arr-f16-1-rose)" />
+  <path d="M 384 314 Q 334 336 290 315" fill="none" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#arr-f16-1-rose)" />
+  <path d="M 486 314 Q 436 336 392 315" fill="none" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#arr-f16-1-rose)" />
+  <path d="M 588 314 Q 538 336 494 315" fill="none" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#arr-f16-1-rose)" />
+
+  <!-- Right warning summary -->
+  <rect x="646" y="256" width="144" height="72" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="718" y="278" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-rose)">n - 1 shifts!</text>
+  <text x="718" y="298" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">Draining n items</text>
+  <text x="718" y="315" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-rose)">= O(n²) total</text>
+
+  <text x="36" y="358" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-ink)">Because index 0 must stay at the buffer start, every single remaining element shifts left — catastrophic for queues!</text>
+</svg>

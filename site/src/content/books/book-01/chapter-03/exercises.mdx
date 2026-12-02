@@ -1,0 +1,169 @@
+---
+title: "Chapter 3 Exercises"
+subtitle: "Six high-signal problems on bound method mechanics, subclass-safe @classmethod constructors, @staticmethod judgment, and O(1) vs O(n) method design."
+bookId: "book-01"
+chapterId: "B01-C03"
+chapterNumber: 3
+part: "Part I — Foundations of Objects"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice inspecting bound methods, fixing broken @classmethod factories, writing alternative constructors returning Self, and choosing cleanly between instance methods, classmethods, staticmethods, and module functions."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Solve these locally in VS Code before opening the Solutions tab.
+
+---
+
+### Exercise 1 — Bound Method Detective (Basic · Mental Model)
+
+Predict the **exact output** of the snippet below without running Python first, then execute it to verify:
+
+```python title="bound_trace.py"
+class Counter:
+    def __init__(self, start: int = 0) -> None:
+        self.value = start
+
+    def bump(self, step: int = 1) -> int:
+        self.value += step
+        return self.value
+
+
+c1 = Counter(10)
+c2 = Counter(100)
+
+fn = c1.bump
+print("fn(5) ->", fn(5))
+print("c1.value:", c1.value)
+print("c2.value:", c2.value)
+print("same __func__?", c1.bump.__func__ is c2.bump.__func__)
+print("same __self__?", c1.bump.__self__ is c2.bump.__self__)
+```
+
+<Hint label="Hint — Check what fn remembers">
+  When <code>fn = c1.bump</code> runs, which instance is captured in <code>fn.__self__</code>? Does <code>c2.bump</code> wrap the same underlying function on <code>Counter</code>, or a copy?
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt: Broken Alternative Constructors (Basic · Debugging)
+
+The `HotelBooking` class below has **three bugs** involving `@classmethod`, `cls`, and `@staticmethod`. Spot all three, explain the exact failure each causes, and repair the class:
+
+```python title="buggy_booking.py"
+class HotelBooking:
+    default_currency = "JPY"
+
+    def __init__(self, guest: str, nights: int, rate: int) -> None:
+        self.guest = guest
+        self.nights = nights
+        self.rate = rate
+        self.currency = self.default_currency
+
+    @classmethod
+    def from_colon_text(text: str) -> "HotelBooking":
+        guest, nights, rate = text.split(":")
+        return HotelBooking(guest.strip(), int(nights), int(rate))
+
+    @staticmethod
+    def total_cost(self) -> int:
+        return self.nights * self.rate
+
+
+class VipBooking(HotelBooking):
+    default_currency = "USD"
+```
+
+<Hint label="Hint 1 — Check from_colon_text carefully">
+  There are TWO bugs in <code>from_colon_text</code>: look at its first parameter AND look at what happens when <code>VipBooking.from_colon_text("Hana:2:300")</code> is called!
+</Hint>
+
+<Hint label="Hint 2 — Check total_cost">
+  Does <code>total_cost</code> need <code>self.nights</code> and <code>self.rate</code>? What happens if you decorate an instance method with <code>@staticmethod</code>?
+</Hint>
+
+---
+
+### Exercise 3 — Alternative Constructors for `DateRange` (Intermediate · Implementation)
+
+Create a clean, typed `DateRange` class in `date_range.py` using `datetime.date`:
+
+1. `__init__(self, start: date, end: date) -> None` rejects `end < start` with `ValueError`.
+2. Method `days(self) -> int` returns `(self.end - self.start).days + 1` (inclusive day count).
+3. `@classmethod def from_iso_pair(cls, start_iso: str, end_iso: str) -> Self` parses `"YYYY-MM-DD"` strings using `date.fromisoformat(...)` and delegates to `cls(...)`.
+4. `@classmethod def single_day(cls, day_iso: str) -> Self` constructs a 1-day range where `start == end` via `cls.from_iso_pair(day_iso, day_iso)` (or `cls(d, d)`).
+5. Create a small subclass `HotelStay(DateRange)` with a method `nights(self) -> int` returning `(self.end - self.start).days`, and write a `pytest` test proving `HotelStay.from_iso_pair("2026-05-01", "2026-05-04")` returns an actual `HotelStay` instance!
+
+<Hint label="Hint — Delegate through cls(...)">
+  Remember to import <code>from datetime import date</code> and <code>from typing import Self</code>. Calling <code>cls(date.fromisoformat(start_iso), date.fromisoformat(end_iso))</code> automatically triggers <code>__init__</code>'s <code>end &lt; start</code> guard!
+</Hint>
+
+---
+
+### Exercise 4 — Refactoring `@staticmethod` Abuse (Intermediate · Design Refactor)
+
+A developer wrote this class with four `@staticmethod`s and zero instance state:
+
+```python title="isbn_utils.py"
+class ISBNTools:
+    @staticmethod
+    def strip_hyphens(isbn: str) -> str:
+        return isbn.replace("-", "").strip()
+
+    @staticmethod
+    def is_isbn13(isbn: str) -> bool:
+        digits = ISBNTools.strip_hyphens(isbn)
+        return len(digits) == 13 and digits.isdigit()
+```
+
+1. Refactor this into idiomatic Python without an unnecessary wrapper class.
+2. Explain **two concrete advantages** of your refactored module over `class ISBNTools`.
+3. Describe **one real scenario** where keeping a `@staticmethod` on a class *would* be justified.
+
+---
+
+### Exercise 5 — Why Passing Bound Methods Beats `lambda` (Intermediate · Pythonic Fluency)
+
+Suppose you have a `LibraryCard` instance `hana` and a list of incoming checkout requests `codes = ["PY-101", "OOP-202", "SQL-303"]`.
+Compare:
+
+```python
+# Version A
+for code in codes:
+    hana.borrow(code)
+
+# Version B (passing a callback to a helper)
+def apply_all(items: list[str], action: Callable[[str], None]) -> None:
+    for item in items:
+        action(item)
+
+apply_all(codes, hana.borrow)
+```
+
+1. Explain why `apply_all(codes, hana.borrow)` works with zero arguments bound explicitly at the call site.
+2. What happens if instead you accidentally pass `apply_all(codes, LibraryCard.borrow)`? What exact exception is raised and why?
+
+<Hint label="Hint — Compare parameter counts">
+  How many parameters does the raw function <code>LibraryCard.borrow</code> expect vs. the bound method <code>hana.borrow</code>?
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: Choose the Right Construct (Challenging · Design)
+
+For each of the five operations in a **Ticket Booking** module, decide whether it should be an **instance method**, **`@classmethod`**, **`@staticmethod`**, or **plain module-level function**—and justify each choice in 1–2 sentences:
+
+1. `cancel()` on a `Ticket` (marks this specific ticket as cancelled and records refund eligibility).
+2. `from_json_str(raw_json)` to build a `Ticket` (or `SeasonPass(Ticket)`) from a JSON payload.
+3. `format_seat_label(row: int, col: int) -> str` converting `(3, 2)` to `"3B"` used across seat maps, tickets, and receipts.
+4. `is_valid_promo_code(code: str) -> bool` on `BasePricingPolicy` that `StudentPricingPolicy` overrides to check `"EDU-"` prefixes.
+5. `total_revenue(tickets: list[Ticket]) -> int` summing the price of a list of tickets.
+
+---
+
+<Callout kind="checkpoint" title="Finished Practicing?">
+  Compare your answers and test cases with <a href="/book-01/chapter-03/solutions/"><strong>4. Solutions</strong></a>.
+</Callout>

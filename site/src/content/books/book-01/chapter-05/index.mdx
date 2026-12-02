@@ -1,0 +1,207 @@
+---
+title: "Chapter 5: Names, References, Aliasing & Copying"
+subtitle: "Replace the 'variables are boxes' myth with Python's sticky-note reference model—and master identity, mutable default traps, and shallow vs. deep copies."
+bookId: "book-01"
+chapterId: "B01-C05"
+chapterNumber: 5
+part: "Part I — Foundations of Objects"
+section: "theory"
+readingTime: "22 min read"
+pythonVersion: "Python 3.14"
+description: "Understand Python's sticky-note reference model, aliasing, is vs ==, why None uses is None, the mutable default argument trap, shallow vs deep copy pointer graphs, O(N) copy costs, and reference cycles."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import StickyNotesAliasing from '@/components/diagrams/b01-c05/StickyNotesAliasing.astro';
+import MutableDefaultTrap from '@/components/diagrams/b01-c05/MutableDefaultTrap.astro';
+import ShallowVsDeepCopyGraph from '@/components/diagrams/b01-c05/ShallowVsDeepCopyGraph.astro';
+
+## 5.1 Unlearning the "Variables Are Boxes" Myth
+
+In many introductory programming courses, people describe variables as **cardboard boxes** holding values inside them. In C, that metaphor mostly works. **In Python, that metaphor will actively sabotage your debugging!**
+
+In Python, objects live independently in memory, and **variables are sticky notes (names) attached to objects**:
+- Executing `cart_a = ["Matcha", "Yuzu Tea"]` creates a list object in memory and slaps the sticky note `cart_a` onto it.
+- Executing `cart_b = cart_a` does **not** copy the list—it slaps a **second sticky note (`cart_b`) onto the exact same list object**! That is called **aliasing**.
+- Executing `cart_b = ["Sencha"]` peels the `cart_b` sticky note off the original list and sticks it onto a brand-new list (**rebinding**), without touching `cart_a`.
+
+Watch aliasing vs. rebinding live:
+
+<CodeFile
+  src="book-01/ch-05/examples/sticky_notes_aliasing.py"
+  title="sticky_notes_aliasing.py"
+  mark={[6, 7, 10, 16]}
+/>
+
+Running `sticky_notes_aliasing.py` prints:
+
+```text frame="terminal"
+Before mutation — same object? True
+cart_a after cart_b.append:    ['Matcha', 'Yuzu Tea', 'Mochi']
+cart_b after cart_b.append:    ['Matcha', 'Yuzu Tea', 'Mochi']
+After rebind — same object?    False
+cart_a: ['Matcha', 'Yuzu Tea', 'Mochi']
+cart_b: ['Sencha']
+```
+
+<Figure
+  number="5.1"
+  caption="Assignment never copies objects in Python: cart_b = cart_a attaches two sticky notes to the same list (aliasing). Creating a separate list via list(list_a) produces two distinct objects with equal contents."
+>
+  <StickyNotesAliasing />
+</Figure>
+
+---
+
+## 5.2 Identity (`is`) vs. Equality (`==`) — and Why `is None` Wins
+
+Because two different sticky notes can point to either **one shared object** or **two distinct objects holding identical data**, Python gives you two distinct comparison operators:
+
+<Callout kind="definition" title="is vs. ==">
+  <ul>
+    <li><strong><code>a == b</code> (Equality):</strong> Calls <code>__eq__</code> to ask <em>"Do these two objects represent the same value?"</em></li>
+    <li><strong><code>a is b</code> (Identity):</strong> Compares raw memory addresses (<code>id(a) == id(b)</code>) to ask <em>"Are these two names sticky notes on the exact same object?"</em></li>
+  </ul>
+</Callout>
+
+See both operators side by side:
+
+<CodeFile
+  src="book-01/ch-05/examples/identity_vs_equality.py"
+  title="identity_vs_equality.py"
+  mark={[17, 27, 28, 29, 33, 34]}
+/>
+
+Running `identity_vs_equality.py` prints:
+
+```text frame="terminal"
+list_a == list_b:     True
+list_a is list_b:     False
+list_a is list_alias: True
+c1 == c2 (value):     True
+c1 is c2 (identity):  False
+No coupon total:      2000
+With coupon total:    1500
+```
+
+### Why `is None` Is Always Preferred Over `== None`
+1. **Singleton guarantee:** There is only **one** `None` object in the entire Python interpreter process.
+2. **Speed & safety:** `coupon is None` performs a single pointer comparison in `O(1)` and **cannot be fooled** by a buggy custom `__eq__` method on a user-defined class.
+3. **Never use `is` for numbers or strings!** CPython happens to cache small integers (typically `-5` to `256`) and some interned strings as an optimization, so `x = 100; x is 100` may accidentally appear `True`, then suddenly turn `False` for `x = 1000`! Always use `==` for value comparisons and `is` strictly for `None` (or deliberate object-identity checks).
+
+---
+
+## 5.3 Debugging Lab: The Infamous Mutable Default Argument Trap
+
+Now apply your sticky-note mental model to Python's single most famous gotcha: **mutable default arguments**!
+
+Look at line 7 below:
+
+<CodeFile
+  src="book-01/ch-05/examples/errors/mutable_default_bug.py"
+  title="mutable_default_bug.py (Intentional Bug)"
+  del={[7]}
+/>
+
+When `trigger_bug()` runs, Hana adds two items to her cart—and suddenly **Kenji's empty cart contains Hana's Matcha and Mochi**:
+
+```text frame="terminal"
+AssertionError: Mutable default leaked Hana's items into Kenji: ['MATCHA-01', 'MOCHI-02'] (same list? True)
+```
+
+**Why did this happen?**
+In Python, **`def` is an executable statement**. Default parameter expressions (`items: list[str] = []`) are evaluated **once**, at the exact moment Python defines the method—and stored inside the function object's `__defaults__` tuple. Every subsequent call to `BrokenCart("...")` that omits `items` receives a sticky note pointing to that **one shared list**!
+
+<Figure
+  number="5.2"
+  caption="Python evaluates items=[] once when def __init__ executes and caches that single list inside __defaults__. Every instance constructed without an explicit list aliases the exact same list object!"
+>
+  <MutableDefaultTrap />
+</Figure>
+
+**The ironclad Python idiom (always use `None` as the default sentinel):**
+
+```python
+def __init__(self, owner: str, items: list[CartItem] | None = None) -> None:
+    self.owner = owner.strip()
+    self.items: list[CartItem] = [] if items is None else list(items)
+```
+
+Notice the bonus protection in `else list(items)`: even when a caller *does* pass an existing list `initial_items`, wrapping it in `list(items)` creates a fresh outer container so later `initial_items.clear()` outside the cart cannot wipe `self.items`!
+
+---
+
+## 5.4 Shallow Copy vs. Deep Copy
+
+Suppose you want to save a "before" snapshot of a user's shopping cart so you can compute a diff after prices or quantities change.
+
+Python's `copy` module (plus built-in `list.copy()` / `list(xs)`) gives you **two** very different levels of copying:
+
+1. **Shallow copy (`copy.copy(obj)`, `list.copy()`, `list(items)`):** Allocates a **new outer container**, then copies only the **references (sticky notes)** inside it. Any nested mutable objects (like `CartItem` instances!) are **still shared** between the original and the copy!
+2. **Deep copy (`copy.deepcopy(obj)`):** Recursively clones the outer container **and every nested mutable object reachable inside it**, guaranteeing complete isolation.
+
+Watch what happens when a `CartItem`'s price changes after both snapshots are taken:
+
+<CodeFile
+  src="book-01/ch-05/examples/shallow_vs_deep_copy.py"
+  title="shallow_vs_deep_copy.py"
+  mark={[19, 20, 27, 29, 30]}
+/>
+
+Running `shallow_vs_deep_copy.py` proves the leak immediately:
+
+```text frame="terminal"
+Outer list distinct (shallow)? True
+Nested item shared (shallow)?  True
+Nested item shared (deep)?     False
+Original: CartItem('TEA-01', ¥1500, qty=2)
+Shallow:  CartItem('TEA-01', ¥1500, qty=2) <- LEAKED!
+Deep:     CartItem('TEA-01', ¥1200, qty=2) <- ISOLATED!
+```
+
+<Figure
+  number="5.3"
+  caption="A shallow copy allocates a new outer list but points to the exact same CartItem object—so mutating unit_price corrupts both carts. copy.deepcopy recursively clones the nested CartItem, isolating the snapshot completely."
+>
+  <ShallowVsDeepCopyGraph />
+</Figure>
+
+---
+
+## 5.5 Copy Cost (`O(N)`) & Reference Cycles Conceptually
+
+Two engineering subtleties separate a thoughtful Python engineer from someone who blindly sprinkles `copy.deepcopy()` everywhere:
+
+### 1. Time & Auxiliary Space Cost
+- **Shallow copy** of a list of `k` elements takes **`O(k)` time and `O(k)` auxiliary space**—it only copies `k` pointers, regardless of how deeply nested each element is.
+- **Deep copy** walks the **entire reachable object graph** of size `N` (every nested list, dict, and object attribute), costing **`O(N)` time and `O(N)` auxiliary space**—plus significant Python overhead for recursion and memo bookkeeping!
+- **Engineering rule:** Never deep-copy giant graphs inside tight loops. If elements are **immutable** (such as `int`, `str`, `tuple`, or a `@dataclass(frozen=True)` value object—which you will master in Chapter 11!), a cheap shallow copy is already 100% mutation-safe!
+
+### 2. What About Reference Cycles?
+What if object `A` holds a reference to object `B`, and `B` holds a reference back to `A`? That forms a **reference cycle**.
+
+<CodeFile
+  src="book-01/ch-05/examples/reference_cycle_demo.py"
+  title="reference_cycle_demo.py"
+  mark={[18, 19, 27]}
+/>
+
+Two cool internals handle reference cycles gracefully in Python:
+- **`copy.deepcopy` does NOT crash in an infinite loop:** It maintains an internal `memo` dictionary mapping `id(original) -> clone`. The second time it visits `node_a`, it returns the already-created `cloned_a` from `memo`!
+- **Memory cleanup (GC):** CPython's primary reference counting alone cannot free a cycle (both objects keep each other's refcount at `1`), so Python also runs a periodic **cyclic garbage collector** (`gc` module) that detects unreachable islands of cyclic objects and reclaims them.
+
+---
+
+## 5.6 Chapter Summary & Mastery Check
+
+Before switching to the **Guided Project** tab, verify your understanding of all five Part I foundations from this chapter:
+
+- **Sticky notes:** Why does `b = a; b.append(1)` mutate `a`, whereas `b = [2]` leaves `a` untouched?
+- **`is` vs. `==`:** Why must you always write `if x is None:` instead of `if x == None:`, and why must you *never* write `if total is 1000:`?
+- **Mutable defaults:** When does Python evaluate `items: list[str] = []`, and why does `items: list[str] | None = None` eliminate the bug permanently?
+- **Shallow vs. Deep:** If `cart.items` holds mutable `CartItem` instances, why does `list(cart.items)` fail to isolate price changes?
+- **Cost & Cycles:** What is the complexity of `copy.deepcopy`, how does it survive reference cycles, and why do immutable objects make shallow copies safe?
+
+Ready to build? Open **2. Guided Project** to engineer the **Shopping Cart Snapshot & Diff Tool** and wrap up Part I of Book I!

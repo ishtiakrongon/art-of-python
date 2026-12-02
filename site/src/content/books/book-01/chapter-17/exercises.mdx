@@ -1,0 +1,110 @@
+---
+title: "Chapter 17 Exercises"
+subtitle: "Six problems covering tree recursion, max-heaps, BFS shortest paths, parallel DAG waves, and tie-breaking strategies."
+bookId: "book-01"
+chapterId: "B01-C17"
+chapterNumber: 17
+part: "Part IV — Objects as Data Structures"
+section: "exercises"
+readingTime: "35–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice recursive tree height and rollups, Python max-heap negation, BFS unweighted shortest path, Kahn's algorithm traces, parallel execution waves, and FIFO heap tie-breaking."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Work through these locally in VS Code before reading the Solutions page.
+
+---
+
+### Exercise 1 — Recursive Tree Height & Leaf Count (Basic · Trees)
+
+Using `TreeNode[T]` from `tree_traversals.py`, write two typed recursive functions:
+1. `tree_height[T](root: TreeNode[T]) -> int` — returns the height in edges (`0` for a single leaf node, `1` for a root with leaf children, etc.).
+2. `count_leaves[T](root: TreeNode[T]) -> int` — returns the number of nodes with zero children.
+
+<Hint label="Hint — Check the base case">
+  A node with <code>not root.children</code> is a leaf: its height is <code>0</code> and its leaf count is <code>1</code>. Otherwise, height is <code>1 + max(tree_height(c) for c in root.children)</code>.
+</Hint>
+
+---
+
+### Exercise 2 — Building a Max-Heap With `heapq` (Basic · Priority Heaps)
+
+Python's `heapq` only implements a **min-heap**. Suppose you are building a hotel VIP loyalty dashboard and always need to pop the guest with the **highest** points balance first (breaking ties lexically by `guest_id` ascending).
+
+Write a small class `VipMaxQueue` supporting `push(guest_id: str, points: int)` and `pop() -> tuple[str, int]` in `O(log n)` time using `heapq`.
+
+<Hint label="Hint — Flip the sign of the priority key">
+  Negate <code>points</code> in the heap tuple: push <code>(-points, guest_id)</code>! When popping, negate the popped value back to positive. Notice how <code>guest_id</code> still breaks ties in ascending lexical order.
+</Hint>
+
+---
+
+### Exercise 3 — Shortest Unweighted Path With BFS (Intermediate · Graphs)
+
+Given an adjacency-list graph `graph: dict[str, list[str]]`, write a typed function:
+
+```python
+def shortest_path(
+    graph: dict[str, list[str]], start: str, goal: str
+) -> list[str] | None:
+    ...
+```
+
+Requirements:
+- Return a shortest path (fewest edges) from `start` to `goal` as a list of node IDs (e.g., `["A", "C", "F"]`), or `None` if `goal` is unreachable.
+- If `start == goal`, return `[start]`.
+- Must run in **`O(V + E)`** time using `collections.deque` and a `parent: dict[str, str | None]` map (do **not** copy entire path lists into every queue entry!).
+
+<Hint label="Hint — Reconstruct backwards from parent pointers">
+  Store <code>{'parent: dict[str, str | None] = {start: None}'}</code>. Whenever you discover an unvisited neighbor, set <code>parent[neighbor] = node</code> and append <code>neighbor</code> to the deque. Once <code>node == goal</code>, walk backwards through <code>parent</code> and reverse!
+</Hint>
+
+---
+
+### Exercise 4 — Trace Kahn's + Min-Heap by Hand (Intermediate · Tracing)
+
+Suppose a `TaskScheduler` has four tasks:
+- `A` (`priority=3`), `B` (`priority=1`), `C` (`priority=1`), `D` (`priority=2`)
+- Dependencies: `B` depends on `A`; `C` depends on `A`; `D` has no dependencies.
+
+1. Write down the initial `in_degree` dictionary and initial `ready_heap`.
+2. Trace every `heappop` and `heappush` step to predict the exact final execution order.
+3. Explain why `D` (`priority=2`) runs **before** `B` (`priority=1`)!
+
+<Hint label="Hint — Only in_degree == 0 tasks enter the heap">
+  Can <code>B</code> enter <code>ready_heap</code> before <code>A</code> finishes? Compare the initial ready set <code>{'{A, D}'}</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Parallel Execution Waves (Challenging · DAG Scheduling)
+
+Implement `parallel_waves(self) -> list[list[ScheduledTask]]` on `TaskScheduler` so each wave contains all tasks whose prerequisites were satisfied in earlier waves (sorted by `(task.priority, task.task_id)` inside each wave).
+
+Example on the Guided Project graph (`T-01`, `T-02`, `T-03`, `T-04`, `T-05`):
+- Wave 1: `[T-02, T-01]` (both start immediately!)
+- Wave 2: `[T-03, T-04]` (unlocked after `T-01`)
+- Wave 3: `[T-05]` (unlocked after `T-02`, `T-03`, `T-04`)
+
+Raise `CycleError` if any tasks remain unscheduled.
+
+<Hint label="Hint — Process one full snapshot of ready nodes per wave">
+  Keep a list <code>current_wave</code> of all nodes currently at <code>in_degree == 0</code>. Sort it by <code>(task.priority, task.task_id)</code>, collect all newly unlocked nodes into <code>next_wave</code>, and repeat until <code>current_wave</code> is empty.
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: Lexical vs. Arrival-Order (FIFO) Tie-Breaking (Challenging · Design)
+
+In `TaskScheduler`, we broke equal-priority ties by `task_id` (`(task.priority, task.task_id)`).
+1. Imagine instead a live hotel support queue where tickets arrive dynamically over time with IDs like `"T-99"`, `"T-100"`, `"T-101"` — why does lexical string sorting on `"T-100" < "T-99"` surprise operators, and how does `itertools.count()` fix equal-priority tie-breaking into true **FIFO arrival order**?
+2. Write the 5-line adjustment showing how `self._seq = itertools.count()` works inside a priority queue class.
+
+---
+
+<Callout kind="checkpoint" title="Done Solving?">
+  Compare your implementations and traces against <a href="/book-01/chapter-17/solutions/"><strong>4. Solutions</strong></a>.
+</Callout>

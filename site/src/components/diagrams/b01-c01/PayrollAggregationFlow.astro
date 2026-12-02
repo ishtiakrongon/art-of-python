@@ -1,0 +1,73 @@
+---
+---
+<svg viewBox="0 0 820 314" width="820" height="314" role="img" aria-labelledby="f14-title f14-desc">
+  <title id="f14-title">Payroll Batch Aggregation Pipeline</title>
+  <desc id="f14-desc">Visual flow of shift_staff list containing three Employee objects (Hana with overtime, Kenji regular, Yuki zero-hours) passing through calculate_pay() into the total_payroll accumulator, yielding 27,800 yen in O(n) linear time.</desc>
+  <defs>
+    <marker id="arr-f14" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f14-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Column headers -->
+  <text x="122" y="26" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-muted)">LIST OF OBJECTS (n = 3)</text>
+  <text x="412" y="26" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-muted)">PER-OBJECT RULE EVALUATION</text>
+  <text x="706" y="26" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-muted)">RUNNING TOTAL</text>
+
+  <!-- Row 1: Hana (Overtime) -->
+  <rect x="14" y="42" width="216" height="66" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="28" y="65" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-ink)">[0] Hana Sato</text>
+  <text x="28" y="86" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">¥1,600/h · 10h · +¥1,200</text>
+  <line x1="230" y1="75" x2="262" y2="75" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f14)" />
+
+  <rect x="270" y="42" width="286" height="66" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.3" />
+  <text x="284" y="64" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">OVERTIME PATH (8h + 2h OT)</text>
+  <text x="284" y="86" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">12,800 + 4,000 + 1,200 = <tspan font-weight="700">¥18,000</tspan></text>
+  <line x1="556" y1="75" x2="594" y2="75" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f14-em)" />
+
+  <rect x="602" y="48" width="204" height="54" rx="10" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="704" y="70" text-anchor="middle" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">0 + 18,000</text>
+  <text x="704" y="91" text-anchor="middle" font-family="var(--font-mono)" font-size="13" font-weight="800" fill="var(--svg-ink)">total = ¥18,000</text>
+
+  <!-- Row 2: Kenji (Regular) -->
+  <rect x="14" y="124" width="216" height="66" rx="10" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="28" y="147" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-ink)">[1] Kenji Mori</text>
+  <text x="28" y="168" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">¥1,500/h ·  6h · +¥800</text>
+  <line x1="230" y1="157" x2="262" y2="157" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f14)" />
+
+  <rect x="270" y="124" width="286" height="66" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.3" />
+  <text x="284" y="146" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">REGULAR SHIFT (6h + 0h OT)</text>
+  <text x="284" y="168" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">9,000 + 0 + 800 = <tspan font-weight="700">¥9,800</tspan></text>
+  <line x1="556" y1="157" x2="594" y2="157" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f14-em)" />
+
+  <rect x="602" y="130" width="204" height="54" rx="10" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="704" y="152" text-anchor="middle" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">18,000 + 9,800</text>
+  <text x="704" y="173" text-anchor="middle" font-family="var(--font-mono)" font-size="13" font-weight="800" fill="var(--svg-ink)">total = ¥27,800</text>
+
+  <!-- Row 3: Yuki (Zero hours guard) -->
+  <rect x="14" y="206" width="216" height="66" rx="10" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="28" y="229" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-ink)">[2] Yuki Tanaka</text>
+  <text x="28" y="250" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">¥1,800/h ·  0h · +¥1,000</text>
+  <line x1="230" y1="239" x2="262" y2="239" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f14)" />
+
+  <rect x="270" y="206" width="286" height="66" rx="10" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3" />
+  <text x="284" y="228" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-amber)">ZERO-HOUR GUARD (0h)</text>
+  <text x="284" y="250" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">No shift → allowance skipped = <tspan font-weight="700">¥0</tspan></text>
+  <line x1="556" y1="239" x2="594" y2="239" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f14-em)" />
+
+  <rect x="602" y="212" width="204" height="54" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="2" />
+  <text x="704" y="234" text-anchor="middle" font-family="var(--font-mono)" font-size="11" fill="var(--svg-emerald)">27,800 + 0 (final)</text>
+  <text x="704" y="255" text-anchor="middle" font-family="var(--font-mono)" font-size="14" font-weight="800" fill="var(--svg-emerald)">TOTAL = ¥27,800</text>
+
+  <!-- Vertical accumulator connectors -->
+  <line x1="704" y1="102" x2="704" y2="128" stroke="var(--svg-border)" stroke-width="2" stroke-dasharray="3 3" />
+  <line x1="704" y1="184" x2="704" y2="210" stroke="var(--svg-border)" stroke-width="2" stroke-dasharray="3 3" />
+
+  <!-- Complexity footer -->
+  <text x="410" y="300" text-anchor="middle" font-family="var(--font-body)" font-size="12" font-weight="600" fill="var(--svg-muted)">
+    Each Employee runs fixed-cost arithmetic O(1); aggregating n employees performs one linear pass O(n) with O(1) extra memory.
+  </text>
+</svg>

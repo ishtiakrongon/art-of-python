@@ -1,0 +1,125 @@
+---
+import { getBook, groupChaptersByPart } from '@/data/books';
+
+interface Props {
+  bookId: string;
+  currentPath: string;
+}
+
+const { bookId, currentPath } = Astro.props;
+const book = getBook(bookId);
+const grouped = groupChaptersByPart(book.chapters);
+
+const norm = (p: string) => p.replace(/\/+$/, '') || '/';
+const active = norm(currentPath);
+---
+
+<nav aria-label={`${book.title} chapters`}>
+  <a class="sidebar-book-title" href={`/${book.slug}/`}>
+    {book.roman}: {book.title}
+  </a>
+  <p class="sidebar-book-sub">{book.subtitle}</p>
+
+  <div class="sidebar-group">
+    <p class="sidebar-group-label">Start Here</p>
+    <ul class="sidebar-list">
+      <li>
+        <a
+          class="sidebar-link"
+          href={`/${book.slug}/`}
+          aria-current={active === `/${book.slug}` ? 'page' : undefined}
+        >
+          <span class="ch-num">00</span>
+          <span>Book Overview & Syllabus</span>
+        </a>
+      </li>
+      <li>
+        <a
+          class="sidebar-link"
+          href={`/${book.slug}/preface/`}
+          aria-current={active === `/${book.slug}/preface` ? 'page' : undefined}
+        >
+          <span class="ch-num">★</span>
+          <span>Preface: Local Workshop</span>
+        </a>
+      </li>
+    </ul>
+  </div>
+
+  {[...grouped.entries()].map(([partName, chapters]) => (
+    <div class="sidebar-group">
+      <p class="sidebar-group-label">{partName}</p>
+      <ul class="sidebar-list">
+        {chapters.map((ch) => {
+          const chBase = `/${book.slug}/${ch.slug}`;
+          const isCurrentChapter = active === chBase || active.startsWith(`${chBase}/`);
+          const numStr = String(ch.number).padStart(2, '0');
+
+          if (ch.status === 'planned') {
+            return (
+              <li>
+                <span class="sidebar-planned" title="Upcoming chapter">
+                  <span class="ch-num">{numStr}</span>
+                  <span>{ch.title}</span>
+                </span>
+              </li>
+            );
+          }
+
+          return (
+            <li>
+              <a
+                class="sidebar-link"
+                href={`${chBase}/`}
+                aria-current={active === chBase ? 'page' : undefined}
+              >
+                <span class="ch-num">{numStr}</span>
+                <span>{ch.title}</span>
+              </a>
+              {isCurrentChapter && (
+                <ul class="sidebar-sublist">
+                  <li>
+                    <a
+                      class="sidebar-sublink"
+                      href={`${chBase}/`}
+                      aria-current={active === chBase ? 'page' : undefined}
+                    >
+                      1. Theory & Diagrams
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      class="sidebar-sublink"
+                      href={`${chBase}/project/`}
+                      aria-current={active === `${chBase}/project` ? 'page' : undefined}
+                    >
+                      2. Guided Project
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      class="sidebar-sublink"
+                      href={`${chBase}/exercises/`}
+                      aria-current={active === `${chBase}/exercises` ? 'page' : undefined}
+                    >
+                      3. Exercises
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      class="sidebar-sublink"
+                      href={`${chBase}/solutions/`}
+                      aria-current={active === `${chBase}/solutions` ? 'page' : undefined}
+                    >
+                      4. Solutions
+                    </a>
+                  </li>
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  ))}
+</nav>

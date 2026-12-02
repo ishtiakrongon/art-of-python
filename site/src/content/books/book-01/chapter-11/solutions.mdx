@@ -1,0 +1,164 @@
+---
+title: "Chapter 11 Solutions"
+subtitle: "Annotated reference answers, verified code, and design explanations for all six Chapter 11 exercises."
+bookId: "book-01"
+chapterId: "B01-C11"
+chapterNumber: 11
+part: "Part III — Modern Typed Python & The Data Model"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 11: dataclass equality/hashing trace, MenuItem bug fixes, DateRange value object, price-locked OrderLineSnapshot, top_category, and Entity vs. Value Object classification."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Check your invariants first">
+  Focus on whether your types prevent impossible states at construction time, stay hashable when immutable, and avoid shared mutable defaults.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand
+
+**Exact output:**
+
+```text frame="terminal"
+c1 == c3: True
+c1 == c2: False
+Unique coupons: 2
+u1 == u2: True
+```
+
+**Why:**
+- `c1` and `c3` have identical field values `("WELCOME10", 10)`, so `c1 == c3` is `True` and `hash(c1) == hash(c3)`.
+- `replace(c1, percent_off=15)` produces a new `Coupon("WELCOME10", 15)` without mutating `c1`, so `{c1, c2, c3}` collapses `c1` and `c3` into one entry → `2` unique items.
+- `Customer` marks `name` with `field(compare=False)`, so `u1 == u2` compares only `customer_id` (`"C-01" == "C-01"` → `True`).
+
+---
+
+### Solution 2 — Bug Hunt
+
+The three bugs in `buggy_menu.py` were:
+1. **`allergens: list[str] = []`:** Rejected immediately at class creation with `ValueError: mutable default <class 'list'> for field allergens is not allowed`.
+2. **Shallow immutability & unhashability:** Even with `default_factory=list`, a `list` inside a `frozen=True` class can still be mutated in place and causes `hash(item)` to raise `TypeError`. Using `tuple[str, ...] = ()` solves both issues cleanly!
+3. **`self.name = self.name.strip()` inside frozen `__post_init__`:** Raises `FrozenInstanceError`. Use `object.__setattr__(self, "name", self.name.strip())`.
+
+```python title="fixed_menu.py"
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class MenuItem:
+    name: str
+    price_yen: int
+    allergens: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        cleaned = self.name.strip()
+        if not cleaned:
+            raise ValueError("name must not be blank.")
+        if self.price_yen < 0:
+            raise ValueError("Price must be non-negative.")
+        object.__setattr__(self, "name", cleaned)
+```
+
+---
+
+### Solution 3 — `DateRange` Value Object
+
+```python title="date_range.py"
+from dataclasses import dataclass
+from datetime import date
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DateRange:
+    start: date
+    end: date
+
+    def __post_init__(self) -> None:
+        if self.end < self.start:
+            raise ValueError("end date cannot precede start date.")
+
+    def nights(self) -> int:
+        return (self.end - self.start).days
+
+    def overlaps(self, other: DateRange) -> bool:
+        return self.start < other.end and other.start < self.end
+```
+
+Notice how cleanly back-to-back stays work: `[May 1, May 3)` and `[May 3, May 5)` evaluate `May 1 < May 5 and May 3 < May 3` → `False` (no overlap!).
+
+---
+
+### Solution 4 — Price-Locked Order Snapshots
+
+When `OrderLine` holds a reference to a mutable `Product`, aliasing means `product.unit_price = Price(2500)` silently mutates the historical order's computed total. Freezing the purchased attributes into an immutable snapshot eliminates that aliasing bug:
+
+```python title="order_snapshot.py"
+from dataclasses import dataclass
+from catalog import Price, Product
+
+
+@dataclass(frozen=True, slots=True)
+class OrderLineSnapshot:
+    sku: str
+    product_name: str
+    category: str
+    unit_price: Price
+    quantity: int
+
+    def __post_init__(self) -> None:
+        if self.quantity <= 0:
+            raise ValueError("quantity must be positive.")
+
+    @classmethod
+    def from_product(
+        cls, product: Product, quantity: int
+    ) -> OrderLineSnapshot:
+        return cls(
+            sku=product.sku,
+            product_name=product.name,
+            category=product.category,
+            unit_price=product.unit_price,
+            quantity=quantity,
+        )
+
+    def line_total(self) -> Price:
+        return self.unit_price.scale(self.quantity)
+```
+
+---
+
+### Solution 5 — `unique_skus` & `top_category`
+
+```python title="order_queries.py"
+from catalog import Order, totals_by_category
+
+
+def unique_skus(order: Order) -> frozenset[str]:
+    return frozenset(line.product.sku for line in order.lines)
+
+
+def top_category(order: Order) -> str | None:
+    totals = totals_by_category(order)
+    if not totals:
+        return None
+    best_cat, _ = min(totals.items(), key=lambda pair: (-pair[1], pair[0]))
+    return best_cat
+```
+
+**Complexity:**
+- **Time:** **`O(n + c)`** = **`O(n)`** (one pass over `n` lines to aggregate categories in expected `O(1)` per hash lookup, plus one pass over `c <= n` categories to find the maximum with deterministic alphabetical tie-breaking).
+- **Auxiliary space:** **`O(c)`** for the category totals dictionary.
+
+---
+
+### Solution 6 — Entity vs. Value Object Classification
+
+1. **`PostalAddress` → Value Object** (`@dataclass(frozen=True, slots=True, kw_only=True)`). Defined purely by its address components; if a customer moves, you assign a new `PostalAddress` rather than mutating historical invoices.
+2. **`InventoryBatch` → Entity** (`@dataclass(slots=True)` with `lot_id` compared and `remaining_qty: int = field(compare=False)`). Tracked by its lot number while its remaining quantity mutates over time.
+3. **`GeoCoordinate` → Value Object** (`@dataclass(frozen=True, slots=True)`). Pure `(lat, lon)` value with no identity; immutability makes it safe as a cache key.
+4. **`SupportTicket` → Entity** (`@dataclass(slots=True)` with `ticket_id` compared and mutable fields including `comments: list[str] = field(default_factory=list, compare=False)`). Evolves through an entire lifecycle under one stable ticket ID.
+5. **`EmailAddress` → Value Object** (`@dataclass(frozen=True, slots=True)` with normalization in `__post_init__`). Two instances wrapping `"hana@example.com"` represent the exact same address and belong safely in sets and dict keys.

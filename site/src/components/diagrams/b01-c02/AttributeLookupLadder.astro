@@ -1,0 +1,68 @@
+---
+---
+<svg viewBox="0 0 800 348" width="800" height="348" role="img" aria-labelledby="f02-2-title f02-2-desc">
+  <title id="f02-2-title">The Python Attribute Lookup Ladder</title>
+  <desc id="f02-2-desc">Step-by-step vertical lookup flow for obj.attr: first check obj.__dict__ (hit returns immediately), if missed climb to Class.__dict__ (hit returns class attribute or bound method), if missed across base classes raise AttributeError.</desc>
+  <defs>
+    <marker id="arr-f02-2-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f02-2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="arr-f02-2-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- Left Query Box -->
+  <rect x="18" y="48" width="166" height="64" rx="12" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="101" y="74" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-accent)">ATTRIBUTE READ</text>
+  <text x="101" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-ink)">hana.attr</text>
+
+  <line x1="184" y1="80" x2="226" y2="80" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f02-2-acc)" />
+
+  <!-- Rung 1: Instance __dict__ -->
+  <rect x="234" y="24" width="270" height="110" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <rect x="234" y="24" width="270" height="30" rx="12" fill="var(--svg-accent-soft)" />
+  <rect x="234" y="42" width="270" height="12" fill="var(--svg-accent-soft)" />
+  <text x="369" y="44" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">1. CHECK INSTANCE: hana.__dict__</text>
+  <text x="250" y="75" font-family="var(--font-mono)" font-size="11.2" fill="var(--svg-ink)">"name":       "Hana Sato"</text>
+  <text x="250" y="95" font-family="var(--font-mono)" font-size="11.2" fill="var(--svg-ink)">"student_id": "S-101"</text>
+  <text x="250" y="115" font-family="var(--font-mono)" font-size="11.2" fill="var(--svg-ink)">"scores":     [94, 88, 91]</text>
+
+  <!-- Hit 1 -->
+  <line x1="504" y1="80" x2="564" y2="80" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f02-2-em)" />
+  <text x="534" y="72" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-emerald)">FOUND</text>
+  <rect x="572" y="44" width="210" height="72" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="677" y="70" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-emerald)">hana.scores</text>
+  <text x="677" y="92" text-anchor="middle" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">Returns [94, 88, 91] directly</text>
+
+  <!-- Miss 1 -> Rung 2 -->
+  <line x1="369" y1="134" x2="369" y2="168" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#arr-f02-2-acc)" />
+  <text x="412" y="155" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-amber)">NOT FOUND → FALL BACK</text>
+
+  <!-- Rung 2: Class __dict__ -->
+  <rect x="234" y="174" width="270" height="96" rx="12" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <rect x="234" y="174" width="270" height="30" rx="12" fill="var(--svg-violet-soft)" />
+  <rect x="234" y="192" width="270" height="12" fill="var(--svg-violet-soft)" />
+  <text x="369" y="194" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-violet)">2. CHECK CLASS: Student.__dict__</text>
+  <text x="250" y="224" font-family="var(--font-mono)" font-size="11.2" fill="var(--svg-ink)">"passing_score": 60</text>
+  <text x="250" y="244" font-family="var(--font-mono)" font-size="11.2" fill="var(--svg-ink)">"school_name":   "Sakura Academy"</text>
+  <text x="250" y="262" font-family="var(--font-mono)" font-size="11.2" fill="var(--svg-ink)">"average":       &lt;function&gt;</text>
+
+  <!-- Hit 2 -->
+  <line x1="504" y1="222" x2="564" y2="222" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f02-2-em)" />
+  <text x="534" y="214" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-emerald)">FOUND</text>
+  <rect x="572" y="186" width="210" height="72" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="677" y="212" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-emerald)">hana.passing_score</text>
+  <text x="677" y="234" text-anchor="middle" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">Returns 60 (shared policy)</text>
+
+  <!-- Miss 2 -> Error -->
+  <line x1="369" y1="270" x2="369" y2="294" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-f02-2-rose)" />
+  <text x="412" y="287" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-rose)">STILL MISSING (incl. base classes)</text>
+
+  <!-- Rung 3: AttributeError -->
+  <rect x="234" y="300" width="270" height="36" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.6" />
+  <text x="369" y="323" text-anchor="middle" font-family="var(--font-mono)" font-size="11.8" font-weight="700" fill="var(--svg-rose)">3. Raise AttributeError</text>
+</svg>

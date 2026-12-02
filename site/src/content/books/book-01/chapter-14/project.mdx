@@ -1,0 +1,216 @@
+---
+title: "Chapter 14 Project: Streaming Inventory CSV Processor"
+subtitle: "Build a fault-tolerant, O(1)-row-memory CSV streaming pipeline with a custom Context Manager, lazy generator validation, and tmp_path pytest tests."
+bookId: "book-01"
+chapterId: "B01-C14"
+chapterNumber: 14
+part: "Part III — Modern Typed Python & The Data Model"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project building ManagedCsvReader, lazy stream_valid_items generator, single-pass summarize_inventory, and automated tmp_path pytest verification."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+Your warehouse receives daily CSV inventory exports that may contain hundreds of thousands of rows—plus occasional malformed entries (blank SKUs, non-numeric quantities, negative prices). You will build the **Streaming Inventory CSV Processor** to summarize stock value safely without loading the file into RAM.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | `ManagedCsvReader(path: Path)` is a custom **Context Manager** (`__enter__`, `__exit__`, `__iter__`) wrapping `path.open(..., encoding="utf-8", newline="")` + `csv.DictReader`, guaranteeing file closure even on exceptions. |
+| **R2** | `stream_valid_items(rows, issues=...)` is a **lazy generator** (`yield InventoryItem(...)`) that validates each row on the fly and records malformed rows as `RowIssue(row_number, reason)` without aborting the stream. |
+| **R3** | `summarize_inventory(csv_path: Path) -> InventorySummary` aggregates valid row counts, total units, total yen value, and category subtotals in **one streaming pass**—never materializing all rows into a list. |
+| **R4** | `render_inventory_report(summary)` formats an aligned summary table plus a list of skipped line numbers and reasons. |
+| **R5** | Verify everything automatically using pytest's **`tmp_path`** fixture, including proving file handles close on mid-stream exceptions. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch14_inventory
+cd D:\python-practice\ch14_inventory
+```
+
+Create `inventory_stream.py` and `test_inventory_stream.py`.
+
+---
+
+## Milestone 1: `ManagedCsvReader` Context Manager
+
+**Goal:** Build the class-based Context Manager backed by `pathlib.Path`, tracking `self.closed` and returning `False` from `__exit__` so real errors propagate after closing the file.
+
+<CodeFile
+  src="book-01/ch-14/project/m1_managed_reader.py"
+  title="inventory_stream.py (Milestone 1)"
+  mark={[11, 20, 26, 31]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python inventory_stream.py
+```
+
+Expected output:
+
+```text frame="terminal"
+SKU-1 -> Mug x 4
+SKU-2 -> Kettle x 2
+Reader closed? True
+```
+
+---
+
+## Milestone 2: Lazy Generator Validating & Filtering Rows
+
+**Goal:** Add frozen `InventoryItem` and `RowIssue` dataclasses plus the lazy `stream_valid_items` generator that yields valid records one at a time while recording malformed rows cleanly.
+
+<CodeFile
+  src="book-01/ch-14/project/m2_lazy_validator.py"
+  title="inventory_stream.py (Milestone 2)"
+  ins={[25, 30, 49]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python inventory_stream.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Valid items: 1 | Issues: 1
+```
+
+---
+
+## Milestone 3: Single-Pass Streaming Summary
+
+**Goal:** Connect `ManagedCsvReader` → `stream_valid_items` → `summarize_inventory` so every row flows through memory once and is immediately discarded after updating `InventorySummary`.
+
+<CodeFile
+  src="book-01/ch-14/project/m3_streaming_summary.py"
+  title="inventory_stream.py (Milestone 3)"
+  ins={[90, 92, 93]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python inventory_stream.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Valid: 2 | Total: ¥50,600
+```
+
+---
+
+## Milestone 4: Complete Streaming Inventory Processor & Report
+
+**Goal:** Add `render_inventory_report(summary)` and a self-cleaning `main()` demo using `tempfile.TemporaryDirectory()` + `Path` with realistic valid and malformed rows.
+
+<CodeFile
+  src="book-01/ch-14/project/inventory_stream.py"
+  title="inventory_stream.py (Complete Reference)"
+  ins={[125, 145]}
+/>
+
+Run the finished script:
+
+```powershell title="PowerShell"
+uv run python inventory_stream.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+STREAMING INVENTORY SUMMARY
+----------------------------------------------
+Valid SKUs processed:  4
+Malformed rows skipped: 2
+Total units in stock:  45
+Total inventory value: ¥108,200
+----------------------------------------------
+  Category Apparel     : ¥   25,600
+  Category Coffee      : ¥   29,000
+  Category Kitchen     : ¥   53,600
+----------------------------------------------
+Skipped Rows:
+  Line 4: Non-integer quantity or price
+  Line 6: Missing required text field
+```
+
+Verify the stock math by hand:
+- **Kitchen:** `(12 × 1800) + (5 × 6400) = 21,600 + 32,000 = ¥53,600`
+- **Coffee:** `20 × 1450 = ¥29,000` (lines 4 and 6 skipped cleanly!)
+- **Apparel:** `8 × 3200 = ¥25,600`
+- **Grand Total:** `53,600 + 29,000 + 25,600 = ¥108,200` across `12 + 5 + 20 + 8 = 45` units.
+
+---
+
+## Step 5: Automated Verification With `pytest` & `tmp_path`
+
+Create `test_inventory_stream.py` beside `inventory_stream.py`:
+
+```python title="test_inventory_stream.py"
+from pathlib import Path
+
+import pytest
+from inventory_stream import ManagedCsvReader, summarize_inventory
+
+
+def test_reader_closes_even_on_exception(tmp_path: Path) -> None:
+    csv_file = tmp_path / "items.csv"
+    csv_file.write_text(
+        "sku,name,category,quantity,unit_price_yen\n"
+        "SKU-1,Mug,Kitchen,2,1800\n",
+        encoding="utf-8",
+    )
+    reader = ManagedCsvReader(csv_file)
+    with pytest.raises(RuntimeError), reader as rows:
+        _ = next(iter(rows))
+        raise RuntimeError("mid-stream failure")
+    assert reader.closed is True
+
+
+def test_summarize_skips_malformed_and_sums_valid(tmp_path: Path) -> None:
+    csv_file = tmp_path / "warehouse.csv"
+    csv_file.write_text(
+        "sku,name,category,quantity,unit_price_yen\n"
+        "sku-101,Ceramic Mug,Kitchen,12,1800\n"
+        "sku-bad,Bad,Coffee,NaN,1000\n"
+        "sku-204,House Roast,Coffee,10,1450\n",
+        encoding="utf-8",
+    )
+    summary = summarize_inventory(csv_file)
+    assert summary.valid_rows == 2
+    assert len(summary.issues) == 1
+    assert summary.total_value_yen == 36100
+    assert summary.value_by_category == {"Kitchen": 21600, "Coffee": 14500}
+```
+
+<Callout kind="checkpoint" title="Why tmp_path Is Essential for File Tests">
+  Pytest's built-in <code>tmp_path</code> fixture gives every test function an isolated, automatically cleaned temporary <code>pathlib.Path</code> directory—so tests never collide or leave junk files in your repo!
+</Callout>
+
+Run checks:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Write a lazy **`chunked[T](iterable: Iterable[T], size: int) -> Iterator[list[T]]`** generator (or use Python 3.12+ `itertools.batched`) and add a streaming `export_category_csv(source: Path, dest: Path, category: str) -> int` function that opens **two** files safely in a single `with` statement (`with ManagedCsvReader(source) as rows, dest.open("w", ...) as out:`) to stream matching items directly from input CSV to output CSV without ever holding more than one row in memory!

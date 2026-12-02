@@ -1,0 +1,94 @@
+---
+---
+<svg viewBox="0 0 800 416" width="800" height="416" role="img" aria-labelledby="f06-1-title f06-1-desc">
+  <title id="f06-1-title">UML Relationship Field Guide: Dependency, Association, Aggregation, and Composition</title>
+  <desc id="f06-1-desc">Four-panel field guide contrasting UML notation, Python code idioms, and object lifecycle ownership across Dependency, Association, Aggregation, and Composition.</desc>
+  <defs>
+    <marker id="arr-f06-1-open" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="var(--svg-accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+    <marker id="arr-f06-1-open-em" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="var(--svg-emerald)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+  </defs>
+
+  <!-- CARD 1: DEPENDENCY (Top Left) -->
+  <rect x="14" y="14" width="378" height="186" rx="14" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <rect x="28" y="26" width="212" height="24" rx="12" fill="var(--svg-accent-soft)" />
+  <text x="40" y="42" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">1. DEPENDENCY · "uses temporarily"</text>
+
+  <rect x="28" y="64" width="110" height="36" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="83" y="86" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">Room</text>
+
+  <line x1="138" y1="82" x2="218" y2="82" stroke="var(--svg-accent)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr-f06-1-open)" />
+  <text x="178" y="74" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-muted)">uses</text>
+
+  <rect x="224" y="64" width="154" height="36" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="301" y="86" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">CleaningStandard</text>
+
+  <rect x="28" y="112" width="350" height="74" rx="9" fill="var(--svg-card-alt)" />
+  <text x="40" y="132" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">def estimate_minutes(self, std: CleaningStandard):</text>
+  <text x="40" y="152" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-muted)">• Passed as a method parameter; never stored on self</text>
+  <text x="40" y="172" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-muted)">• Lifecycles are completely independent (weakest coupling)</text>
+
+  <!-- CARD 2: ASSOCIATION (Top Right) -->
+  <rect x="408" y="14" width="378" height="186" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <rect x="422" y="26" width="218" height="24" rx="12" fill="var(--svg-emerald-soft)" />
+  <text x="434" y="42" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">2. ASSOCIATION · "knows about"</text>
+
+  <rect x="422" y="64" width="130" height="36" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="487" y="86" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">CleaningTask</text>
+
+  <line x1="552" y1="82" x2="634" y2="82" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f06-1-open-em)" />
+  <text x="593" y="74" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-muted)">assignee (1)</text>
+
+  <rect x="640" y="64" width="132" height="36" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="706" y="86" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">StaffMember</text>
+
+  <rect x="422" y="112" width="350" height="74" rx="9" fill="var(--svg-card-alt)" />
+  <text x="434" y="132" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">self.assignee = assignee  # stored peer reference</text>
+  <text x="434" y="152" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-muted)">• Long-lived reference to an existing peer object</text>
+  <text x="434" y="172" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-muted)">• Deleting the task does NOT delete the StaffMember</text>
+
+  <!-- CARD 3: AGGREGATION (Bottom Left) -->
+  <rect x="14" y="214" width="378" height="188" rx="14" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <rect x="28" y="226" width="268" height="24" rx="12" fill="var(--svg-amber-soft)" />
+  <text x="40" y="242" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-amber)">3. AGGREGATION · "has-a, independent"</text>
+
+  <rect x="28" y="264" width="124" height="36" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="90" y="286" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">ShiftRoster</text>
+
+  <!-- Hollow diamond at whole end -->
+  <polygon points="152,282 164,274 176,282 164,290" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="2" />
+  <line x1="176" y1="282" x2="238" y2="282" stroke="var(--svg-amber)" stroke-width="2" />
+  <text x="208" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-amber)">0..*</text>
+
+  <rect x="238" y="264" width="140" height="36" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="308" y="286" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">StaffMember</text>
+
+  <rect x="28" y="312" width="350" height="76" rx="9" fill="var(--svg-card-alt)" />
+  <text x="40" y="332" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">roster.add_member(hana)  # created outside</text>
+  <text x="40" y="352" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-muted)">• Hollow diamond = whole groups shared parts</text>
+  <text x="40" y="372" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-muted)">• Parts outlive the container &amp; can join other rosters</text>
+
+  <!-- CARD 4: COMPOSITION (Bottom Right) -->
+  <rect x="408" y="214" width="378" height="188" rx="14" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <rect x="422" y="226" width="262" height="24" rx="12" fill="var(--svg-violet-soft)" />
+  <text x="434" y="242" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-violet)">4. COMPOSITION · "owns lifecycle"</text>
+
+  <rect x="422" y="264" width="130" height="36" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="487" y="286" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">CleaningOrder</text>
+
+  <!-- Filled diamond at whole end -->
+  <polygon points="552,282 564,274 576,282 564,290" fill="var(--svg-violet)" stroke="var(--svg-violet)" stroke-width="2" />
+  <line x1="576" y1="282" x2="634" y2="282" stroke="var(--svg-violet)" stroke-width="2" />
+  <text x="605" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-violet)">1..*</text>
+
+  <rect x="634" y="264" width="138" height="36" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="703" y="286" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">ChecklistStep</text>
+
+  <rect x="422" y="312" width="350" height="76" rx="9" fill="var(--svg-card-alt)" />
+  <text x="434" y="332" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">self._steps = [ChecklistStep(lbl) for lbl in ...]</text>
+  <text x="434" y="352" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-muted)">• Filled diamond = whole creates &amp; exclusively owns parts</text>
+  <text x="434" y="372" font-family="var(--font-body)" font-size="11.5" fill="var(--svg-muted)">• Parts have no meaningful existence outside the whole</text>
+</svg>

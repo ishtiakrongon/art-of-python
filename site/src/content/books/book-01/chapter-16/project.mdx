@@ -1,0 +1,223 @@
+---
+title: "Chapter 16 Project: Command-History Undo/Redo Text Editor"
+subtitle: "Build a typed, invariant-safe dual-stack Undo/Redo text editor from scratch across three clean milestones."
+bookId: "book-01"
+chapterId: "B01-C16"
+chapterNumber: 16
+part: "Part IV — Objects as Data Structures"
+section: "project"
+readingTime: "20 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project: build a generic Stack[T] ADT, immutable EditCommand snapshots, and a full dual-stack TextEditor with branch invalidation and pytest verification."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Command-History Undo/Redo Text Editor** (`editor.py`), a pure standard-library Python module that demonstrates how clean ADTs turn tricky stateful interactions into rock-solid, easily tested code.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Implement a generic `Stack[T]` ADT using PEP 695 syntax (`push`, `pop`, `peek`, `clear`, `is_empty`, `__len__`, `__bool__`) raising `IndexError` on empty `pop`/`peek`. |
+| **R2** | Represent each edit as an immutable `EditCommand` value object (`@dataclass(frozen=True, slots=True)`) storing `label`, `before`, and `after`. |
+| **R3** | Implement `TextEditor` supporting `insert(snippet)` and `delete_last(count)`. Reject empty inserts, non-positive delete counts, or deletes exceeding document length with `ValueError` **without mutating state or history**. |
+| **R4** | Support multi-step `undo()` and `redo()` in `O(1)` stack time, raising `IndexError` when the corresponding stack is empty. |
+| **R5** | **Branch Invalidation:** Any new edit (`insert` or `delete_last`) after one or more `undo()` calls MUST clear `_redo_stack` immediately. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch16_editor
+cd D:\python-practice\ch16_editor
+```
+
+Workspace layout:
+
+```text frame="none"
+ch16_editor/
+  editor.py         # Evolving implementation (Milestones 1 -> 3)
+  test_editor.py    # Automated pytest suite
+```
+
+---
+
+## Milestone 1: Encapsulate the Generic `Stack[T]` ADT
+
+**Goal:** Build and verify the standalone `Stack[T]` container before touching any editor logic.
+
+<CodeFile
+  src="book-01/ch-16/project/m1_stack_adt.py"
+  title="editor.py (Milestone 1)"
+  mark={[6, 15, 20, 25]}
+/>
+
+Run Milestone 1:
+
+```powershell title="PowerShell"
+uv run python editor.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Top: Draft v2 | Size: 2
+Popped: Draft v2 | Now top: Draft v1
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice that <code>Stack[T]</code> knows <em>nothing</em> about text editing. That clean separation means the exact same generic stack works for <code>Stack[EditCommand]</code>, <code>Stack[str]</code>, or <code>Stack[int]</code>—and Pyright statically checks every single push and pop!
+</Callout>
+
+---
+
+## Milestone 2: Immutable `EditCommand` Snapshots & Single-Stack Undo
+
+**Goal:** Pair `Stack[EditCommand]` with an immutable frozen dataclass so every mutation records exact `before` and `after` states.
+
+<CodeFile
+  src="book-01/ch-16/project/m2_edit_commands.py"
+  title="editor.py (Milestone 2)"
+  ins={[38, 39, 47, 59, 70]}
+/>
+
+Run Milestone 2:
+
+```powershell title="PowerShell"
+uv run python editor.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Current: 'Room 302: Fresh linens'
+Undid insert('Fresh linens') -> 'Room 302: '
+```
+
+Why store immutable `EditCommand` objects (`frozen=True, slots=True`) instead of mutable dicts?
+1. Once pushed onto a history stack, no outside caller can accidentally mutate `command.before` and corrupt past states.
+2. `__slots__` keeps per-command memory overhead tight when history grows to hundreds of edits.
+
+---
+
+## Milestone 3: Full Dual-Stack Undo/Redo & Branch Invalidation
+
+**Goal:** Add `_redo_stack`, `delete_last(count)`, read-only status properties (`can_undo`, `can_redo`, `undo_depth`, `redo_depth`), and a single centralized `_apply(...)` helper that **always** clears `_redo_stack` on every new edit.
+
+Replace `editor.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-01/ch-16/project/editor.py"
+  title="editor.py (Complete Reference)"
+  ins={[86, 90, 100, 114, 123]}
+/>
+
+Run the finished script:
+
+```powershell title="PowerShell"
+uv run python editor.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+COMMAND-HISTORY TEXT EDITOR TRACE
+--------------------------------------------------------------------------
+insert 'Check-in: '        -> text='Check-in: '                 | undo=1 | redo=0
+insert 'Room 302'          -> text='Check-in: Room 302'         | undo=2 | redo=0
+delete_last(3)             -> text='Check-in: Room '            | undo=3 | redo=0
+insert '405'               -> text='Check-in: Room 405'         | undo=4 | redo=0
+undo()                     -> text='Check-in: Room '            | undo=3 | redo=1
+undo()                     -> text='Check-in: Room 302'         | undo=2 | redo=2
+redo()                     -> text='Check-in: Room '            | undo=3 | redo=1
+insert '510' (clears redo) -> text='Check-in: Room 510'         | undo=4 | redo=0
+```
+
+Look closely at the final line: after `redo()`, `redo=1` still held `insert('405')`. The moment `insert('510')` executed, `redo` snapped straight to **`0`**—branch invalidation working as designed!
+
+<Callout kind="engineering-note" title="Why Centralize Mutation Inside _apply()?">
+  Look at <code>insert()</code> and <code>delete_last()</code>: both validate inputs first, compute <code>new_text</code>, and delegate the actual state transition to <code>self._apply(label, new_text)</code>. If you later add <code>replace_all()</code> or <code>uppercase()</code>, it is structurally impossible to forget <code>self._redo_stack.clear()</code>!
+</Callout>
+
+---
+
+## Step 4: Verify Automatically With `pytest`
+
+Create `test_editor.py` beside `editor.py`:
+
+```python title="test_editor.py"
+import pytest
+from editor import Stack, TextEditor
+
+
+def test_stack_lifo_and_empty_guards() -> None:
+    s: Stack[int] = Stack()
+    assert s.is_empty()
+    with pytest.raises(IndexError):
+        s.pop()
+    s.push(1)
+    s.push(2)
+    assert s.peek() == 2
+    assert s.pop() == 2
+    assert s.pop() == 1
+
+
+def test_insert_delete_undo_redo_cycle() -> None:
+    ed = TextEditor()
+    ed.insert("Hello ")
+    ed.insert("Tokyo!")
+    ed.delete_last(1)
+    assert ed.text == "Hello Tokyo"
+
+    ed.undo()
+    assert ed.text == "Hello Tokyo!"
+    assert ed.redo_depth == 1
+
+    ed.redo()
+    assert ed.text == "Hello Tokyo"
+    assert ed.redo_depth == 0
+
+
+def test_branch_invalidation_clears_redo() -> None:
+    ed = TextEditor()
+    ed.insert("Hello ")
+    ed.insert("Tokyo")
+    ed.undo()
+    ed.insert("Kyoto")
+
+    assert ed.text == "Hello Kyoto"
+    assert ed.can_redo is False
+    with pytest.raises(IndexError, match="Nothing to redo"):
+        ed.redo()
+
+
+def test_invalid_operations_do_not_mutate_history() -> None:
+    ed = TextEditor("abc")
+    with pytest.raises(ValueError):
+        ed.insert("")
+    with pytest.raises(ValueError):
+        ed.delete_last(0)
+    with pytest.raises(ValueError):
+        ed.delete_last(10)
+    assert ed.text == "abc"
+    assert ed.undo_depth == 0
+```
+
+Run your full verification suite:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Before heading to the Exercises tab, add one realistic constraint to `TextEditor`:
+- Add an optional `max_history: int | None = None` parameter to `TextEditor.__init__`.
+- When `max_history` is provided, cap `_undo_stack` so pushing beyond `max_history` automatically drops the **oldest** history entry in `O(1)` time! *(Hint: Which standard library container has a built-in `maxlen` parameter that drops the left end in `O(1)`?)*

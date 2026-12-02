@@ -1,0 +1,221 @@
+---
+title: "Chapter 5 Project: Shopping Cart Snapshot & Diff Tool"
+subtitle: "Build a cart manager with safe None defaults, side-by-side shallow vs. deep snapshot isolation proofs, and a formatted SKU/price/quantity diff engine."
+bookId: "book-01"
+chapterId: "B01-C05"
+chapterNumber: 5
+part: "Part I — Foundations of Objects"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project: build CartItem and ShoppingCart with safe None defaults, shallow_snapshot vs deep_snapshot isolation tests, and a complete cart diff report tool."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Shopping Cart Snapshot & Diff Tool** (`cart.py`) for an online tea shop. Before a customer checks out or applies a live catalog repricing, the service takes a **snapshot** of their cart and later renders a human-readable **diff** showing added items, removed items, quantity edits, and price changes.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model mutable `CartItem(sku, name, unit_price, quantity=1)` with input validation (`ValueError` for blank fields, negative prices, or `quantity <= 0`) and `line_total() -> int`. |
+| **R2** | Model `ShoppingCart(owner, items: list[CartItem] | None = None)` using the safe **`None` default sentinel** (never `items=[]`!) and copying any passed-in list via `list(items)`. |
+| **R3** | Support `add_item()` (merging quantity if the SKU already exists), `remove_item()`, `update_price()`, `update_quantity()`, and `total_yen()`. Raise `KeyError` when mutating an unknown SKU. |
+| **R4** | Implement both `shallow_snapshot()` (`ShoppingCart(self.owner, list(self.items))`) and `deep_snapshot()` (`copy.deepcopy(self)`) so tests can **prove** shallow leaks price mutations while deep isolates them. |
+| **R5** | Provide `diff_carts(before, after)` and `render_diff_report(before, after)` summarizing every added, removed, repriced, or resized line item plus total yen delta. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch05_cart
+cd D:\python-practice\ch05_cart
+```
+
+Create two files inside `ch05_cart/`:
+
+```text frame="none"
+ch05_cart/
+  cart.py        # Your evolving implementation (Milestones 1 -> 3)
+  test_cart.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: `CartItem` & `ShoppingCart` With Safe `None` Defaults
+
+**Goal:** Build `CartItem` and `ShoppingCart` with validated fields and a safe `items: list[CartItem] | None = None` initializer so separate customers never share a default list.
+
+Create `cart.py`:
+
+<CodeFile
+  src="book-01/ch-05/project/m1_cart_items.py"
+  title="cart.py (Milestone 1)"
+  mark={[30, 36]}
+/>
+
+Run it from PowerShell:
+
+```powershell title="PowerShell"
+uv run python cart.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Hana total:  ¥2,400 (1 item)
+Kenji total: ¥0 (0 items)
+```
+
+---
+
+## Milestone 2: Shallow vs. Deep Snapshots & Price-Change Proof
+
+**Goal:** Add `update_price()`, `shallow_snapshot()`, and `deep_snapshot()`, and prove directly in `main()` that repricing `TEA-01` from `¥1,200` to `¥1,500` corrupts the shallow snapshot while leaving the deep snapshot frozen at `¥2,400`.
+
+Update `cart.py`:
+
+<CodeFile
+  src="book-01/ch-05/project/m2_snapshots.py"
+  title="cart.py (Milestone 2)"
+  ins={[47, 60, 64]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python cart.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Live cart total:       ¥3,000
+Shallow snapshot:      ¥3,000 (corrupted!)
+Deep snapshot:         ¥2,400 (isolated!)
+```
+
+<Callout kind="checkpoint" title="Milestone 2 Checkpoint">
+  Look at that terminal output: <code>shallow.items</code> is a brand-new list (<code>shallow.items is not cart.items</code>), yet its total jumped to <code>¥3,000</code> because <code>shallow.items[0] is cart.items[0]</code>! That is Figure 5.3 playing out live in your terminal.
+</Callout>
+
+---
+
+## Milestone 3: Complete Cart Snapshot & Diff Tool
+
+**Goal:** Complete `ShoppingCart` with SKU deduplication in `add_item()`, `remove_item()`, and `update_quantity()`, then add the clean standalone functions `diff_carts(before, after)` and `render_diff_report(before, after)`.
+
+Notice how `diff_carts` builds two `O(n)` hash maps (`before_map` and `after_map`) keyed by `sku` so comparing two carts runs in **`O(n + m)`** linear time instead of an `O(n * m)` nested loop!
+
+Replace `cart.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-01/ch-05/project/cart.py"
+  title="cart.py (Complete Reference)"
+  ins={[54, 61, 75, 96, 127]}
+/>
+
+Run the finished program from PowerShell:
+
+```powershell title="PowerShell"
+uv run python cart.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Deep snapshot isolated?    True
+Shallow snapshot leaked?   True
+
+CART DIFF REPORT: Hana Sato
+------------------------------------------------------
+~ PRICE   TEA-01: ¥1,200 -> ¥1,500
+- REMOVED CUP-02 (Ceramic Teacup)
++ ADDED   SWT-03 (Yuzu Mochi) x3 @ ¥650
+------------------------------------------------------
+BEFORE: ¥4,200 | AFTER: ¥4,950 | DELTA: +¥750
+```
+
+Verify the math by hand:
+- Before: `2 × ¥1,200 + 1 × ¥1,800 = 2,400 + 1,800 = ¥4,200`.
+- After: `2 × ¥1,500 + 3 × ¥650 = 3,000 + 1,950 = ¥4,950`.
+- Delta: `4,950 - 4,200 = +¥750`. Exact!
+
+---
+
+## Step 4: Verify Automatically With `pytest`
+
+Create `test_cart.py` beside `cart.py`:
+
+```python title="test_cart.py"
+import pytest
+from cart import CartItem, ShoppingCart, diff_carts, render_diff_report
+
+
+def test_none_default_produces_independent_carts() -> None:
+    hana = ShoppingCart("Hana Sato")
+    kenji = ShoppingCart("Kenji Mori")
+    hana.add_item(CartItem("TEA-01", "Uji Matcha", 1_200, 1))
+
+    assert hana.items is not kenji.items
+    assert kenji.items == []
+
+
+def test_shallow_leaks_while_deep_isolates_price_change() -> None:
+    cart = ShoppingCart("Hana Sato")
+    cart.add_item(CartItem("TEA-01", "Uji Matcha", 1_200, 2))
+
+    shallow = cart.shallow_snapshot()
+    deep = cart.deep_snapshot()
+
+    assert shallow.items[0] is cart.items[0]
+    assert deep.items[0] is not cart.items[0]
+
+    cart.update_price("TEA-01", 1_500)
+    assert shallow.total_yen() == 3_000  # Leaked!
+    assert deep.total_yen() == 2_400  # Isolated!
+
+
+def test_diff_carts_and_report() -> None:
+    cart = ShoppingCart("Hana Sato")
+    cart.add_item(CartItem("TEA-01", "Uji Matcha", 1_200, 2))
+    cart.add_item(CartItem("CUP-02", "Ceramic Teacup", 1_800, 1))
+    before = cart.deep_snapshot()
+
+    cart.update_price("TEA-01", 1_500)
+    cart.update_quantity("TEA-01", 3)
+    cart.remove_item("CUP-02")
+    cart.add_item(CartItem("SWT-03", "Yuzu Mochi", 650, 2))
+
+    changes = diff_carts(before, cart)
+    assert any("PRICE" in c for c in changes)
+    assert any("QTY" in c for c in changes)
+    assert any("REMOVED" in c for c in changes)
+    assert any("ADDED" in c for c in changes)
+    assert "DELTA: +¥1,600" in render_diff_report(before, cart)
+
+
+def test_missing_sku_raises_key_error() -> None:
+    cart = ShoppingCart("Hana Sato")
+    with pytest.raises(KeyError):
+        cart.remove_item("NOPE-99")
+```
+
+Run your full verification suite:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Before heading to Exercises, try adding one more engineering improvement to `cart.py`:
+- Notice that in `ShoppingCart.__init__(owner, items=...)`, doing `list(items)` protects against the caller mutating the **outer** list, *not* mutating a `CartItem` they still hold a reference to!
+- Add a defensive copy option (`copy.deepcopy(items)`) inside `__init__`, and write a `pytest` test proving that mutating `external_item.unit_price = 0` after passing `[external_item]` into `ShoppingCart("Hana", [external_item])` does **not** corrupt the cart!

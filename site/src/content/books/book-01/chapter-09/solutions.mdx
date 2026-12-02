@@ -1,0 +1,171 @@
+---
+title: "Chapter 9 Solutions"
+subtitle: "Annotated reference answers, verified code, and testing patterns for all six Chapter 9 exercises."
+bookId: "book-01"
+chapterId: "B01-C09"
+chapterNumber: 9
+part: "Part II — Collaborating Objects & Design Seams"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 9: eliminating isinstance chains, fixing signature mismatch TypeError, SplitPayment combinator, FlakyOnceStub + RetryOnceWrapper, StringIO duck-typing, and isinstance judgment."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Polymorphism shines in tests">
+  Notice how small and self-contained every test double in these solutions is—no mocking frameworks needed when your seams are clean!
+</Callout>
+
+---
+
+### Solution 1 — Eliminating the `isinstance` Chain
+
+```python title="polymorphic_alerts.py"
+from typing import Any
+
+
+class SmsAlert:
+    def __init__(self, phone: str) -> None:
+        self.phone = phone
+
+    def deliver(self, msg: str) -> str:
+        return f"SMS->{self.phone}: {msg}"
+
+
+class ScreenAlert:
+    def __init__(self, desk_name: str) -> None:
+        self.desk_name = desk_name
+
+    def deliver(self, msg: str) -> str:
+        return f"SCREEN[{self.desk_name}]: {msg}"
+
+
+def broadcast_all(targets: list[Any], msg: str) -> list[str]:
+    return [target.deliver(msg) for target in targets]
+```
+
+Now adding `EmailAlert` or `RecordingTestAlert` requires **zero** edits to `broadcast_all`.
+
+---
+
+### Solution 2 — Signature Mismatch Under Duck Typing
+
+- **Exact exception:** `TypeError: MobileQrPayment.charge() takes 2 positional arguments but 3 were given` (the 3 arguments are `self`, `amount_yen`, and `ref_id`).
+- **Why:** Even though the method name `.charge` matched, its signature omitted `ref_id: str`!
+- **Fix:** Update the signature to `def charge(self, amount_yen: int, ref_id: str) -> PaymentReceipt:` and pass `ref_id` into `PaymentReceipt(ref_id, ...)`. (In Chapter 10, a `Protocol` makes Pyright catch signature mismatches like this *before* runtime!)
+
+---
+
+### Solution 3 — `SplitPayment` Combinator
+
+```python title="split_payment.py"
+from typing import Any
+from payments import PaymentReceipt
+
+
+class SplitPayment:
+    def __init__(self, primary: Any, secondary: Any, primary_cap: int) -> None:
+        if primary_cap <= 0:
+            raise ValueError("primary_cap must be positive.")
+        self.primary = primary
+        self.secondary = secondary
+        self.primary_cap = primary_cap
+
+    def charge(self, amount_yen: int, ref_id: str) -> PaymentReceipt:
+        if amount_yen <= self.primary_cap:
+            return self.primary.charge(amount_yen, ref_id)
+
+        first = self.primary.charge(self.primary_cap, f"{ref_id}-A")
+        if not first.approved:
+            return first
+
+        remainder = amount_yen - self.primary_cap
+        second = self.secondary.charge(remainder, f"{ref_id}-B")
+        if not second.approved:
+            return PaymentReceipt(
+                ref_id,
+                "SplitPayment",
+                amount_yen,
+                False,
+                f"Secondary declined: {second.reason}",
+            )
+        return PaymentReceipt(
+            ref_id, "SplitPayment", amount_yen, True, "Split settled"
+        )
+```
+
+---
+
+### Solution 4 — `FlakyOnceStub` & `RetryOnceWrapper`
+
+```python title="retry_wrapper.py"
+from typing import Any
+from payments import PaymentReceipt
+
+
+class FlakyOnceStub:
+    def __init__(self, reason: str = "Transient timeout") -> None:
+        self.reason = reason
+        self.calls = 0
+
+    def charge(self, amount_yen: int, ref_id: str) -> PaymentReceipt:
+        self.calls += 1
+        if self.calls == 1:
+            return PaymentReceipt(
+                ref_id, "FlakyStub", amount_yen, False, self.reason
+            )
+        return PaymentReceipt(
+            ref_id, "FlakyStub", amount_yen, True, "Recovered on retry"
+        )
+
+
+class RetryOnceWrapper:
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    def charge(self, amount_yen: int, ref_id: str) -> PaymentReceipt:
+        first: PaymentReceipt = self._inner.charge(amount_yen, ref_id)
+        if first.approved:
+            return first
+        return self._inner.charge(amount_yen, ref_id)
+```
+
+Because `RetryOnceWrapper` itself implements `.charge(amount_yen, ref_id)`, it plugs transparently into `CheckoutProcessor`—and never double-charges healthy cards because it returns immediately when `first.approved` is `True`.
+
+---
+
+### Solution 5 — Duck Typing With `io.StringIO`
+
+```python title="export_stream.py"
+import io
+from typing import Any
+from payments import PaymentReceipt
+
+
+def export_settlement_lines(
+    receipts: list[PaymentReceipt], stream: Any
+) -> int:
+    for receipt in receipts:
+        stream.write(receipt.format_line() + "\n")
+    return len(receipts)
+
+
+def test_export_without_touching_disk() -> None:
+    buf = io.StringIO()
+    receipt = PaymentReceipt("PAY-001", "Card ****4242", 12000, True, "OK")
+    count = export_settlement_lines([receipt], buf)
+    assert count == 1
+    assert "PAY-001" in buf.getvalue()
+```
+
+Accepting any writable stream decouples formatting logic from filesystem paths, permissions, and cleanup—making both disk exports (`with path.open("w") as f:`) and in-memory tests (`io.StringIO()`) work with zero code duplication.
+
+---
+
+### Solution 6 — When `isinstance` Is Appropriate vs. Anti-Pattern
+
+- **Legitimate uses of `isinstance()`:**
+  1. **Trust-boundary input validation / deserialization:** Checking untrusted JSON payloads (`if not isinstance(raw_amount, int) or isinstance(raw_amount, bool): raise TypeError(...)`) at an API or file-parsing boundary.
+  2. **Type narrowing on a small closed built-in union:** For example, accepting `str | Path` and normalizing `Path(p) if isinstance(p, str) else p`, or checking `isinstance(x, str)` when flattening nested iterables (since `str` is itself an iterable of characters!).
+- **Anti-pattern (replace with polymorphism):** Dispatching open-ended domain behaviors (`Card`, `Bank`, `Voucher`, `Points`, ...) inside business services with `if/elif isinstance(...)`. Domain behaviors belong on the collaborating objects behind a clean behavioral seam.

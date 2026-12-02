@@ -1,0 +1,80 @@
+---
+---
+<svg viewBox="0 0 820 330" width="820" height="330" role="img" aria-labelledby="f18-2-title f18-2-desc">
+  <title id="f18-2-title">Housekeeping Task State Machine and Rejected Transitions</title>
+  <desc id="f18-2-desc">State machine showing valid forward transitions DIRTY to ASSIGNED to IN_PROGRESS to INSPECTING to CLEAN, plus supervisor rejection loop INSPECTING back to DIRTY, contrasted with dashed red rejected jumps such as DIRTY to CLEAN and IN_PROGRESS to CLEAN.</desc>
+  <defs>
+    <marker id="arr-f18-2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="arr-f18-2-amb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)" />
+    </marker>
+    <marker id="arr-f18-2-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <rect x="14" y="14" width="792" height="302" rx="14" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <rect x="28" y="26" width="440" height="26" rx="13" fill="var(--svg-emerald-soft)" />
+  <text x="42" y="43" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">HOUSEKEEPING TASK LIFECYCLE STATE MACHINE</text>
+
+  <!-- Rejected red dashed arcs ABOVE the state nodes -->
+  <path d="M 88 134 Q 408 54 728 134" fill="none" stroke="var(--svg-rose)" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arr-f18-2-rose)" />
+  <rect x="256" y="62" width="308" height="24" rx="12" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1" />
+  <text x="410" y="78" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-rose)">✕ DIRTY → CLEAN (InvalidTransitionError)</text>
+
+  <path d="M 412 134 Q 568 106 716 134" fill="none" stroke="var(--svg-rose)" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr-f18-2-rose)" />
+  <rect x="506" y="96" width="136" height="20" rx="10" fill="var(--svg-card)" />
+  <text x="574" y="110" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-rose)">✕ skip inspection</text>
+
+  <!-- Five State Nodes -->
+  <!-- 1. DIRTY -->
+  <rect x="28" y="138" width="116" height="54" rx="10" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.8" />
+  <text x="86" y="161" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-amber)">DIRTY</text>
+  <text x="86" y="179" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-muted)">unassigned</text>
+
+  <!-- 2. ASSIGNED -->
+  <rect x="190" y="138" width="116" height="54" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="248" y="161" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-accent)">ASSIGNED</text>
+  <text x="248" y="179" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-muted)">staff assigned</text>
+
+  <!-- 3. IN_PROGRESS -->
+  <rect x="352" y="138" width="116" height="54" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="410" y="161" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">IN_PROGRESS</text>
+  <text x="410" y="179" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-muted)">cleaning active</text>
+
+  <!-- 4. INSPECTING -->
+  <rect x="514" y="138" width="114" height="54" rx="10" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <text x="571" y="161" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="800" fill="var(--svg-violet)">INSPECTING</text>
+  <text x="571" y="179" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-muted)">supervisor check</text>
+
+  <!-- 5. CLEAN (Terminal) -->
+  <rect x="680" y="138" width="110" height="54" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="2.2" />
+  <text x="735" y="161" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-emerald)">CLEAN ✓</text>
+  <text x="735" y="179" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-emerald)">terminal state</text>
+
+  <!-- Forward Green Transition Arrows -->
+  <line x1="144" y1="165" x2="186" y2="165" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f18-2-em)" />
+  <text x="165" y="156" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="700" fill="var(--svg-emerald)">assign</text>
+
+  <line x1="306" y1="165" x2="348" y2="165" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f18-2-em)" />
+  <text x="327" y="156" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="700" fill="var(--svg-emerald)">start</text>
+
+  <line x1="468" y1="165" x2="510" y2="165" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f18-2-em)" />
+  <text x="489" y="156" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="700" fill="var(--svg-emerald)">submit</text>
+
+  <line x1="628" y1="165" x2="676" y2="165" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f18-2-em)" />
+  <text x="652" y="156" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="700" fill="var(--svg-emerald)">approve</text>
+
+  <!-- Rework Loop Below: INSPECTING -> DIRTY -->
+  <path d="M 571 192 Q 332 254 96 196" fill="none" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#arr-f18-2-amb)" />
+  <rect x="214" y="220" width="258" height="24" rx="12" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2" />
+  <text x="343" y="236" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-amber)">reject_inspection(reason) → rework</text>
+
+  <!-- Legend Footer -->
+  <rect x="28" y="264" width="762" height="36" rx="8" fill="var(--svg-card-alt)" stroke="var(--svg-border)" />
+  <text x="409" y="286" text-anchor="middle" font-family="var(--font-body)" font-size="11.4" fill="var(--svg-ink)">
+    Every transition is checked against <tspan font-family="var(--font-mono)" font-weight="700">ALLOWED_TRANSITIONS</tspan> BEFORE any field mutates — illegal jumps never corrupt entity state.
+  </text>
+</svg>

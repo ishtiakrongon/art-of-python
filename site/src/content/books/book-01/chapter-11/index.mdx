@@ -1,0 +1,205 @@
+---
+title: "Chapter 11: Dataclasses & Value Objects"
+subtitle: "Eliminate repetitive boilerplate with @dataclass, model immutable Value Objects vs. identity-driven Entities, and avoid subtle mutability traps."
+bookId: "book-01"
+chapterId: "B01-C11"
+chapterNumber: 11
+part: "Part III — Modern Typed Python & The Data Model"
+section: "theory"
+readingTime: "19 min read"
+pythonVersion: "Python 3.14"
+description: "Master @dataclass options (frozen, slots, kw_only, default_factory, __post_init__), distinguish Entities from Value Objects, and spot shallow immutability bugs."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import EntityVsValueObject from '@/components/diagrams/b01-c11/EntityVsValueObject.astro';
+import DataclassCodegen from '@/components/diagrams/b01-c11/DataclassCodegen.astro';
+
+## 11.1 The Opening Problem: Drowning in Data-Holder Boilerplate
+
+By Part III, you already know how to write clean classes with `__init__`, invariants, and composition. Yet pause and look at how much mechanical plumbing a simple data-carrying class demands when written by hand:
+
+<CodeFile
+  src="book-01/ch-11/examples/manual_vs_dataclass.py"
+  title="manual_vs_dataclass.py"
+  mark={[6, 25, 26, 27, 28]}
+/>
+
+Compare the two classes side by side:
+- `PriceManual` takes **18 lines** just to wire up `__init__`, `__repr__`, and `__eq__`—and we haven't even written `__hash__` or immutability guards yet! Every time you add a third field (say `tax_included: bool`), you must remember to update **four** separate methods in lockstep. Forget one, and `p1 == p2` silently ignores the new field.
+- `@dataclass(frozen=True, slots=True)` declares the exact fields **once** as typed annotations and lets Python's standard library synthesize the boilerplate automatically at class-definition time.
+
+Run `manual_vs_dataclass.py` and you get:
+
+```text frame="terminal"
+Price(amount_yen=1800, currency='JPY')
+Equal by value? True
+Same object? False
+```
+
+<Callout kind="under-the-hood" title="Dataclasses Are Ordinary Python Classes">
+  <code>@dataclass</code> is <strong>not</strong> a magic new object kind or a metaclass. It is a regular class decorator that inspects your class's type annotations, generates ordinary Python methods (<code>__init__</code>, <code>__repr__</code>, <code>__eq__</code>, and optionally <code>__hash__</code>, <code>__lt__</code>, and write guards), and attaches them to the class once when the module loads. Zero runtime magic afterward.
+</Callout>
+
+---
+
+## 11.2 Entities vs. Value Objects: The Most Important Modeling Distinction
+
+Before memorizing every flag on `@dataclass`, ask a deeper domain question: **What makes two objects "equal"?**
+
+In real software systems—commerce catalogs, hotel reservations, financial ledgers—domain objects split cleanly into two distinct kinds:
+
+<Callout kind="definition" title="Entity vs. Value Object">
+  <ul>
+    <li><strong>Value Object:</strong> Defined <em>purely by its attribute values</em>, with no independent ID. Two <code>Price(1800, "JPY")</code> instances are completely interchangeable—just like two identical ¥1,000 bills. Value Objects should be <strong>immutable</strong> (<code>frozen=True</code>) and <strong>hashable</strong>.</li>
+    <li><strong>Entity:</strong> Defined by a <em>persistent identity</em> (such as <code>sku</code>, <code>order_id</code>, or <code>guest_id</code>) that survives over time even when its other attributes change. A <code>Product</code> with <code>sku="SKU-101"</code> is still the same product after you rename it or adjust its price.</li>
+  </ul>
+</Callout>
+
+<Figure
+  number="11.1"
+  caption="Entities (left) anchor equality to a stable identity like sku even as mutable fields evolve over time. Value Objects (right) carry no ID: they are immutable, hashable, and equal whenever all their field values match."
+>
+  <EntityVsValueObject />
+</Figure>
+
+Look at how cleanly `@dataclass` expresses **both** patterns in Python:
+
+<CodeFile
+  src="book-01/ch-11/examples/value_vs_entity.py"
+  title="value_vs_entity.py"
+  mark={[6, 14, 18, 19, 20]}
+/>
+
+Look closely at lines 18–20 on `Product`:
+- `sku: str` participates in generated equality (`compare=True`, the default).
+- `name` and `unit_price` use `field(compare=False)`, so two `Product` snapshots sharing `"SKU-101"` compare equal (`mug_v1 == mug_v2` is `True`), while different SKUs compare unequal.
+- Meanwhile, `Price` uses `frozen=True`—so Python automatically generates `__hash__` alongside `__eq__`, allowing `Price` instances to live inside `set`s and act as `dict` keys!
+
+---
+
+## 11.3 Decoding `@dataclass` Flags: `frozen`, `slots`, `kw_only`, and `field()`
+
+Most production dataclasses rely on a small, high-leverage set of options. Here is what `@dataclass(frozen=True, slots=True)` actually synthesizes for you:
+
+<Figure
+  number="11.2"
+  caption="A four-line @dataclass(frozen=True, slots=True) declaration expands at class-definition time into six cohesive mechanisms: initialization, readable debugging repr, structural equality, hashing, mutation guards, and compact slotted storage."
+>
+  <DataclassCodegen />
+</Figure>
+
+Let's examine every option you will reach for in modern Python 3.14:
+
+| Option / Helper | What It Does | When to Use It |
+|---|---|---|
+| `frozen=True` | Generates `__setattr__`/`__delattr__` guards raising `FrozenInstanceError` and auto-generates `__hash__`. | Default choice for **Value Objects** (`Price`, `OrderLine`, `DateRange`). |
+| `slots=True` | Generates `__slots__` instead of a per-instance `__dict__`, shrinking memory and blocking accidental typo attributes like `p.ammount = 5`. | Almost always on data-heavy classes (we inspect `__slots__` internals in Chapter 15!). |
+| `kw_only=True` | Forces callers to pass fields by keyword (`ShippingLabel(recipient=..., postal_code=...)`). | Classes with 3+ fields, boolean flags, or fields of the same type (`str`, `str`) that are easy to swap by accident. |
+| `field(default_factory=list)` | Calls `list()` freshly for **every** new instance so objects never share a single list. | Any mutable default (`list`, `dict`, `set`). |
+| `dataclasses.replace(obj, ...)` | Constructs a new instance with selected fields updated while leaving the original untouched. | Clean "update" workflow for `frozen=True` Value Objects. |
+| `__post_init__(self)` | Runs immediately after generated `__init__` finishes assigning fields. | Enforcing **domain invariants** (non-negative prices, non-blank IDs, normalization). |
+
+See all of these working together in a clean shipping example:
+
+<CodeFile
+  src="book-01/ch-11/examples/dataclass_options.py"
+  title="dataclass_options.py"
+  mark={[6, 12, 21, 26, 27]}
+/>
+
+### Normalizing Fields Inside a `frozen=True` `__post_init__`
+
+There is one subtle detail you will immediately encounter in the Guided Project: suppose a `frozen=True` dataclass receives `currency=" jpy "` and wants to normalize it to `"JPY"` inside `__post_init__`.
+
+Because `frozen=True` intercepts `self.currency = cleaned`, writing that assignment directly inside `__post_init__` raises `FrozenInstanceError`! The official, idiomatic Python escape hatch—used **only** inside `__post_init__` during construction—is:
+
+```python
+object.__setattr__(self, "currency", cleaned)
+```
+
+Once `__post_init__` returns, the object is completely sealed and immutable for the rest of its lifetime.
+
+---
+
+## 11.4 The Shallow Immutability Trap
+
+Before celebrating `frozen=True` as bulletproof armor, beware a classic subtle bug: **`frozen=True` is shallow**.
+
+`frozen=True` stops callers from *rebinding* an attribute name on the dataclass (`bundle.tags = [...]` raises `FrozenInstanceError`). It does **not** freeze a mutable container stored *inside* that attribute!
+
+<CodeFile
+  src="book-01/ch-11/examples/shallow_immutability_trap.py"
+  title="shallow_immutability_trap.py"
+  del={[11, 24]}
+  ins={[19, 27]}
+/>
+
+Look at what happens on line 24:
+- `leaky.tags.append("seasonal")` succeeds without error—even though `LeakyBundle` is `frozen=True`!
+- Worse still, calling `hash(leaky)` crashes with `TypeError: unhashable type: 'list'` because `list` is unhashable.
+- **The fix (`SafeBundle`):** store immutable sequences (`tuple[str, ...]`) and immutable sets (`frozenset[str]`) inside frozen Value Objects. Now the object is both genuinely immutable and safely hashable.
+
+---
+
+## 11.5 Debugging Lab: Mutable Defaults & Frozen Writes
+
+Let's trigger and diagnose the two most common `@dataclass` exceptions you will meet in day-to-day Python work:
+
+<CodeFile
+  src="book-01/ch-11/examples/errors/mutable_default_bug.py"
+  title="mutable_default_bug.py (Intentional Bugs)"
+  del={[10, 23]}
+/>
+
+### Crash #1: `items: list[str] = []`
+
+Unlike a regular Python `def __init__(self, items=[])`—which silently shares one list across every instance and causes nightmare aliasing bugs—`@dataclass` refuses to even create the class! Calling `trigger_mutable_default_bug()` immediately fails with:
+
+```text frame="terminal"
+ValueError: mutable default <class 'list'> for field items is not allowed: use default_factory
+```
+
+**Why Python saves you here:** Python's `dataclasses` module explicitly rejects `list`, `dict`, and `set` literal defaults at decoration time. Replace `= []` with `= field(default_factory=list)` so every instance receives its own fresh list.
+
+### Crash #2: Mutating a `frozen=True` Field
+
+Calling `trigger_frozen_mutation_bug()` attempts `price.amount_yen = 1200` on a `frozen=True` dataclass and immediately raises:
+
+```text frame="terminal"
+dataclasses.FrozenInstanceError: cannot assign to field 'amount_yen'
+```
+
+*(Note: `FrozenInstanceError` is a subclass of `AttributeError`.)*
+
+**The right response:** Never fight a frozen Value Object by removing `frozen=True` just to tweak a field. Instead, create a new value with `Price(1200, price.currency)` or `dataclasses.replace(price, amount_yen=1200)`.
+
+---
+
+## 11.6 Engineering Judgment: When NOT to Use `@dataclass`
+
+`@dataclass` is wonderful—so wonderful that developers sometimes slap it on every class in sight. Use restraint:
+
+<Callout kind="engineering-note" title="When a Plain Class or NamedTuple Fits Better">
+  <ul>
+    <li><strong>Service / orchestrator objects</strong> with complex lifecycle state, open sockets, database connections, or custom initialization logic rarely benefit from auto-generated value <code>__eq__</code> or huge <code>__repr__</code> dumps. Write a clean regular class.</li>
+    <li><strong>Simple fixed tuples that must unpack</strong> (like an <code>(x, y)</code> coordinate passed to a plotting API expecting a 2-tuple): a <code>typing.NamedTuple</code> gives you tuple unpacking and indexing out of the box.</li>
+    <li><strong>Domain Value Objects &amp; structured records</strong> with validation (<code>__post_init__</code>) and behavior methods: <code>@dataclass(frozen=True, slots=True)</code> is the modern Python gold standard.</li>
+  </ul>
+</Callout>
+
+---
+
+## 11.7 Chapter Summary & Mastery Check
+
+Verify that you can answer these five questions clearly before moving to the Guided Project:
+
+- **Code generation:** Which methods does `@dataclass(frozen=True, slots=True)` synthesize automatically, and when does that generation happen?
+- **Entity vs. Value Object:** Why does `Product` mark `name` and `unit_price` as `field(compare=False)` while `Price` compares every field?
+- **Mutable defaults:** Why does `items: list[OrderLine] = []` fail in a dataclass, and how does `field(default_factory=list)` fix it?
+- **Shallow immutability:** Why can a caller still mutate `bundle.tags.append("x")` on a `frozen=True` dataclass if `tags` is a `list[str]`? What type fixes it?
+- **Normalization in frozen classes:** Why do we call `object.__setattr__(self, "currency", cleaned)` inside `__post_init__` instead of `self.currency = cleaned`?
+
+Ready to put every concept together? Open **2. Guided Project** to build the **Typed Product & Order Catalog**!

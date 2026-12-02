@@ -1,0 +1,221 @@
+---
+title: "Chapter 4: Encapsulation, Properties & Protecting Invariants"
+subtitle: "Make illegal object states unrepresentable with @property gatekeepers, validate-before-mutate atomicity, custom domain exceptions, and exact runtime guards."
+bookId: "book-01"
+chapterId: "B01-C04"
+chapterNumber: 4
+part: "Part I — Foundations of Objects"
+section: "theory"
+readingTime: "22 min read"
+pythonVersion: "Python 3.14"
+description: "Learn domain invariants, _non_public vs __name_mangling, read-only and validated @property accessors, validate-before-mutate atomicity, custom exceptions, and the bool-is-int runtime trap."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import InvariantFortress from '@/components/diagrams/b01-c04/InvariantFortress.astro';
+import ValidateBeforeMutate from '@/components/diagrams/b01-c04/ValidateBeforeMutate.astro';
+import StaticVsRuntimeWorld from '@/components/diagrams/b01-c04/StaticVsRuntimeWorld.astro';
+
+## 4.1 The Loophole We Left Open in Chapter 1
+
+Remember the Design Review callout at the end of Chapter 1's Guided Project? We validated `hours_worked` inside `__init__`, so `Employee("Hana", "Front Desk", 1600, -5)` was rejected at the door.
+
+Yet the moment the object existed, **any line of code anywhere in the codebase** could write:
+
+```python
+hana.hours_worked = -5  # Silently corrupts the object!
+```
+
+For a digital money wallet, that loophole is catastrophic. A wallet's core promise—its **domain invariant**—is that its balance is *always* a non-negative whole-yen integer (`int >= 0`), and every single yen added or removed matches a validated transaction in its ledger.
+
+<Callout kind="definition" title="What Is a Domain Invariant?">
+  An <strong>invariant</strong> is a rule that must remain true for an object at <em>every observable moment</em> after construction—never just inside <code>__init__</code>. Encapsulation is the engineering practice of hiding raw mutable fields behind controlled methods and <code>@property</code> gatekeepers so illegal states become impossible to construct through the public API.
+</Callout>
+
+---
+
+## 4.2 Privacy in Python: `_non_public` vs. `__name_mangling`
+
+Developers arriving from Java or C++ often search Python for `private` and `protected` keywords. Python deliberately omits them—opting for Guido van Rossum's famous principle: *"We are all consenting adults here."*
+
+Instead, Python uses **two underscore conventions**, and knowing the exact difference between them matters:
+
+<CodeFile
+  src="book-01/ch-04/examples/non_public_and_mangling.py"
+  title="non_public_and_mangling.py"
+  mark={[6, 7, 17, 18]}
+/>
+
+Run `non_public_and_mangling.py`:
+
+```text frame="terminal"
+box.__dict__ keys: ['_balance_yen', '_WalletBox__pin_code']
+Direct _balance_yen: 10000
+Mangled attribute exists? True
+Plain __pin_code exists?  False
+```
+
+Look closely at what happened to both attributes:
+
+1. **Single leading underscore (`_balance_yen`) — Non-public convention:** Tells every teammate, IDE, and linter: *"Internal implementation detail—do not touch this from outside the class; use the public methods and properties instead."* This is the idiomatic default in 95% of Python classes.
+2. **Double leading underscore (`__pin_code`) — Name mangling:** Python automatically rewrites `__pin_code` to `_WalletBox__pin_code` at compile time. Its **real purpose** is preventing accidental attribute name collisions in inheritance hierarchies (when a subclass happens to pick the same internal field name).
+
+<Callout kind="mistake" title="Neither _ nor __ Is a Security Wall!">
+  Notice line 17 above: anyone who wants to bypass <code>__pin_code</code> can still read <code>box._WalletBox__pin_code</code>! Encapsulation in Python protects against <strong>accidental coupling and invariant bugs</strong>, never malicious attackers. Use a single underscore <code>_attr</code> for internal state unless you specifically need subclass collision protection.
+</Callout>
+
+---
+
+## 4.3 `@property`: Read-Only Views & Validated Setters
+
+If `_balance_yen` is non-public, how should callers inspect the current balance?
+
+In Java, you write verbose `wallet.getBalance()`. In Python, you expose a clean attribute interface (`wallet.balance`) backed by **`@property`**—giving callers effortless dot-access while running your gatekeeper logic behind the scenes!
+
+Look at how `@property` supports two distinct patterns:
+- **Read-only property (`balance`):** Define `@property def balance(self) -> int:` **with no setter**. Any caller who tries `wallet.balance = 999_999` is blocked immediately with `AttributeError`!
+- **Validated getter + setter (`daily_limit`):** Pair `@property` with `@daily_limit.setter` so reading `wallet.daily_limit` returns `_daily_limit`, while assigning `wallet.daily_limit = 20_000` runs your validation guard before updating `_daily_limit`.
+
+<CodeFile
+  src="book-01/ch-04/examples/property_gatekeeper.py"
+  title="property_gatekeeper.py"
+  mark={[8, 10, 11, 19, 20, 35]}
+/>
+
+Running `property_gatekeeper.py` prints:
+
+```text frame="terminal"
+balance=12000, daily_limit=30000
+updated daily_limit=20000
+Blocked direct write: property 'balance' of 'ControlledWallet' object has no setter
+```
+
+Notice the clever trick on line 8 (`self.daily_limit = daily_limit`): calling the property setter inside `__init__` reuses your validation logic automatically instead of duplicating it!
+
+<Figure
+  number="4.1"
+  caption="Public methods (deposit, withdraw) and @property accessors (balance, transactions) form an invariant fortress around internal fields (_balance_yen, _transactions). Direct tampering like wallet.balance = -500 is blocked with AttributeError."
+>
+  <InvariantFortress />
+</Figure>
+
+<Callout kind="engineering-note" title="Why Balance Should NOT Have a Setter">
+  You might ask: <em>"Why not put a <code>@balance.setter</code> that rejects negative numbers?"</em> Because directly overwriting a wallet's balance (<code>wallet.balance = 5000</code>) bypasses your transaction ledger and daily withdrawal limits! State transitions with business meaning belong in explicit domain methods (<code>deposit()</code>, <code>withdraw()</code>, <code>transfer_to()</code>), while <code>balance</code> stays strictly read-only.
+</Callout>
+
+---
+
+## 4.4 Validate-Before-Mutate & Custom Domain Exceptions
+
+What happens when a multi-step operation fails halfway through?
+
+Suppose a wallet holds `¥1,000` and a caller requests a withdrawal of `¥950` with a `¥100` processing fee (`total = ¥1,050`). Compare a sloppy **mutate-first** implementation against an **atomic validate-before-mutate** implementation:
+
+<CodeFile
+  src="book-01/ch-04/examples/validate_before_mutate.py"
+  title="validate_before_mutate.py"
+  del={[13]}
+  ins={[36, 37, 40, 41]}
+/>
+
+Run `validate_before_mutate.py` and look at the horrifying difference:
+
+```text frame="terminal"
+Broken account balance after failed call: ¥50
+Atomic account balance after failed call: ¥1,000
+```
+
+In `BrokenTransferAccount`, subtracting `950` *before* checking the `100` fee threw a `ValueError`—yet **`¥950` silently vanished** from the user's account!
+
+<Figure
+  number="4.2"
+  caption="Validate-before-mutate guarantees atomic failure safety: if any precondition fails, the method exits early with an exception before modifying a single attribute, leaving the object 100% consistent."
+>
+  <ValidateBeforeMutate />
+</Figure>
+
+### Signaling Domain Failures With Custom Exceptions
+
+When a withdrawal fails because the user typed `-500`, that is an invalid input (`ValueError`). When it fails because they tried to withdraw `¥5,000` from a `¥3,000` wallet, calling code (like a checkout UI or API handler) needs to distinguish *"bad input"* from *"not enough money."*
+
+Defining a custom exception takes two lines:
+
+```python
+class InsufficientFundsError(ValueError):
+    """Raised when a withdrawal or transfer exceeds the wallet balance."""
+```
+
+By subclassing `ValueError` (or a shared domain base exception), callers can catch `InsufficientFundsError` specifically to show *"Top up your wallet!"*, while generic `except ValueError:` handlers still catch it cleanly.
+
+---
+
+## 4.5 Static Type Hints vs. Runtime Validation (and the `bool` Trap!)
+
+You already know from Chapter 1 that Python ignores type annotations at runtime. Now let's look at a notorious Python trap that catches even senior engineers who *do* write runtime `isinstance(amount, int)` checks!
+
+In Python's built-in type hierarchy, **`bool` is a subclass of `int`** (`True == 1` and `False == 0`). That means:
+- `isinstance(True, int)` evaluates to **`True`**!
+- Without an explicit `bool` check, `wallet.deposit(True)` silently deposits **`¥1`** into a user's wallet!
+
+Verify this live in Python 3.14:
+
+<CodeFile
+  src="book-01/ch-04/examples/bool_is_int_trap.py"
+  title="bool_is_int_trap.py"
+  mark={[6, 15, 16, 17]}
+/>
+
+Running `bool_is_int_trap.py` prints:
+
+```text frame="terminal"
+issubclass(bool, int): True
+isinstance(True, int): True
+1000 + True          : 1001
+Accepted 500 -> ¥500
+Rejected True -> TypeError: amount must be a whole-yen int, got bool.
+Rejected 12.5 -> TypeError: amount must be a whole-yen int, got float.
+Rejected '500' -> TypeError: amount must be a whole-yen int, got str.
+```
+
+<Figure
+  number="4.3"
+  caption="Pyright catches obvious type mismatches before execution, but cannot enforce value bounds or untrusted runtime inputs—and Python treats bool as a subclass of int. Combine static typing with defensive runtime guards at domain boundaries."
+>
+  <StaticVsRuntimeWorld />
+</Figure>
+
+---
+
+## 4.6 Debugging Lab: The Infinite `@property` Recursion Bug
+
+Every Python engineer triggers this bug at least once when first writing `@property`: forgetting the leading underscore on the backing attribute inside the getter or setter!
+
+Inspect both versions of the bug:
+
+<CodeFile
+  src="book-01/ch-04/examples/errors/property_recursion_bug.py"
+  title="property_recursion_bug.py (Intentional Bug)"
+  del={[11, 25]}
+/>
+
+Why do both methods immediately crash with **`RecursionError: maximum recursion depth exceeded`**?
+- In `RecursiveGetterWallet.balance`, line 11 evaluates `return self.balance`—which invokes the `balance` property getter *again*, which evaluates `self.balance` *again*, ~1,000 stack frames deep until Python aborts!
+- In `RecursiveSetterWallet.daily_limit`, line 25 executes `self.daily_limit = value`—which invokes `@daily_limit.setter` *again* forever!
+
+**The fix:** Inside a `@property` getter or setter named `foo`, always read and write the backing non-public attribute **`self._foo`**, never `self.foo`!
+
+---
+
+## 4.7 Chapter Summary & Mastery Check
+
+Before switching to the **Guided Project** tab, test yourself on these five concepts:
+
+- **Invariants:** Why is validating only inside `__init__` insufficient for a financial object like `YenWallet`?
+- **`_` vs. `__`:** What does `__pin_code` actually become inside `obj.__dict__`, and why is it *not* a security mechanism?
+- **Properties:** How do you make an attribute read-only using `@property`, and why shouldn't `balance` have a public setter?
+- **Atomicity:** What goes wrong if a method subtracts a balance before verifying every precondition, and how does validate-before-mutate prevent it?
+- **The `bool` trap:** Why does `isinstance(True, int)` return `True`, and how do you reject booleans cleanly at runtime?
+
+Ready to build? Click **2. Guided Project** to engineer the **Whole-Yen Digital Wallet**!

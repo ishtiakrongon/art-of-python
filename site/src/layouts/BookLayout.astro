@@ -1,0 +1,186 @@
+---
+import type { MarkdownHeading } from 'astro';
+import BaseLayout from './BaseLayout.astro';
+import SidebarNav from '@/components/SidebarNav.astro';
+import { getBook } from '@/data/books';
+
+interface PagerLink {
+  label: string;
+  href: string;
+}
+
+interface Props {
+  bookId: string;
+  title: string;
+  subtitle?: string;
+  description?: string;
+  kicker?: string;
+  readingTime?: string;
+  pythonVersion?: string;
+  chapterBase?: string;
+  activeSection?: 'preface' | 'theory' | 'project' | 'exercises' | 'solutions';
+  headings?: MarkdownHeading[];
+  prev?: PagerLink;
+  next?: PagerLink;
+}
+
+const {
+  bookId,
+  title,
+  subtitle,
+  description,
+  kicker,
+  readingTime,
+  pythonVersion,
+  chapterBase,
+  activeSection,
+  headings = [],
+  prev,
+  next,
+} = Astro.props;
+
+const book = getBook(bookId);
+const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
+const currentPath = Astro.url.pathname;
+---
+
+<BaseLayout
+  title={title}
+  description={description}
+  bookLabel={`${book.roman}: ${book.title}`}
+  bookHref={`/${book.slug}/`}
+  hasSidebar={true}
+>
+  <div class="book-shell">
+    <aside class="book-sidebar" aria-label="Book navigation">
+      <SidebarNav bookId={bookId} currentPath={currentPath} />
+    </aside>
+
+    <main id="main-content" class="book-main" data-pagefind-body>
+      <header class="chapter-header">
+        {kicker && <div class="chapter-kicker">{kicker}</div>}
+        <h1 class="chapter-title">{title}</h1>
+        {subtitle && <p class="chapter-subtitle">{subtitle}</p>}
+
+        {(readingTime || pythonVersion) && (
+          <div class="chapter-meta-row">
+            {pythonVersion && <span class="meta-pill">{pythonVersion}</span>}
+            {readingTime && <span class="meta-pill">{readingTime}</span>}
+            <span class="meta-pill">Local VS Code + uv</span>
+          </div>
+        )}
+
+        {chapterBase && activeSection && activeSection !== 'preface' && (
+          <nav class="chapter-tabs" aria-label="Chapter sections" data-pagefind-ignore>
+            <a
+              class="chapter-tab"
+              href={`${chapterBase}/`}
+              aria-current={activeSection === 'theory' ? 'page' : undefined}
+            >
+              1. Theory & Diagrams
+            </a>
+            <a
+              class="chapter-tab"
+              href={`${chapterBase}/project/`}
+              aria-current={activeSection === 'project' ? 'page' : undefined}
+            >
+              2. Guided Project
+            </a>
+            <a
+              class="chapter-tab"
+              href={`${chapterBase}/exercises/`}
+              aria-current={activeSection === 'exercises' ? 'page' : undefined}
+            >
+              3. Exercises
+            </a>
+            <a
+              class="chapter-tab"
+              href={`${chapterBase}/solutions/`}
+              aria-current={activeSection === 'solutions' ? 'page' : undefined}
+            >
+              4. Solutions
+            </a>
+          </nav>
+        )}
+      </header>
+
+      <article class="prose">
+        <slot />
+      </article>
+
+      {(prev || next) && (
+        <nav class="page-pager" aria-label="Chapter navigation" data-pagefind-ignore>
+          {prev ? (
+            <a class="pager-card prev" href={prev.href}>
+              <span class="pager-dir">← Previous</span>
+              <span class="pager-label">{prev.label}</span>
+            </a>
+          ) : (
+            <span />
+          )}
+          {next && (
+            <a class="pager-card next" href={next.href}>
+              <span class="pager-dir">Next →</span>
+              <span class="pager-label">{next.label}</span>
+            </a>
+          )}
+        </nav>
+      )}
+    </main>
+
+    <aside class="book-toc" aria-label="On this page">
+      {tocHeadings.length > 0 && (
+        <>
+          <p class="toc-title">On This Page</p>
+          <ul class="toc-list">
+            {tocHeadings.map((h) => (
+              <li class={`toc-item depth-${h.depth}`}>
+                <a href={`#${h.slug}`}>{h.text}</a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </aside>
+  </div>
+
+  <!-- Split-Screen & Mobile Slide-Over Navigation Drawer -->
+  <dialog id="book-nav-drawer" class="nav-drawer" aria-label="Book chapters navigation">
+    <div class="drawer-header">
+      <p class="drawer-title">{book.roman} — Contents</p>
+      <button type="button" id="drawer-close-btn" class="icon-btn" aria-label="Close chapters drawer" autofocus>
+        Close
+      </button>
+    </div>
+    <div class="drawer-body">
+      <SidebarNav bookId={bookId} currentPath={currentPath} />
+    </div>
+  </dialog>
+
+  <script is:inline>
+    (() => {
+      const drawer = document.getElementById('book-nav-drawer');
+      const openBtn = document.getElementById('drawer-open-btn');
+      const closeBtn = document.getElementById('drawer-close-btn');
+      if (!drawer || !openBtn) return;
+
+      openBtn.addEventListener('click', () => {
+        drawer.showModal();
+        openBtn.setAttribute('aria-expanded', 'true');
+      });
+
+      const close = () => {
+        drawer.close();
+        openBtn.setAttribute('aria-expanded', 'false');
+      };
+
+      closeBtn?.addEventListener('click', close);
+      drawer.addEventListener('click', (e) => {
+        if (e.target === drawer) close();
+      });
+      drawer.addEventListener('close', () => {
+        openBtn.setAttribute('aria-expanded', 'false');
+      });
+    })();
+  </script>
+</BaseLayout>

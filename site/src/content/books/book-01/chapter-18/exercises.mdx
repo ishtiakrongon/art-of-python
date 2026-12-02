@@ -1,0 +1,110 @@
+---
+title: "Chapter 18 Exercises"
+subtitle: "Six capstone synthesis challenges covering atomic JSON writes, undoable service commands, staff workload queries, architectural coupling audits, and Book II preparation."
+bookId: "book-01"
+chapterId: "B01-C18"
+chapterNumber: 18
+part: "Part V — Book I Capstone Synthesis"
+section: "exercises"
+readingTime: "40–50 min practice"
+pythonVersion: "Python 3.14"
+description: "Capstone exercises for Chapter 18: atomic file writes, staff workload aggregation, priority escalation invariants, dependency-direction audits, custom fake repositories, and architectural trade-offs."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Complete these six synthesis exercises locally in VS Code before checking the Solutions page.
+
+---
+
+### Exercise 1 — Architectural Dependency Audit (Basic · Design Review)
+
+A teammate proposes adding the following three changes to the `housekeeping` package. For each proposal, decide **ACCEPT** or **REJECT** and explain which module boundary is respected or violated:
+
+1. Adding `import json` inside `domain.py` so `HousekeepingTask` can have a `.save_to_file(path)` method.
+2. Adding a new `SqliteTaskRepository` class in `repository.py` implementing `get`, `save`, `list_all`, and `delete` without modifying `service.py` or `domain.py`.
+3. Moving the `DIRTY -> ASSIGNED` transition check out of `HousekeepingTask.assign()` and into `cli.py`.
+
+<Hint label="Hint — Check Figure 18.1's arrow directions">
+  Ask two questions: (a) Does <code>domain.py</code> stay 100% free of I/O? (b) If a second interface (like a FastAPI endpoint in Book IV) calls <code>HousekeepingService</code>, will the business rule still be enforced?
+</Hint>
+
+---
+
+### Exercise 2 — Atomic Temp-File Replacement in `JsonTaskRepository` (Intermediate · Reliability)
+
+In `repository.py`, `self._path.write_text(serialized, encoding="utf-8")` truncates the target file directly. If the process crashes halfway through writing 500 rooms, `tasks.json` is left truncated and unreadable!
+
+Refactor `_write_all()` in `JsonTaskRepository` to:
+1. Write the full serialized JSON into a sibling temporary file `self._path.with_suffix(".tmp")`.
+2. Replace the target atomically using `tmp_file.replace(self._path)`.
+3. Still wrap any `OSError` into `PersistenceError` and avoid leaving stale `.tmp` files on success.
+
+<Hint label="Hint — Path.replace() works on both Windows and POSIX">
+  <code>Path.replace()</code> overwrites the destination if it already exists, unlike <code>Path.rename()</code> which raises <code>FileExistsError</code> on Windows!
+</Hint>
+
+---
+
+### Exercise 3 — Priority Escalation With Terminal-State Guard (Intermediate · Domain Invariant)
+
+Add a method `escalate_priority(self, new_priority: int) -> None` to `HousekeepingTask` and a matching `escalate_task(room_number: str, new_priority: int)` method to `HousekeepingService`:
+- Validate `1 <= new_priority <= 5` (else raise `ValueError`).
+- Reject escalating a task that is already `TaskStatus.CLEAN` with `InvalidTransitionError`.
+- Reject *lowering* urgency (i.e., `new_priority >= self._priority`) with `ValueError("New priority must be more urgent than current priority.")`.
+- Write a `pytest` test running against **both** `memory` and `json` fixtures!
+
+<Hint label="Hint — Lower integer means higher urgency">
+  Remember: <code>priority=1</code> is the highest urgency and <code>priority=5</code> is the lowest. So escalating from <code>3</code> to <code>1</code> is valid (<code>1 &lt; 3</code>), while <code>3</code> to <code>4</code> is rejected.
+</Hint>
+
+---
+
+### Exercise 4 — Staff Workload Report (`workload_by_staff`) (Intermediate · Aggregation)
+
+Add a method `workload_by_staff(self) -> dict[str, int]` on `HousekeepingService` that counts how many **active** (non-`CLEAN`, assigned) rooms each housekeeper is currently responsible for.
+
+Example:
+- Room `302` (`IN_PROGRESS`, `"Kenji Mori"`)
+- Room `304` (`ASSIGNED`, `"Kenji Mori"`)
+- Room `501` (`CLEAN`, `"Hana Sato"`) -> excluded!
+- Room `204` (`DIRTY`, `None`) -> excluded!
+- Result: `{"Kenji Mori": 2}`
+
+What is the time and auxiliary space complexity for `n` tasks and `s` active staff?
+
+<Hint label="Hint — Filter before counting">
+  Check <code>if task.status != TaskStatus.CLEAN and task.assigned_to is not None:</code> in one linear pass over <code>self._repo.list_all()</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Fault-Injection Test Double via `Protocol` (Challenging · Testing Seams)
+
+One huge advantage of `TaskRepository` being a `Protocol` is **fault-injection testing** without mocking private internals.
+
+Write a tiny `FailingSaveRepository` class in your test file that satisfies `TaskRepository`:
+- `get()` returns an existing `DIRTY` room `"302"`.
+- `save()` unconditionally raises `PersistenceError("Disk full")`.
+- `list_all()` and `delete()` return empty / `False`.
+
+Write a `pytest` test proving that when `HousekeepingService(FailingSaveRepository()).assign_task("302", "Hana Sato")` runs, `PersistenceError` propagates cleanly to the caller—and Pyright accepts `FailingSaveRepository` as a valid `TaskRepository` with **zero** inheritance!
+
+<Hint label="Hint — Match all four Protocol method signatures">
+  Define <code>get</code>, <code>save</code>, <code>list_all</code>, and <code>delete</code> with the exact parameter and return types from <code>TaskRepository</code>. Pyright checks structural compatibility automatically!
+</Hint>
+
+---
+
+### Exercise 6 — Capstone Architecture Retrospective (Challenging · Systems Thinking)
+
+You have now finished **Book I: The Art of Python OOP**. Suppose next month your hotel grows from 1 boutique property to a 12-hotel chain, and a web team wants to expose `HousekeepingService` as a multi-user REST API backed by PostgreSQL:
+1. Which files in `housekeeping/` stay almost completely unchanged, and which files get replaced or extended?
+2. What **new** concurrency problem appears when two supervisors call `assign_task("302", ...)` simultaneously over HTTP—a problem our single-process CLI did not face? *(Preview of Book III & Book IV!)*
+
+---
+
+<Callout kind="checkpoint" title="Final Review">
+  Compare your answers and architecture reasoning with <a href="/book-01/chapter-18/solutions/"><strong>4. Solutions</strong></a>—then celebrate completing Book I!
+</Callout>

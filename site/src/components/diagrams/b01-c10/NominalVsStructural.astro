@@ -1,0 +1,64 @@
+---
+---
+<svg viewBox="0 0 820 370" width="820" height="370" role="img" aria-labelledby="f10-2-title f10-2-desc">
+  <title id="f10-2-title">Nominal Subtyping (abc.ABC) vs. Structural Subtyping (typing.Protocol)</title>
+  <desc id="f10-2-desc">Side-by-side comparison of abc.ABC requiring explicit inheritance and enforcing missing methods at instantiation versus typing.Protocol matching any class statically by method names and signatures without inheritance.</desc>
+  <defs>
+    <marker id="arr-f10-2-tri" viewBox="0 0 14 14" refX="12" refY="7" markerWidth="9" markerHeight="9" orient="auto">
+      <polygon points="2,2 12,7 2,12" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.8" />
+    </marker>
+    <marker id="arr-f10-2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- LEFT PANEL: NOMINAL (ABC) -->
+  <rect x="14" y="14" width="376" height="342" rx="14" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <rect x="28" y="26" width="272" height="26" rx="13" fill="var(--svg-amber-soft)" />
+  <text x="42" y="43" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-amber)">NOMINAL SUBTYPING: abc.ABC</text>
+
+  <rect x="52" y="66" width="300" height="62" rx="10" fill="var(--svg-bg)" stroke="var(--svg-amber)" stroke-width="1.8" />
+  <text x="202" y="88" text-anchor="middle" font-family="var(--font-mono)" font-size="11.8" font-weight="700" fill="var(--svg-amber)">class BaseStore(ABC):</text>
+  <text x="202" y="106" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">@abstractmethod def get(self, key: str)</text>
+  <text x="202" y="121" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">+ shared concrete helper methods</text>
+
+  <line x1="202" y1="176" x2="202" y2="134" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#arr-f10-2-tri)" />
+  <text x="214" y="160" font-family="var(--font-display)" font-size="10" font-weight="700" fill="var(--svg-amber)">MUST inherit explicitly</text>
+
+  <rect x="52" y="178" width="300" height="46" rx="10" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="202" y="199" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">class DictStore(BaseStore):</text>
+  <text x="202" y="216" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">@override def get(self, key: str) ...</text>
+
+  <rect x="28" y="240" width="348" height="102" rx="10" fill="var(--svg-amber-soft)" />
+  <text x="42" y="261" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-amber)">When to pick abc.ABC:</text>
+  <text x="42" y="282" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">• You want shared concrete helper methods</text>
+  <text x="42" y="302" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">• Runtime TypeError blocks incomplete subclasses</text>
+  <text x="42" y="322" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">• All implementations live inside your codebase</text>
+
+  <!-- VS BADGE -->
+  <circle cx="410" cy="185" r="19" fill="var(--svg-accent)" />
+  <text x="410" y="190" text-anchor="middle" font-family="var(--font-display)" font-size="12" font-weight="800" fill="#FFFFFF">VS</text>
+
+  <!-- RIGHT PANEL: STRUCTURAL (PROTOCOL) -->
+  <rect x="430" y="14" width="376" height="342" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="444" y="26" width="318" height="26" rx="13" fill="var(--svg-emerald-soft)" />
+  <text x="458" y="43" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">STRUCTURAL SUBTYPING: typing.Protocol</text>
+
+  <rect x="468" y="66" width="300" height="62" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="618" y="88" text-anchor="middle" font-family="var(--font-mono)" font-size="11.8" font-weight="700" fill="var(--svg-emerald)">class KeyValueStore(Protocol):</text>
+  <text x="618" y="106" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">def get(self, key: str) -&gt; str | None: ...</text>
+  <text x="618" y="121" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-muted)">Static duck typing verified by Pyright</text>
+
+  <line x1="618" y1="176" x2="618" y2="134" stroke="var(--svg-emerald)" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-f10-2-em)" />
+  <text x="630" y="160" font-family="var(--font-display)" font-size="10" font-weight="700" fill="var(--svg-emerald)">matches by SHAPE (no base!)</text>
+
+  <rect x="468" y="178" width="300" height="46" rx="10" fill="var(--svg-card-alt)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="618" y="199" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">class InMemoryStore:  # no parent!</text>
+  <text x="618" y="216" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">def get(self, key: str) -&gt; str | None:</text>
+
+  <rect x="444" y="240" width="348" height="102" rx="10" fill="var(--svg-emerald-soft)" />
+  <text x="458" y="261" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">When to pick typing.Protocol:</text>
+  <text x="458" y="282" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">• Clean architectural seams &amp; Dependency Inversion</text>
+  <text x="458" y="302" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">• Works with third-party classes &amp; tiny test fakes</text>
+  <text x="458" y="322" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-rose)">• Caution: @runtime_checkable checks names only!</text>
+</svg>

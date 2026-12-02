@@ -1,0 +1,68 @@
+---
+---
+<svg viewBox="0 0 820 330" width="820" height="330" role="img" aria-labelledby="f03-1-title f03-1-desc">
+  <title id="f03-1-title">Bound Method Wrapper Anatomy</title>
+  <desc id="f03-1-desc">Diagram showing how evaluating card.borrow creates a lightweight bound method object containing two pointers: __self__ pointing to the card instance and __func__ pointing to LibraryCard.borrow on the class.</desc>
+  <defs>
+    <marker id="arr-f03-1-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f03-1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="arr-f03-1-vio" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-violet)" />
+    </marker>
+  </defs>
+
+  <!-- Left Expression Box -->
+  <rect x="18" y="106" width="178" height="90" rx="12" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="107" y="132" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-accent)">ATTRIBUTE ACCESS</text>
+  <text x="107" y="158" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-ink)">bound = card.borrow</text>
+  <text x="107" y="180" text-anchor="middle" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">(no parentheses yet!)</text>
+
+  <line x1="196" y1="151" x2="236" y2="151" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f03-1-acc)" />
+
+  <!-- Center Bound Method Wrapper -->
+  <rect x="244" y="64" width="234" height="174" rx="14" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="2" />
+  <rect x="244" y="64" width="234" height="34" rx="14" fill="var(--svg-accent-soft)" />
+  <rect x="244" y="86" width="234" height="12" fill="var(--svg-accent-soft)" />
+  <text x="361" y="86" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">BOUND METHOD OBJECT</text>
+
+  <!-- __self__ slot -->
+  <rect x="262" y="114" width="198" height="44" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="276" y="134" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-emerald)">__self__</text>
+  <text x="276" y="150" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-ink)">bound instance reference</text>
+
+  <!-- __func__ slot -->
+  <rect x="262" y="174" width="198" height="44" rx="8" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.4" />
+  <text x="276" y="194" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-violet)">__func__</text>
+  <text x="276" y="210" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-ink)">underlying class function</text>
+
+  <!-- Arrow from __self__ to card instance -->
+  <path d="M 460 136 L 538 88" fill="none" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f03-1-em)" />
+  <!-- Arrow from __func__ to class function -->
+  <path d="M 460 196 L 538 228" fill="none" stroke="var(--svg-violet)" stroke-width="2" marker-end="url(#arr-f03-1-vio)" />
+
+  <!-- Top Right: Instance Box -->
+  <rect x="546" y="24" width="256" height="118" rx="12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="546" y="24" width="256" height="30" rx="12" fill="var(--svg-emerald-soft)" />
+  <rect x="546" y="42" width="256" height="12" fill="var(--svg-emerald-soft)" />
+  <text x="674" y="44" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-emerald)">card : LibraryCard</text>
+  <text x="564" y="76" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">card_id     = "LIB-101"</text>
+  <text x="564" y="96" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">member_name = "Hana Sato"</text>
+  <text x="564" y="116" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">borrowed    = []</text>
+
+  <!-- Bottom Right: Class Function Box -->
+  <rect x="546" y="168" width="256" height="106" rx="12" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <rect x="546" y="168" width="256" height="30" rx="12" fill="var(--svg-violet-soft)" />
+  <rect x="546" y="186" width="256" height="12" fill="var(--svg-violet-soft)" />
+  <text x="674" y="188" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-violet)">LibraryCard.borrow (func)</text>
+  <text x="564" y="220" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">def borrow(self, book_code):</text>
+  <text x="564" y="240" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">  self.borrowed.append(code)</text>
+  <text x="564" y="260" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-violet)">Stored once on LibraryCard</text>
+
+  <!-- Footer -->
+  <rect x="120" y="290" width="580" height="28" rx="8" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="410" y="308" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">bound("PY-001")  ≡  bound.__func__(bound.__self__, "PY-001")</text>
+</svg>

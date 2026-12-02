@@ -1,0 +1,69 @@
+---
+---
+<svg viewBox="0 0 820 326" width="820" height="326" role="img" aria-labelledby="f03-2-title f03-2-desc">
+  <title id="f03-2-title">Multi-Source Alternative Constructor Funnel</title>
+  <desc id="f03-2-desc">Funnel diagram showing three input formats—JSON dict via from_dict(), CSV string via from_csv_line(), and direct Python arguments—converging into cls(...) and __init__ to build a validated LibraryCard or JuniorLibraryCard.</desc>
+  <defs>
+    <marker id="arr-f03-2-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f03-2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Column headers -->
+  <text x="150" y="24" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-muted)">EXTERNAL INPUTS / ENTRY POINTS</text>
+  <text x="458" y="24" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-muted)">SINGLE VALIDATED GATE</text>
+  <text x="706" y="24" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-muted)">SUBCLASS-SAFE RESULT</text>
+
+  <!-- Source 1: from_dict -->
+  <rect x="16" y="42" width="268" height="72" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="32" y="65" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-accent)">@classmethod from_dict(cls, d)</text>
+  <text x="32" y="86" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">{"{\"card_id\": \"LIB-101\", ...}"}</text>
+  <text x="32" y="103" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-ink)">Extracts keys &amp; casts types → cls(...)</text>
+
+  <!-- Source 2: from_csv_line -->
+  <rect x="16" y="130" width="268" height="72" rx="10" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <text x="32" y="153" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-violet)">@classmethod from_csv_line(cls, s)</text>
+  <text x="32" y="174" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">"LIB-203, Sora Ito"</text>
+  <text x="32" y="191" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-ink)">Splits &amp; strips CSV columns → cls(...)</text>
+
+  <!-- Source 3: Direct __init__ -->
+  <rect x="16" y="218" width="268" height="72" rx="10" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="32" y="241" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-amber)">Direct call: LibraryCard(...)</text>
+  <text x="32" y="262" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">("LIB-102", "Kenji Mori", 3)</text>
+  <text x="32" y="279" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-ink)">Standard Python construction</text>
+
+  <!-- Funnel arrows -->
+  <path d="M 284 78 L 352 146" fill="none" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f03-2-acc)" />
+  <line x1="284" y1="166" x2="348" y2="166" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f03-2-acc)" />
+  <path d="M 284 254 L 352 186" fill="none" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f03-2-acc)" />
+
+  <!-- Center Funnel Gate: cls(...) -> __init__ -->
+  <rect x="356" y="106" width="204" height="120" rx="14" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="2" />
+  <text x="458" y="132" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="800" fill="var(--svg-accent)">cls(...) → __init__</text>
+  <line x1="374" y1="144" x2="542" y2="144" stroke="var(--svg-accent)" stroke-width="1" />
+  <text x="374" y="165" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">• Normalizes card_id</text>
+  <text x="374" y="185" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">• Rejects blank names</text>
+  <text x="374" y="205" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">• Enforces quota &gt; 0</text>
+
+  <!-- Output Arrow -->
+  <line x1="560" y1="166" x2="604" y2="166" stroke="var(--svg-emerald)" stroke-width="2.2" marker-end="url(#arr-f03-2-em)" />
+
+  <!-- Right Result Box -->
+  <rect x="612" y="92" width="192" height="148" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="2" />
+  <rect x="612" y="92" width="192" height="32" rx="14" fill="var(--svg-emerald-soft)" />
+  <rect x="612" y="112" width="192" height="12" fill="var(--svg-emerald-soft)" />
+  <text x="708" y="113" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-emerald)">-&gt; Self</text>
+  <text x="628" y="148" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">LibraryCard</text>
+  <text x="628" y="165" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">when called on base</text>
+  <line x1="628" y1="178" x2="788" y2="178" stroke="var(--svg-border)" />
+  <text x="628" y="198" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-emerald)">JuniorLibraryCard</text>
+  <text x="628" y="215" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">when called on subclass!</text>
+
+  <!-- Footer -->
+  <text x="410" y="312" text-anchor="middle" font-family="var(--font-body)" font-size="11.5" font-weight="600" fill="var(--svg-muted)">
+    Keep __init__ simple and canonical; let @classmethod constructors parse external formats and delegate to cls(...).
+  </text>
+</svg>

@@ -1,0 +1,222 @@
+---
+title: "Chapter 6 Project: Hotel Room Assignment Engine"
+subtitle: "Build a multi-object hotel shift coordinator with keyed O(1) indexes, duplicate guards, task lifecycles, and a formatted shift board."
+bookId: "book-01"
+chapterId: "B01-C06"
+chapterNumber: 6
+part: "Part II — Collaborating Objects & Design Seams"
+section: "project"
+readingTime: "22 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project: design collaborating Room, StaffMember, CleaningTask, and AssignmentBoard classes using composition, aggregation, O(1) dict registries, and pytest."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Hotel Room Assignment Engine** (`assignment.py`)—a clean, standard-library Python module that coordinates hotel rooms, housekeeping staff, and shift cleaning tasks without collapsing into a God-class.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model `Room` (`room_id`, `floor`, `room_type`, `needs_cleaning=True`) and `StaffMember` (`staff_id`, `name`, `role`) as independent entities with strict input validation (`ValueError`). |
+| **R2** | Store rooms and staff inside `AssignmentBoard` using keyed dictionaries (`dict[str, Room]`, `dict[str, StaffMember]`) for **`O(1)` expected** lookup. |
+| **R3** | **Duplicate protection:** Reject duplicate `room_id` or `staff_id` registrations immediately with `ValueError`—never silently overwrite an existing record! |
+| **R4** | **Referential integrity:** Reject assignments referencing unknown rooms or unknown staff with `KeyError`. |
+| **R5** | **Single active task per room:** Prevent assigning a second open `CleaningTask` to a room that already has an active task (`ValueError`). Once the active task is completed (`complete_task`), the room becomes clean (`needs_cleaning = False`) and may later be reassigned if marked dirty again. |
+| **R6** | **Reporting:** Query tasks by staff (`tasks_for_staff`), list dirty rooms (`pending_rooms`), and render a clean aligned shift report (`render_report`). |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch06_assignment
+cd D:\python-practice\ch06_assignment
+```
+
+Create two files inside `ch06_assignment/`:
+
+```text frame="none"
+ch06_assignment/
+  assignment.py       # Evolving multi-class engine (Milestones 1 -> 3)
+  test_assignment.py  # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Cohesive Independent Entities (`Room` & `StaffMember`)
+
+**Goal:** Start from the leaves of the object graph. Give `Room` and `StaffMember` clear validation and focused methods—notice neither class imports or knows anything about the other.
+
+<CodeFile
+  src="book-01/ch-06/project/m1_entities.py"
+  title="assignment.py (Milestone 1)"
+  mark={[4, 22, 25, 29]}
+/>
+
+Run Milestone 1 in PowerShell:
+
+```powershell title="PowerShell"
+uv run python assignment.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Room 201 (Deluxe Twin) dirty=True
+Staff S-01: Hana Sato [Housekeeping]
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Check your responsibility boundary: <code>Room</code> manages room cleanliness and rejects non-positive floors; <code>StaffMember</code> manages staff identity. Neither class knows how shifts or tasks work.
+</Callout>
+
+---
+
+## Milestone 2: Keyed `O(1)` Registries With Duplicate Guards
+
+**Goal:** Introduce `AssignmentBoard` as an **aggregator** of `Room` and `StaffMember` objects indexed by ID, explicitly preventing the silent dict overwrite bug from Section 6.5.
+
+Update `assignment.py`:
+
+<CodeFile
+  src="book-01/ch-06/project/m2_indexed_board.py"
+  title="assignment.py (Milestone 2)"
+  ins={[41, 47, 48, 51, 52, 56, 57, 61, 62, 66, 67, 71, 72]}
+/>
+
+Run Milestone 2:
+
+```powershell title="PowerShell"
+uv run python assignment.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Board: Morning Shift
+Found room: Deluxe Twin
+Found staff: Hana Sato
+```
+
+Notice the clean distinction in exception types:
+- Duplicate IDs violate a domain rule → **`ValueError`**.
+- Looking up a nonexistent ID in a registry → **`KeyError`**.
+
+---
+
+## Milestone 3: Composed `CleaningTask` Lifecycle & Shift Board Report
+
+**Goal:** Complete the engine by adding `CleaningTask` (owned by `AssignmentBoard` via **composition**, linked to one `Room` and one `StaffMember` via **association**), an `_active_room_task: dict[str, str]` index enforcing **R5** in `O(1)` expected time, and `render_report()`.
+
+Replace `assignment.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-01/ch-06/project/assignment.py"
+  title="assignment.py (Complete Reference)"
+  mark={[55, 80, 93, 130, 149]}
+/>
+
+Run the finished script from PowerShell:
+
+```powershell title="PowerShell"
+uv run python assignment.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+SHIFT ASSIGNMENT BOARD — Morning Shift
+----------------------------------------------------------------
+T-001   | Room 201  (Deluxe Twin ) | Hana Sato    | HIGH   | DONE
+T-002   | Room 202  (Standard    ) | Kenji Mori   | NORMAL | OPEN
+T-003   | Room 305  (Corner Suite) | Hana Sato    | HIGH   | OPEN
+----------------------------------------------------------------
+Summary: 1/3 tasks completed | 2 room(s) still need cleaning
+```
+
+Look at the architecture you just built:
+- **Composition:** Callers never hand-construct `CleaningTask` IDs; `AssignmentBoard.assign_room()` generates sequential IDs (`T-001`, `T-002`, ...) and owns `_tasks` and `_active_room_task`.
+- **Aggregation:** `Room` and `StaffMember` are constructed outside and registered onto the board; when the morning shift ends, the exact same `Room` and `StaffMember` instances can be registered onto an `"Evening Shift"` board.
+- **Association:** Each `CleaningTask` stores `self.room` and `self.assignee`, and `task.complete()` cleanly calls `self.room.mark_clean()`.
+
+---
+
+## Step 4: Verify Automatically With `pytest`
+
+Create `test_assignment.py` beside `assignment.py` to test every collaboration invariant, duplicate guard, and lifecycle edge case:
+
+```python title="test_assignment.py"
+import pytest
+from assignment import AssignmentBoard, Room, StaffMember
+
+
+def _make_board() -> AssignmentBoard:
+    board = AssignmentBoard("Morning Shift")
+    board.register_room(Room("201", 2, "Deluxe Twin"))
+    board.register_room(Room("202", 2, "Standard"))
+    board.register_staff(StaffMember("S-01", "Hana Sato", "Housekeeping"))
+    board.register_staff(StaffMember("S-02", "Kenji Mori", "Housekeeping"))
+    return board
+
+
+def test_assign_and_complete_updates_room_cleanliness() -> None:
+    board = _make_board()
+    task = board.assign_room("201", "S-01", priority="high")
+    assert task.task_id == "T-001"
+    assert board.get_room("201").needs_cleaning is True
+
+    board.complete_task("T-001")
+    assert task.completed is True
+    assert board.get_room("201").needs_cleaning is False
+    assert [r.room_id for r in board.pending_rooms()] == ["202"]
+
+
+def test_duplicate_ids_are_rejected() -> None:
+    board = _make_board()
+    with pytest.raises(ValueError, match="Duplicate room_id"):
+        board.register_room(Room("201", 2, "Suite"))
+    with pytest.raises(ValueError, match="Duplicate staff_id"):
+        board.register_staff(StaffMember("S-01", "Duplicate", "Desk"))
+
+
+def test_unknown_ids_raise_key_error() -> None:
+    board = _make_board()
+    with pytest.raises(KeyError):
+        board.assign_room("999", "S-01")
+    with pytest.raises(KeyError):
+        board.assign_room("201", "S-99")
+    with pytest.raises(KeyError):
+        board.complete_task("T-999")
+
+
+def test_double_active_assignment_blocked_until_completed() -> None:
+    board = _make_board()
+    t1 = board.assign_room("201", "S-01")
+    with pytest.raises(ValueError, match="already has active task"):
+        board.assign_room("201", "S-02")
+
+    board.complete_task(t1.task_id)
+    board.get_room("201").mark_dirty()
+    t2 = board.assign_room("201", "S-02")
+    assert t2.task_id == "T-002"
+```
+
+Run your full local verification pipeline:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Extend `AssignmentBoard` with a `reassign_task(task_id: str, new_staff_id: str) -> None` method:
+- Raise `KeyError` if `task_id` or `new_staff_id` is unknown.
+- Raise `ValueError` if the task is already completed (you cannot reassign finished work!).
+- Otherwise update `task.assignee` to the new `StaffMember`, and add `pytest` tests verifying both valid reassignment and the completed-task guard.

@@ -1,0 +1,57 @@
+---
+---
+<svg viewBox="0 0 800 326" width="800" height="326" role="img" aria-labelledby="f14-2-title f14-2-desc">
+  <title id="f14-2-title">Context Manager Lifecycle Flowchart (__enter__ to __exit__)</title>
+  <desc id="f14-2-desc">Flowchart of Python's with statement: calling cm.__enter__() acquires the resource, the indented with-block executes, and whether it finishes normally or raises an exception, cm.__exit__(exc_type, exc_val, exc_tb) is guaranteed to execute cleanup.</desc>
+  <defs>
+    <marker id="arr-f14-2-ac" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f14-2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="arr-f14-2-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- Step 1: with header -->
+  <rect x="16" y="102" width="154" height="84" rx="12" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="93" y="126" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-accent)">1. ACQUIRE</text>
+  <text x="93" y="148" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">cm.__enter__()</text>
+  <text x="93" y="168" text-anchor="middle" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">binds `as target`</text>
+
+  <line x1="170" y1="144" x2="202" y2="144" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f14-2-ac)" />
+
+  <!-- Step 2: with body -->
+  <rect x="208" y="96" width="160" height="96" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.8" />
+  <text x="288" y="120" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-muted)">2. EXECUTE BODY</text>
+  <text x="288" y="144" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">with cm as rows:</text>
+  <text x="288" y="164" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">process(rows)</text>
+
+  <!-- Branch A: Normal completion -->
+  <path d="M 368 122 L 424 72 L 466 72" fill="none" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f14-2-em)" />
+  <rect x="372" y="42" width="90" height="22" rx="6" fill="var(--svg-emerald-soft)" />
+  <text x="417" y="57" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-emerald)">NORMAL EXIT</text>
+
+  <rect x="472" y="28" width="312" height="88" rx="12" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="628" y="52" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-emerald)">3A. GUARANTEED CLEANUP</text>
+  <text x="628" y="74" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">cm.__exit__(None, None, None)</text>
+  <text x="628" y="96" text-anchor="middle" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">Closes file/lock cleanly; continues after `with`</text>
+
+  <!-- Branch B: Exception raised -->
+  <path d="M 368 166 L 424 216 L 466 216" fill="none" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-f14-2-rose)" />
+  <rect x="366" y="224" width="102" height="22" rx="6" fill="var(--svg-rose-soft)" />
+  <text x="417" y="239" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-rose)">RAISES ERROR</text>
+
+  <rect x="472" y="164" width="312" height="104" rx="12" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.8" />
+  <text x="628" y="188" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-rose)">3B. CLEANUP STILL RUNS!</text>
+  <text x="628" y="210" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">cm.__exit__(exc_type, val, tb)</text>
+  <text x="628" y="232" text-anchor="middle" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">Closes file/lock BEFORE exception leaves</text>
+  <text x="628" y="252" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-rose)">return False → re-raise (normal default!)</text>
+
+  <!-- Footer -->
+  <text x="400" y="304" text-anchor="middle" font-family="var(--font-body)" font-size="11.5" font-weight="600" fill="var(--svg-muted)">
+    In @contextmanager functions, always wrap `yield` inside `try: ... finally:` so path 3B never skips cleanup!
+  </text>
+</svg>

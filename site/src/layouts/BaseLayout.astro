@@ -1,0 +1,282 @@
+---
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/jetbrains-mono';
+import '@/styles/tokens.css';
+import '@/styles/typography.css';
+import '@/styles/layout.css';
+import '@/styles/components.css';
+import '@/styles/print.css';
+
+interface Props {
+  title: string;
+  description?: string;
+  bookLabel?: string;
+  bookHref?: string;
+  hasSidebar?: boolean;
+}
+
+const {
+  title,
+  description = 'The Art of Python — A quiet, publication-grade digital textbook library for Python backend engineers.',
+  bookLabel,
+  bookHref,
+  hasSidebar = false,
+} = Astro.props;
+
+const fullTitle = title.includes('The Art of Python') ? title : `${title} — The Art of Python`;
+---
+
+<!doctype html>
+<html lang="en" data-code-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <script is:inline>
+      (() => {
+        const meta = document.querySelector('meta[name="color-scheme"]');
+        let stored = null;
+        try {
+          stored = localStorage.getItem('color-scheme');
+        } catch {}
+        const scheme = stored === 'light' || stored === 'dark' ? stored : 'light dark';
+        if (meta) meta.setAttribute('content', scheme);
+        const isDark =
+          scheme === 'dark' ||
+          (scheme === 'light dark' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.codeTheme = isDark ? 'dark' : 'light';
+        try {
+          if (localStorage.getItem('reading-focus') === 'true') {
+            document.documentElement.dataset.focus = 'true';
+          }
+        } catch {}
+      })();
+    </script>
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+
+    <header class="site-header">
+      <div class="site-header-inner">
+        <div class="header-left">
+          {hasSidebar && (
+            <button
+              type="button"
+              id="drawer-open-btn"
+              class="icon-btn mobile-only-btn"
+              aria-label="Open book contents"
+              aria-controls="book-nav-drawer"
+              aria-expanded="false"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="3" y1="18" x2="21" y2="18" />
+              </svg>
+              <span class="btn-label">Chapters</span>
+            </button>
+          )}
+          <a class="brand-link" href="/">
+            <span class="brand-mark" aria-hidden="true">Py</span>
+            <span>The Art of Python</span>
+          </a>
+          {bookLabel && bookHref && (
+            <>
+              <span class="header-sep" aria-hidden="true">/</span>
+              <a class="header-nav-link header-book-crumb" href={bookHref}>
+                {bookLabel}
+              </a>
+            </>
+          )}
+        </div>
+
+        <div class="header-right">
+          <button
+            type="button"
+            id="search-open-btn"
+            class="icon-btn"
+            aria-label="Search library"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+            <span class="btn-label">Search</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+
+          {hasSidebar && (
+            <button
+              type="button"
+              id="focus-toggle-btn"
+              class="icon-btn desktop-only-btn"
+              aria-label="Toggle reading focus mode"
+              title="Toggle sidebars for focused reading"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <line x1="9" y1="4" x2="9" y2="20" />
+              </svg>
+              <span class="btn-label">Focus</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            id="theme-toggle-btn"
+            class="icon-btn"
+            aria-label="Switch color theme"
+            title="Switch light / dark theme"
+          >
+            <svg class="theme-icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+            <svg class="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+            <span class="sr-only">Toggle color theme</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <slot />
+
+    <dialog id="search-dialog" class="search-dialog" aria-label="Search The Art of Python">
+      <div class="search-dialog-head">
+        <strong style="font-family: var(--font-display); font-size: 0.95rem; color: var(--ink-strong);">
+          Search the Library
+        </strong>
+        <button type="button" id="search-close-btn" class="icon-btn" aria-label="Close search">
+          Esc
+        </button>
+      </div>
+      <div class="search-dialog-body">
+        <div id="pagefind-search"></div>
+        <p id="search-fallback" style="display:none; color: var(--ink-muted); font-size: 0.92rem; margin: 0.5rem 0;">
+          Static search index loads after running <code>npm run build</code> (try <code>npm run preview</code>).
+        </p>
+      </div>
+    </dialog>
+
+    <script is:inline>
+      (() => {
+        const meta = document.querySelector('meta[name="color-scheme"]');
+        const themeBtn = document.getElementById('theme-toggle-btn');
+        const mql = window.matchMedia('(prefers-color-scheme: dark)');
+
+        function syncCodeTheme() {
+          const content = meta?.getAttribute('content') ?? 'light dark';
+          const isDark = content === 'dark' || (content === 'light dark' && mql.matches);
+          document.documentElement.dataset.codeTheme = isDark ? 'dark' : 'light';
+        }
+
+        function applyScheme(stored) {
+          if (meta) meta.setAttribute('content', stored ?? 'light dark');
+          syncCodeTheme();
+        }
+
+        mql.addEventListener('change', syncCodeTheme);
+
+        window.addEventListener('storage', (e) => {
+          if (e.key === 'color-scheme') {
+            applyScheme(e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : null);
+          }
+        });
+
+        themeBtn?.addEventListener('click', () => {
+          const currentIsDark = document.documentElement.dataset.codeTheme === 'dark';
+          const target = currentIsDark ? 'light' : 'dark';
+          const system = mql.matches ? 'dark' : 'light';
+          try {
+            if (target === system) {
+              localStorage.removeItem('color-scheme');
+              applyScheme(null);
+            } else {
+              localStorage.setItem('color-scheme', target);
+              applyScheme(target);
+            }
+          } catch {
+            applyScheme(target);
+          }
+        });
+
+        // Focus mode toggle
+        const focusBtn = document.getElementById('focus-toggle-btn');
+        focusBtn?.addEventListener('click', () => {
+          const next = document.documentElement.dataset.focus !== 'true';
+          document.documentElement.dataset.focus = next ? 'true' : 'false';
+          try {
+            localStorage.setItem('reading-focus', String(next));
+          } catch {}
+        });
+
+        // Pagefind Search Dialog
+        const searchDialog = document.getElementById('search-dialog');
+        const searchOpen = document.getElementById('search-open-btn');
+        const searchClose = document.getElementById('search-close-btn');
+        const fallback = document.getElementById('search-fallback');
+        let pagefindReady = false;
+
+        async function openSearch() {
+          if (!searchDialog) return;
+          searchDialog.showModal();
+          if (!pagefindReady) {
+            pagefindReady = true;
+            try {
+              const cssLink = document.createElement('link');
+              cssLink.rel = 'stylesheet';
+              cssLink.href = '/pagefind/pagefind-ui.css';
+              document.head.appendChild(cssLink);
+
+              const script = document.createElement('script');
+              script.src = '/pagefind/pagefind-ui.js';
+              script.onload = () => {
+                if (window.PagefindUI) {
+                  new window.PagefindUI({
+                    element: '#pagefind-search',
+                    showSubResults: true,
+                    showImages: false,
+                  });
+                  const input = searchDialog.querySelector('input');
+                  input?.focus();
+                } else if (fallback) {
+                  fallback.style.display = 'block';
+                }
+              };
+              script.onerror = () => {
+                if (fallback) fallback.style.display = 'block';
+              };
+              document.head.appendChild(script);
+            } catch {
+              if (fallback) fallback.style.display = 'block';
+            }
+          } else {
+            const input = searchDialog.querySelector('input');
+            input?.focus();
+          }
+        }
+
+        searchOpen?.addEventListener('click', openSearch);
+        searchClose?.addEventListener('click', () => searchDialog?.close());
+        searchDialog?.addEventListener('click', (e) => {
+          if (e.target === searchDialog) searchDialog.close();
+        });
+
+        document.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            if (searchDialog?.open) searchDialog.close();
+            else openSearch();
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

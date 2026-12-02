@@ -1,0 +1,203 @@
+---
+title: "Chapter 8 Project: Composable Notification Formatter"
+subtitle: "Build a cooperative diamond mixin formatter with __mro__ inspection, then engineer a clean composition pipeline and compare them side by side."
+bookId: "book-01"
+chapterId: "B01-C08"
+chapterNumber: 8
+part: "Part II — Collaborating Objects & Design Seams"
+section: "project"
+readingTime: "22 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project: implement a cooperative super() diamond formatter, inspect C3 __mro__, and build an explicit NotificationPipeline with independent TextTransform steps and pytest."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+Hotel operations sends alerts across front-desk screens, housekeeping pagers, and audit logs. Raw messages often arrive messy (`"   Room   305   needs   fresh   linens   immediately   "`). You will build the **Composable Notification Formatter** (`notifications.py`) in two stages so you can feel the exact engineering contrast between **cooperative mixins** and a **composition pipeline**.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Build a cooperative diamond mixin formatter (`UrgentMixinFormatter(TimestampMixin, PrefixMixin)`) backed by `BaseFormatter` that collapses extra whitespace, adds prefix and timestamp, and guarantees `BaseFormatter` executes **strictly once** (`base_calls == 1`). |
+| **R2** | Provide `mro_names(cls: type) -> list[str]` to inspect any class's C3 Method Resolution Order cleanly. |
+| **R3** | Build an explicit composition pipeline (`NotificationPipeline`) accepting a list of `TextTransform` steps (`CollapseWhitespaceTransform`, `UppercaseTransform`, `PrefixTransform`, `TimestampTransform`, `TruncateTransform`). |
+| **R4** | **Defensive copy:** `NotificationPipeline` must copy its input step list so mutating the caller's list afterward never silently alters the pipeline! |
+| **R5** | **Validation:** Reject empty prefixes/timestamps and `TruncateTransform(max_length < 4)` with `ValueError`. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch08_notifications
+cd D:\python-practice\ch08_notifications
+```
+
+```text frame="none"
+ch08_notifications/
+  notifications.py       # Cooperative mixins + explicit composition pipeline
+  test_notifications.py  # Automated MRO & pipeline pytest suite
+```
+
+---
+
+## Milestone 1: Cooperative Diamond Mixin Formatter & MRO Inspection
+
+**Goal:** Prove Python's C3 MRO and cooperative `super()` on a diamond hierarchy (`UrgentAlertFormatter` → `TimestampMixin` → `PrefixMixin` → `BaseFormatter` → `object`).
+
+Create `notifications.py` with Milestone 1:
+
+<CodeFile
+  src="book-01/ch-08/project/m1_mixin_diamond.py"
+  title="notifications.py (Milestone 1 — Cooperative Diamond)"
+  mark={[10, 19, 27, 30, 35]}
+/>
+
+Run Milestone 1 in PowerShell:
+
+```powershell title="PowerShell"
+uv run python notifications.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+MRO: UrgentAlertFormatter -> TimestampMixin -> PrefixMixin -> BaseFormatter -> object
+Base calls: 1
+Formatted: (09:15) [URGENT] Room 305 needs linen
+```
+
+Notice the subtle inside-out evaluation order:
+1. `UrgentAlertFormatter` enters `TimestampMixin.format_message`.
+2. `TimestampMixin` calls `super()` → enters `PrefixMixin.format_message`.
+3. `PrefixMixin` calls `super()` → enters `BaseFormatter.format_message` (runs once, returning `"Room 305 needs linen"`).
+4. `PrefixMixin` returns `"[URGENT] Room 305 needs linen"`.
+5. `TimestampMixin` wraps it into `"(09:15) [URGENT] Room 305 needs linen"`.
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Look closely at step 1 vs. step 5: in the class header we wrote <code>(TimestampMixin, PrefixMixin)</code>, so <code>TimestampMixin</code> ended up on the <em>outside</em> because it wrapped the return value of <code>super()</code>. Imagine debugging a 5-mixin stack like that at 2 AM! Now let's build the crystal-clear composition alternative.
+</Callout>
+
+---
+
+## Milestone 2: Add the Explicit Composition Pipeline (`NotificationPipeline`)
+
+**Goal:** Keep the cooperative mixin demo alongside a production-grade `NotificationPipeline` composed of small, focused, validated `TextTransform` classes—including `TruncateTransform` with ellipsis (`"..."`).
+
+Update `notifications.py` to the complete reference implementation:
+
+<CodeFile
+  src="book-01/ch-08/project/notifications.py"
+  title="notifications.py (Complete Reference)"
+  mark={[52, 87, 100, 104, 108]}
+/>
+
+Run the finished script from PowerShell:
+
+```powershell title="PowerShell"
+uv run python notifications.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+MIXIN MRO:  UrgentMixinFormatter -> TimestampMixin -> PrefixMixin -> BaseFormatter -> object
+MIXIN OUT:  (09:15) [URGENT] Room 305 needs fresh linens immediately
+BASE CALLS: 1
+PIPE STEPS: CollapseWhitespaceTransform -> PrefixTransform -> TimestampTransform -> TruncateTransform
+PIPE OUT:   (09:15) [URGENT] Room 305 needs fresh lin...
+```
+
+Compare the two outputs directly:
+- To put `PrefixTransform` *before* `TimestampTransform` (and add truncation at the end), the pipeline simply lists the steps in the exact top-to-bottom order data flows through them!
+- Adding a new channel (say, a compact 32-character pager alert in uppercase) requires **zero** new subclasses—just pass a different list of step instances to `NotificationPipeline(...)`.
+
+---
+
+## Step 3: Verify MRO, Pipeline Ordering & Immutability With `pytest`
+
+Create `test_notifications.py` beside `notifications.py`:
+
+```python title="test_notifications.py"
+import pytest
+from notifications import (
+    CollapseWhitespaceTransform,
+    NotificationPipeline,
+    PrefixTransform,
+    TimestampTransform,
+    TruncateTransform,
+    UppercaseTransform,
+    UrgentMixinFormatter,
+    mro_names,
+)
+
+
+def test_cooperative_mixin_mro_and_single_base_visit() -> None:
+    fmt = UrgentMixinFormatter()
+    assert fmt.format_message("  Room   201   ready  ") == (
+        "(09:15) [URGENT] Room 201 ready"
+    )
+    assert fmt.base_calls == 1
+    assert mro_names(UrgentMixinFormatter) == [
+        "UrgentMixinFormatter",
+        "TimestampMixin",
+        "PrefixMixin",
+        "BaseFormatter",
+        "object",
+    ]
+
+
+def test_pipeline_order_is_explicit_and_reorderable() -> None:
+    pipe_a = NotificationPipeline(
+        [
+            CollapseWhitespaceTransform(),
+            PrefixTransform("[URGENT]"),
+            TimestampTransform("09:15"),
+        ]
+    )
+    assert pipe_a.format_message("  room  201  ") == "(09:15) [URGENT] room 201"
+
+    pipe_b = NotificationPipeline(
+        [
+            CollapseWhitespaceTransform(),
+            TimestampTransform("09:15"),
+            PrefixTransform("[URGENT]"),
+            UppercaseTransform(),
+        ]
+    )
+    assert pipe_b.format_message("  room  201  ") == "[URGENT] (09:15) ROOM 201"
+
+
+def test_pipeline_defensively_copies_steps() -> None:
+    steps = [CollapseWhitespaceTransform()]
+    pipe = NotificationPipeline(steps)
+    steps.append(UppercaseTransform())
+    assert pipe.format_message("  hello  ") == "hello"
+
+
+def test_truncate_and_input_validation() -> None:
+    trunc = TruncateTransform(12)
+    assert trunc.transform("short") == "short"
+    assert trunc.transform("1234567890123") == "123456789..."
+    with pytest.raises(ValueError):
+        TruncateTransform(3)
+```
+
+Run your full verification checks:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Add a `RedactWordTransform(secret: str, replacement: str = "***")` step to `notifications.py`:
+- Reject empty `secret` with `ValueError`.
+- Replace every case-sensitive occurrence of `secret` in the text with `replacement`.
+- Slot it into a `NotificationPipeline` right before `TruncateTransform`, and test that guest names or door PIN codes are cleanly redacted before messages reach the front-desk display!

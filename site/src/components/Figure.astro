@@ -1,0 +1,18 @@
+---
+interface Props {
+  number: string;
+  caption: string;
+}
+
+const { number, caption } = Astro.props;
+---
+
+<figure class="book-figure">
+  <div class="book-figure-canvas">
+    <slot />
+  </div>
+  <figcaption class="book-figure-caption">
+    <strong>Figure {number}</strong>
+    {caption}
+  </figcaption>
+</figure>

@@ -1,0 +1,182 @@
+---
+title: "Chapter 15: Object Internals: Descriptors & __slots__"
+subtitle: "Pop the hood on Python's object model: master the Descriptor Protocol, the Complete Attribute Lookup Order, compact __slots__ memory layout, __new__, and __init_subclass__."
+bookId: "book-01"
+chapterId: "B01-C15"
+chapterNumber: 15
+part: "Part III — Modern Typed Python & The Data Model"
+section: "theory"
+readingTime: "23 min read"
+pythonVersion: "Python 3.14"
+description: "Understand what powers @property, bound methods, Pydantic, and SQLAlchemy: Data vs Non-Data Descriptors, the Complete Attribute Lookup Order, __slots__ memory layout, __new__, and __init_subclass__."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import AttributeLookupOrder from '@/components/diagrams/b01-c15/AttributeLookupOrder.astro';
+import DictVsSlotsMemory from '@/components/diagrams/b01-c15/DictVsSlotsMemory.astro';
+
+## 15.1 The Secret Mechanism Powering Almost All of Python OOP
+
+Back in Chapter 1, we promised to reveal the exact mechanism that makes `hana.calculate_pay()` automatically bind `self`. In Chapter 4, you used `@property`. And if you ever inspect **Pydantic**, **SQLAlchemy**, or **Django ORM**, you see clean declarative models like:
+
+```python
+class RoomBooking:
+    guest_name = NonEmptyString(max_length=50)
+    nights = BoundedInt(min_value=1, max_value=30)
+```
+
+Every single one of those features—bound methods, `@property`, `@classmethod`, `@staticmethod`, `__slots__`, and declarative ORM/validation fields—is powered by **one tiny, unified protocol**: the **Descriptor Protocol**.
+
+<Callout kind="definition" title="What Is a Descriptor?">
+  A <strong>descriptor</strong> is any class-level attribute whose object defines at least one of <code>__get__(self, instance, owner)</code>, <code>__set__(self, instance, value)</code>, or <code>__delete__(self, instance)</code> (plus optional <code>__set_name__(self, owner, name)</code> called automatically when the class is created).
+  <ul>
+    <li><strong>Data Descriptor:</strong> Defines <code>__set__</code> and/or <code>__delete__</code> (e.g., <code>@property</code>, <code>__slots__</code> members, validation fields).</li>
+    <li><strong>Non-Data Descriptor:</strong> Defines <em>only</em> <code>__get__</code> (e.g., ordinary Python functions/methods, <code>@classmethod</code>, <code>@functools.cached_property</code>).</li>
+  </ul>
+</Callout>
+
+Watch a reusable `PositiveIntField` descriptor and a built-in Python method both reveal their `__get__` machinery:
+
+<CodeFile
+  src="book-01/ch-15/examples/descriptor_basics.py"
+  title="descriptor_basics.py"
+  mark={[9, 20, 27, 49]}
+/>
+
+Look at line 49: `Room.label.__get__(r, Room)` returns a **bound method**! That's why methods are *not* copied onto instances—every Python function object implements `__get__`, so reading `r.label` invokes `function.__get__(r, Room)` and hands back a bound callable with `self = r`.
+
+---
+
+## 15.2 The Complete Python Attribute Lookup Order
+
+Every time Python evaluates `obj.attr`, `object.__getattribute__` executes an exact, deterministic **five-stage lookup cascade**. Knowing this flowchart turns mysterious OOP behavior into total clarity:
+
+<Figure
+  number="15.1"
+  caption="Python's exact 5-stage attribute lookup order for obj.attr. Notice why Data Descriptors sit ABOVE obj.__dict__ (so @property and validation fields can never be accidentally bypassed), whereas Non-Data Descriptors sit BELOW obj.__dict__ (so @cached_property and methods can be shadowed per instance)."
+>
+  <AttributeLookupOrder />
+</Figure>
+
+Let's **prove** this lookup order live by force-injecting colliding keys directly into `p.__dict__`:
+
+<CodeFile
+  src="book-01/ch-15/examples/lookup_precedence_demo.py"
+  title="lookup_precedence_demo.py"
+  mark={[4, 14, 24, 32, 33]}
+/>
+
+Running `lookup_precedence_demo.py` prints:
+
+```text frame="terminal"
+data_attr       -> FROM DATA DESCRIPTOR
+non_data_attr   -> FROM INSTANCE DICT
+missing         -> FALLBACK(does_not_exist)
+```
+
+- `data_attr` has `__set__` → **Data Descriptor** → **Stage 1 wins** over `p.__dict__`!
+- `non_data_attr` has only `__get__` → **Non-Data Descriptor** → **Stage 2 (`p.__dict__`) wins**!
+- `does_not_exist` misses Stages 1–3 → **Stage 4 (`__getattr__`)** catches it!
+
+<Callout kind="under-the-hood" title="__getattr__ vs. __getattribute__">
+  <ul>
+    <li><code>__getattr__(self, name)</code> is the <strong>safe fallback hook</strong>: called <em>only</em> after normal lookup fails.</li>
+    <li><code>__getattribute__(self, name)</code> intercepts <strong>every single attribute access</strong> (even reading <code>self._x</code> inside itself!). One careless <code>self.foo</code> inside <code>__getattribute__</code> causes infinite <code>RecursionError</code>—you must delegate via <code>super().__getattribute__(name)</code>. Almost always prefer descriptors or <code>__getattr__</code> instead.</li>
+  </ul>
+</Callout>
+
+---
+
+## 15.3 `__slots__`: Compact Fixed-Offset Memory Layout
+
+By default, every Python instance carries its own dynamic hash table (`obj.__dict__`) so you can attach arbitrary attributes at runtime. That flexibility has a real cost when your server holds hundreds of thousands of domain objects.
+
+Declaring `__slots__ = ("x", "y")` eliminates the per-instance `__dict__` completely and stores fixed pointer offsets directly inside the C object struct—accessed via ultra-fast C-level data descriptors!
+
+<Figure
+  number="15.2"
+  caption="A standard Python object allocates a separate __dict__ hash table (~344 bytes total on CPython 3.14). Adding __slots__ removes __dict__ completely and packs fixed pointer slots inline (~64 bytes—over 5x smaller) while turning attribute typos into immediate AttributeErrors."
+>
+  <DictVsSlotsMemory />
+</Figure>
+
+Verify the real CPython 3.14 memory footprint locally:
+
+<CodeFile
+  src="book-01/ch-15/examples/slots_memory_demo.py"
+  title="slots_memory_demo.py"
+  mark={[13, 24, 25]}
+/>
+
+Running `slots_memory_demo.py` on Python 3.14 prints:
+
+```text frame="terminal"
+StandardPoint (obj + __dict__): 344 bytes
+SlottedPoint  (fixed slots):    48 bytes
+Slotted has __dict__? False
+```
+
+**Caveats to remember about `__slots__`:**
+- Every subclass in an inheritance chain must also declare `__slots__ = (...)` (even empty `__slots__ = ()`)—if any subclass omits `__slots__`, Python adds a `__dict__` back onto subclass instances!
+- Slotted objects do not allow dynamic ad-hoc attributes (which is usually a *feature*: `booking.gurst_name = "Hana"` immediately fails with `AttributeError`!).
+
+---
+
+## 15.4 `__new__` and `__init_subclass__` (When NOT to Write a Metaclass)
+
+Two advanced hooks round out Python's object-creation internals cleanly—without ever touching a metaclass:
+
+<CodeFile
+  src="book-01/ch-15/examples/new_and_init_subclass.py"
+  title="new_and_init_subclass.py"
+  mark={[7, 18, 23]}
+/>
+
+1. **`__new__(cls, ...)` (Line 7):** Unlike `__init__` (which initializes an *already-allocated* object), `__new__` actually **creates and returns the instance**. You almost never need `__new__` except when subclassing **immutable built-ins** like `int`, `str`, or `tuple`—because by the time `__init__` runs, an immutable `int` can no longer be changed!
+2. **`__init_subclass__(cls, ...)` (Line 18):** Automatically called whenever any class inherits from `ExportPlugin`. In older Python, developers wrote intimidating custom **metaclasses** (`class Meta(type):`) just to register plugins or inspect class fields. Today, **99% of metaclass use cases are far cleaner with `__init_subclass__` or a class decorator (`@dataclass`)**.
+
+<Callout kind="engineering-note" title="Tim Peters' Rule on Metaclasses">
+  <em>"Metaclasses are deeper magic than 99% of users should ever worry about. If you wonder whether you need them, you don't."</em> Reach for descriptors, class decorators, and <code>__init_subclass__</code> first—they compose cleanly and every Python teammate can read them in seconds.
+</Callout>
+
+---
+
+## 15.5 Debugging Lab: The Shared-Descriptor State Catastrophe
+
+Here is the **#1 bug** engineers write on their very first custom descriptor:
+
+<CodeFile
+  src="book-01/ch-15/examples/errors/shared_descriptor_bug.py"
+  title="shared_descriptor_bug.py (Intentional Bug)"
+  del={[8, 19]}
+/>
+
+**Why does `trigger_shared_descriptor_bug()` return `("Kenji Mori", "Kenji Mori")` instead of `("Hana Sato", "Kenji Mori")`?!**
+
+Remember the memory layout from Chapter 1: `guest_name = BrokenSharedName()` is a **class attribute**—there is only **ONE** `BrokenSharedName` descriptor object shared across **all** `BrokenBooking` instances!
+- Writing `self._value = value` stored `"Hana Sato"` on that single shared descriptor.
+- Creating `booking_b = BrokenBooking("Kenji Mori")` overwrote `self._value` to `"Kenji Mori"`, silently clobbering `booking_a.guest_name`!
+
+**The fix:** **NEVER store per-instance field values on `self` (the descriptor)!** Always store them **on `instance`** using the private name captured in `__set_name__`:
+
+```python
+setattr(instance, self._storage_name, cleaned)
+```
+
+Using `setattr`/`getattr` with `self._storage_name = f"_{name}"` has an extra superpower: it works identically on **both** standard `__dict__`-backed classes AND compact `__slots__`-backed classes!
+
+---
+
+## 15.6 Chapter Summary & Mastery Check
+
+Before building the Guided Project, verify these five deep mental models:
+
+- **Descriptor Protocol:** What separates a **Data Descriptor** from a **Non-Data Descriptor**, and why does that distinction matter in Python's attribute lookup order?
+- **Lookup Cascade:** Recite all 5 stages of `obj.attr` lookup in exact order from memory.
+- **Shared-descriptor trap:** Why must a descriptor store data on `instance` (via `self._storage_name`), never on `self`?
+- **`__slots__` trade-offs:** How does `__slots__` cut per-instance memory by >5x, and what happens if a subclass forgets to declare `__slots__`?
+- **Metaclass restraint:** What modern Python hook replaces 99% of custom metaclasses for subclass registration and field discovery?
+
+Open **2. Guided Project** next to build our **Mini Declarative Validation Framework**—seeing firsthand how Pydantic and SQLAlchemy work inside!

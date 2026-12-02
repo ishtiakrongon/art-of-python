@@ -1,0 +1,89 @@
+/* Design Tokens — The Art of Python
+ * Uses modern color-scheme + light-dark() so OS theme works even with JS off.
+ */
+:root {
+  color-scheme: light dark;
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  /* Fonts */
+  --font-display: 'Plus Jakarta Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-body: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Code', Consolas, monospace;
+
+  /* Core Surfaces */
+  --bg-page: light-dark(#FAF9F6, #0D1117);
+  --bg-elevated: light-dark(#FFFFFF, #161B22);
+  --bg-subtle: light-dark(#F2F0EA, #1C232D);
+  --bg-hover: light-dark(#EAE7DF, #222B38);
+  --bg-code-inline: light-dark(#EEF2F7, #1E2736);
+  --bg-header: light-dark(rgba(250, 249, 246, 0.88), rgba(13, 17, 23, 0.88));
+
+  /* Typography Ink — High Contrast, Zero Washed-Out Gray */
+  --ink-strong: light-dark(#0B111B, #F8FAFC);
+  --ink-body: light-dark(#1A2230, #DCE3EC);
+  --ink-muted: light-dark(#4B5668, #94A3B8);
+  --ink-subtle: light-dark(#647084, #74849A);
+
+  /* Borders & Dividers */
+  --border-subtle: light-dark(#E5E2D9, #26303F);
+  --border-strong: light-dark(#CFCBC0, #38465B);
+
+  /* Brand & Semantic Accents */
+  --accent: light-dark(#1D4ED8, #60A5FA);
+  --accent-hover: light-dark(#1E40AF, #93C5FD);
+  --accent-soft: light-dark(#EFF6FF, rgba(59, 130, 246, 0.14));
+  --accent-border: light-dark(#BFDBFE, rgba(96, 165, 250, 0.35));
+
+  --emerald: light-dark(#047857, #34D399);
+  --emerald-soft: light-dark(#ECFDF5, rgba(16, 185, 129, 0.13));
+  --emerald-border: light-dark(#A7F3D0, rgba(52, 211, 153, 0.35));
+
+  --violet: light-dark(#6D28D9, #A78BFA);
+  --violet-soft: light-dark(#F5F3FF, rgba(139, 92, 246, 0.14));
+  --violet-border: light-dark(#DDD6FE, rgba(167, 139, 250, 0.35));
+
+  --amber: light-dark(#B45309, #FBBF24);
+  --amber-soft: light-dark(#FFFBEB, rgba(245, 158, 11, 0.14));
+  --amber-border: light-dark(#FDE68A, rgba(251, 191, 36, 0.35));
+
+  --rose: light-dark(#BE123C, #FB7185);
+  --rose-soft: light-dark(#FFF1F2, rgba(244, 63, 94, 0.14));
+  --rose-border: light-dark(#FECDD3, rgba(251, 113, 133, 0.35));
+
+  /* SVG Diagram Semantic Tokens — Auto Light & Dark */
+  --svg-bg: light-dark(#FFFFFF, #121821);
+  --svg-card: light-dark(#F8FAFC, #1B2330);
+  --svg-card-alt: light-dark(#F1F5F9, #222C3C);
+  --svg-ink: light-dark(#0F172A, #F1F5F9);
+  --svg-muted: light-dark(#475569, #94A3B8);
+  --svg-border: light-dark(#CBD5E1, #334155);
+  --svg-arrow: light-dark(#334155, #94A3B8);
+  --svg-accent: light-dark(#1D4ED8, #60A5FA);
+  --svg-accent-soft: light-dark(#DBEAFE, #1E3A5F);
+  --svg-emerald: light-dark(#047857, #34D399);
+  --svg-emerald-soft: light-dark(#D1FAE5, #0F3A2E);
+  --svg-amber: light-dark(#B45309, #FBBF24);
+  --svg-amber-soft: light-dark(#FEF3C7, #3E2D12);
+  --svg-violet: light-dark(#6D28D9, #A78BFA);
+  --svg-violet-soft: light-dark(#EDE9FE, #2D1F4F);
+  --svg-rose: light-dark(#BE123C, #FB7185);
+  --svg-rose-soft: light-dark(#FFE4E6, #421724);
+
+  /* Layout Dimensions */
+  --header-height: 58px;
+  --sidebar-width: 272px;
+  --toc-width: 228px;
+  --measure: 74ch;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: light-dark(0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(0, 0, 0, 0.35));
+  --shadow-md: light-dark(0 8px 24px rgba(15, 23, 42, 0.08), 0 10px 28px rgba(0, 0, 0, 0.45));
+  --focus-ring: 0 0 0 3px light-dark(rgba(29, 78, 216, 0.32), rgba(96, 165, 250, 0.42));
+}

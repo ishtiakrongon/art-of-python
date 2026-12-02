@@ -1,0 +1,89 @@
+---
+---
+<svg viewBox="0 0 820 396" width="820" height="396" role="img" aria-labelledby="f08-1-title f08-1-desc">
+  <title id="f08-1-title">Diamond Problem Double-Call Bug vs. C3 Linearization Single-Visit Chain</title>
+  <desc id="f08-1-desc">Left panel shows hardcoded direct parent calls running BaseFormatter twice in a diamond hierarchy. Right panel shows Python's C3 MRO linearizing the diamond so cooperative super() visits each ancestor exactly once.</desc>
+  <defs>
+    <marker id="arr-f08-1-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+    <marker id="arr-f08-1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="arr-f08-1-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+  </defs>
+
+  <!-- LEFT PANEL: NON-COOPERATIVE DIAMOND BUG -->
+  <rect x="14" y="14" width="376" height="368" rx="14" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.6" stroke-dasharray="6 4" />
+  <rect x="28" y="26" width="290" height="26" rx="13" fill="var(--svg-rose-soft)" />
+  <text x="42" y="43" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-rose)">DIRECT CALLS: BASE RUNS TWICE!</text>
+
+  <!-- Diamond Top: BaseFormatter -->
+  <rect x="112" y="68" width="180" height="48" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.8" />
+  <text x="202" y="89" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="var(--svg-ink)">BaseFormatter</text>
+  <text x="202" y="106" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-rose)">base_calls = 2  (BUG!)</text>
+
+  <!-- Diamond Mid: PrefixBroken & SuffixBroken -->
+  <rect x="28" y="164" width="156" height="44" rx="9" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="106" y="184" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">PrefixBroken</text>
+  <text x="106" y="199" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-rose)">calls Base directly</text>
+
+  <rect x="218" y="164" width="156" height="44" rx="9" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="296" y="184" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">SuffixBroken</text>
+  <text x="296" y="199" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-rose)">calls Base directly</text>
+
+  <!-- Diamond Bottom: BrokenDiamond -->
+  <rect x="86" y="254" width="232" height="44" rx="10" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="202" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">BrokenDiamondFormatter</text>
+
+  <!-- Arrows showing duplicate calls up to Base -->
+  <line x1="156" y1="254" x2="112" y2="214" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#arr-f08-1-rose)" />
+  <line x1="248" y1="254" x2="290" y2="214" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#arr-f08-1-rose)" />
+  <line x1="112" y1="164" x2="174" y2="120" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-f08-1-rose)" />
+  <line x1="290" y1="164" x2="230" y2="120" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-f08-1-rose)" />
+
+  <text x="116" y="142" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-rose)">call #1</text>
+  <text x="256" y="142" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-rose)">call #2</text>
+
+  <!-- Left footer note -->
+  <rect x="28" y="314" width="348" height="54" rx="9" fill="var(--svg-rose-soft)" />
+  <text x="42" y="336" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">• Hardcoded BaseFormatter.format_msg() ignores MRO</text>
+  <text x="42" y="356" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-rose)">• Side effects, logs &amp; counters execute twice!</text>
+
+  <!-- CENTER VS BADGE -->
+  <circle cx="410" cy="198" r="19" fill="var(--svg-accent)" />
+  <text x="410" y="203" text-anchor="middle" font-family="var(--font-display)" font-size="12" font-weight="800" fill="#FFFFFF">VS</text>
+
+  <!-- RIGHT PANEL: C3 MRO COOPERATIVE SUPER -->
+  <rect x="430" y="14" width="376" height="368" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="444" y="26" width="308" height="26" rx="13" fill="var(--svg-emerald-soft)" />
+  <text x="458" y="43" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">C3 MRO + super(): SINGLE-VISIT CHAIN</text>
+
+  <!-- Linearized MRO Steps (vertical chain) -->
+  <rect x="478" y="68" width="280" height="38" rx="9" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="618" y="92" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-accent)">[0] AlertFormatter(Bracket, Upper)</text>
+
+  <line x1="618" y1="106" x2="618" y2="124" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f08-1-em)" />
+
+  <rect x="478" y="130" width="280" height="38" rx="9" fill="var(--svg-bg)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="618" y="153" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">[1] BracketMixin  →  super()</text>
+
+  <line x1="618" y1="168" x2="618" y2="186" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f08-1-acc)" />
+  <text x="768" y="182" text-anchor="end" font-family="var(--font-display)" font-size="9.5" font-weight="800" fill="var(--svg-accent)">jumps sideways!</text>
+
+  <rect x="478" y="192" width="280" height="38" rx="9" fill="var(--svg-bg)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="618" y="215" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">[2] UppercaseMixin → super()</text>
+
+  <line x1="618" y1="230" x2="618" y2="248" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f08-1-em)" />
+
+  <rect x="478" y="254" width="280" height="42" rx="9" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="618" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-emerald)">[3] BaseFormatter (visited 1×)</text>
+  <text x="618" y="290" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">then [4] object</text>
+
+  <!-- Right footer note -->
+  <rect x="444" y="314" width="348" height="54" rx="9" fill="var(--svg-emerald-soft)" />
+  <text x="458" y="336" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">• super() means "next class in type(self).__mro__"</text>
+  <text x="458" y="356" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-emerald)">• Every class in the diamond runs strictly ONCE</text>
+</svg>

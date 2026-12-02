@@ -1,0 +1,85 @@
+---
+import BookLayout from '@/layouts/BookLayout.astro';
+import { getBook, groupChaptersByPart } from '@/data/books';
+
+const book = getBook('book-01');
+const grouped = groupChaptersByPart(book.chapters);
+const publishedCount = book.chapters.filter((c) => c.status === 'published').length;
+---
+
+<BookLayout
+  bookId="book-01"
+  title={book.title}
+  subtitle={book.subtitle}
+  description={book.description}
+  kicker={`${book.roman} · ${publishedCount} of ${book.chapterCount} Chapters Published`}
+  pythonVersion="Python 3.14"
+  next={{ label: 'Preface: Your Local Python Workshop', href: '/book-01/preface/' }}
+>
+  <p class="lead">
+    Object-oriented programming in Python is not about copying Java boilerplate or wrapping every
+    function inside a class. It is about <strong>modeling state, protecting invariants, and
+    drawing clean boundaries</strong> so your code stays understandable as a system grows from
+    50 lines to 50,000.
+  </p>
+
+  <p>
+    Across <strong>18 chapters</strong>, you will move from your very first typed class to
+    understanding Python's data model, descriptors, protocols, abstract data structures, and a
+    multi-module <strong>Hotel Housekeeping Task Manager</strong> capstone—all written, run, and
+    tested locally on your own machine.
+  </p>
+
+  <div class="shelf-actions" style="margin: 1.5rem 0 2.5rem;">
+    <a class="btn-primary" href="/book-01/preface/">
+      Start with Preface: Local Workshop →
+    </a>
+    <a class="btn-secondary" href="/book-01/chapter-01/">
+      Jump straight to Chapter 1
+    </a>
+  </div>
+
+  <h2>Complete Book I Syllabus</h2>
+
+  {[...grouped.entries()].map(([partName, chapters]) => (
+    <section class="part-section">
+      <h3 class="part-heading">{partName}</h3>
+      <div class="syllabus-list">
+        {chapters.map((ch) => {
+          const badge = `Ch ${String(ch.number).padStart(2, '0')}`;
+          if (ch.status === 'published') {
+            return (
+              <a class="syllabus-row" href={`/book-01/${ch.slug}/`}>
+                <div class="syllabus-row-left">
+                  <span class="syllabus-ch-badge">{badge}</span>
+                  <div>
+                    <p class="syllabus-ch-title">{ch.title}</p>
+                    <p class="syllabus-ch-project">
+                      <strong>Guided Project:</strong> {ch.project}
+                    </p>
+                  </div>
+                </div>
+                <span class="syllabus-status-pill live">Read →</span>
+              </a>
+            );
+          }
+
+          return (
+            <div class="syllabus-row is-planned">
+              <div class="syllabus-row-left">
+                <span class="syllabus-ch-badge">{badge}</span>
+                <div>
+                  <p class="syllabus-ch-title">{ch.title}</p>
+                  <p class="syllabus-ch-project">
+                    <strong>Guided Project:</strong> {ch.project}
+                  </p>
+                </div>
+              </div>
+              <span class="syllabus-status-pill planned">Upcoming</span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  ))}
+</BookLayout>

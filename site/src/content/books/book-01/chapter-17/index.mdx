@@ -1,0 +1,212 @@
+---
+title: "Chapter 17: Trees, Priority Heaps & Dependency Graphs"
+subtitle: "Go beyond linear sequences: model hierarchies, extract urgent work in O(log n), detect circular deadlocks, and schedule dependency DAGs deterministically."
+bookId: "book-01"
+chapterId: "B01-C17"
+chapterNumber: 17
+part: "Part IV — Objects as Data Structures"
+section: "theory"
+readingTime: "24 min read"
+pythonVersion: "Python 3.14"
+description: "Learn recursive TreeNode traversals (DFS/BFS), Python heapq binary min-heaps with deterministic tie-breaking, adjacency-list graphs, 3-color cycle detection, and priority-aware Kahn's topological sort."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import BinaryHeapMapping from '@/components/diagrams/b01-c17/BinaryHeapMapping.astro';
+import DagVsCycle from '@/components/diagrams/b01-c17/DagVsCycle.astro';
+import KahnHeapSteps from '@/components/diagrams/b01-c17/KahnHeapSteps.astro';
+
+## 17.1 Opening Problem: When Real Work Isn't a Straight Line
+
+In Chapter 16, stacks and queues solved problems where items live in a single line—undo history or FIFO service tickets. Real systems quickly outgrow straight lines in three distinct ways:
+
+1. **Hierarchies (Trees):** A hotel's organization chart, a filesystem directory tree, or nested JSON documents.
+2. **Dynamic Urgency (Priority Heaps):** A burst pipe in Room 208 (`priority=1`) must jump ahead of restocking a minibar (`priority=3`), even if the minibar ticket arrived two hours earlier.
+3. **Prerequisite Networks (Dependency Graphs):** You cannot run a VIP supervisor inspection (`T-05`) until *both* the linens are replaced (`T-03`) and the emergency plumbing check (`T-02`) finishes—and replacing linens itself cannot start until the guest checks out (`T-01`). Worse, if someone mistakenly wires `A -> B -> C -> A`, no valid schedule exists at all!
+
+Let's build clean, typed, standard-library Python mental models for all three structures—and then combine a **dependency graph** with a **priority min-heap** into an industrial-strength scheduler.
+
+---
+
+## 17.2 Recursive Tree Models & Traversals
+
+A **rooted tree** is a connected, acyclic hierarchy where every node (except the single root) has **exactly one parent** and zero or more children.
+
+In Python, a typed `@dataclass` with a `default_factory=list` models a general tree in just a few lines:
+
+<CodeFile
+  src="book-01/ch-17/examples/tree_traversals.py"
+  title="tree_traversals.py"
+  mark={[10, 21, 29, 38]}
+/>
+
+Running `tree_traversals.py` reveals how **the exact same tree** produces three fundamentally different visit orders:
+
+```text frame="terminal"
+Pre-order DFS:   ['Sakura Hotel', 'Operations', 'Front Desk', 'Housekeeping', 'Engineering', 'HVAC']
+Post-order DFS:  ['Front Desk', 'Housekeeping', 'Operations', 'HVAC', 'Engineering', 'Sakura Hotel']
+Level-order BFS: ['Sakura Hotel', 'Operations', 'Engineering', 'Front Desk', 'Housekeeping', 'HVAC']
+```
+
+When do you pick each traversal?
+- **Pre-order DFS (parent before children):** Printing an indented outline, serializing a tree, or cloning a directory hierarchy top-down.
+- **Post-order DFS (children before parent):** Computing directory disk usage, rolling up department budgets, or deleting files *before* removing their parent folder.
+- **Level-order BFS (using `collections.deque`):** Finding the shortest hop distance from the root or exploring one organizational tier at a time.
+
+All three visit every node exactly once: **`O(n)` time** and **`O(h)`** recursion space for DFS (`h` = tree height) or **`O(w)`** queue space for BFS (`w` = maximum width of a level).
+
+---
+
+## 17.3 Binary Min-Heaps & `heapq` (`O(log n)` Urgency)
+
+Suppose you maintain a live backlog of `n` maintenance tickets and repeatedly need the **most urgent ticket** (smallest `priority` integer).
+- Sorting a list on every insertion costs **`O(n log n)`** per push—painfully slow at scale.
+- Scanning an unsorted list for `min()` costs **`O(n)`** per pop.
+- A **Binary Min-Heap** gives **`O(log n)` push**, **`O(log n)` pop**, and **`O(1)` peek** at the minimum!
+
+Even better, Python's standard library module **`heapq`** stores the entire complete binary tree inside an **ordinary flat Python `list`**—zero `Node` objects, zero child pointers!
+
+<Figure
+  number="17.1"
+  caption="Python's heapq packs a complete binary min-heap into a contiguous list using pure index arithmetic: children of i live at 2*i + 1 and 2*i + 2, and the minimum item always sits at index 0."
+>
+  <BinaryHeapMapping />
+</Figure>
+
+Look at how clean a priority queue becomes when we push `(priority, job_id, job)` tuples onto a `heapq`-managed list:
+
+<CodeFile
+  src="book-01/ch-17/examples/priority_heap_demo.py"
+  title="priority_heap_demo.py"
+  mark={[18, 25, 31]}
+/>
+
+Running `priority_heap_demo.py` prints:
+
+```text frame="terminal"
+[P1] J-101: Water leak Room 208
+[P1] J-102: VIP arrival Room 501
+[P2] J-150: Deep-clean lobby
+[P3] J-204: Restock minibar
+```
+
+Notice that `J-102` was pushed *before* `J-101`, both with `priority=1`, yet `J-101` popped first cleanly and deterministically because our tuple `(job.priority, job.job_id, job)` broke the tie using the unique string `job_id`!
+
+---
+
+## 17.4 Debugging Lab: The `heapq` Tie-Breaker Crash
+
+Why did we bother including `job.job_id` in the middle of `(job.priority, job.job_id, job)`? What happens if you push `(task.priority, task)` directly into `heapq`?
+
+Run this intentionally broken snippet to see one of Python's most famous runtime surprises:
+
+<CodeFile
+  src="book-01/ch-17/examples/errors/heap_tiebreaker_bug.py"
+  title="heap_tiebreaker_bug.py (Intentional Bug)"
+  del={[25]}
+/>
+
+When `trigger_bug()` pushes the second task with the **same** priority `1`, Python 3.14 immediately crashes:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "heap_tiebreaker_bug.py", line 30, in <module>
+    trigger_bug()
+    ~~~~~~~~~~~^^
+  File "heap_tiebreaker_bug.py", line 25, in trigger_bug
+    heapq.heappush(heap, (second.priority, second))
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: '<' not supported between instances of 'ScheduledTask' and 'ScheduledTask'
+```
+
+<Callout kind="mistake" title="Why This Bug Passes Unit Tests and Explodes in Production">
+  If your early tests only ever insert tasks with <em>distinct</em> priorities (<code>1</code>, <code>2</code>, <code>3</code>), tuple comparison stops at element <code>0</code> and never touches element <code>1</code>—so the bug stays completely invisible! The moment two tasks share the same priority in production, Python compares tuple element <code>1</code> (<code>second &lt; first</code>) and crashes with <code>TypeError</code> because <code>ScheduledTask</code> does not define <code>__lt__</code>.
+</Callout>
+
+**The rock-solid fix:** Always place a **strictly unique, orderable tie-breaker** before any payload object—either:
+- `(task.priority, task.task_id)` (looking up `self._tasks[task_id]` after popping—cleanest when IDs are unique!), or
+- `(task.priority, counter, task)` using `itertools.count()` when you want FIFO tie-breaking for equal priorities.
+
+---
+
+## 17.5 Adjacency-List Graphs, BFS/DFS, and Cycle Detection
+
+A **directed graph** `G = (V, E)` consists of vertices `V` (tasks) and directed edges `E` (`prereq -> dependent`). In Python, the cleanest representation is an **adjacency list**: `dict[str, list[str]]` mapping each node ID to the list of nodes it points to.
+
+<CodeFile
+  src="book-01/ch-17/examples/graph_bfs_dfs.py"
+  title="graph_bfs_dfs.py"
+  mark={[8, 24, 40, 48]}
+/>
+
+Running `graph_bfs_dfs.py` prints:
+
+```text frame="terminal"
+BFS from checkout: ['checkout', 'strip_linens', 'inspect_minibar', 'make_bed', 'final_check']
+DFS from checkout: ['checkout', 'strip_linens', 'make_bed', 'final_check', 'inspect_minibar']
+DAG has cycle?    False
+Cyclic has cycle? True
+```
+
+Both BFS (queue) and DFS (stack/recursion) visit every vertex once and traverse every edge once: **`O(V + E)` time** and **`O(V)` space**.
+
+Look closely at `has_cycle()` on lines 40–55: why do we need **three states** (`0 = unvisited`, `1 = active on current path`, `2 = completely finished`) instead of just a `visited` set?
+- In our valid **diamond DAG**, `final_check` is reached *twice* (via `make_bed` and via `inspect_minibar`). On the second visit, `final_check` has state **`2` (done)**—that is a harmless diamond merge, **not** a cycle!
+- Only hitting a node whose state is **`1` (still active on the recursion stack)** proves a true **back-edge**—a dependency loop!
+
+<Figure
+  number="17.2"
+  caption="A Directed Acyclic Graph (DAG) lets every prerequisite complete before its dependents. A cycle leaves participating nodes permanently stuck with in-degree >= 1, making valid scheduling impossible."
+>
+  <DagVsCycle />
+</Figure>
+
+---
+
+## 17.6 Kahn's Topological Sort + Priority Min-Heap
+
+A **topological sort** of a DAG produces a linear ordering of all tasks such that for every directed edge `u -> v`, prerequisite `u` appears **before** dependent `v`.
+
+**Kahn's Algorithm** solves topological sorting *and* cycle detection in one remarkably intuitive pass:
+1. Compute each task's **`in_degree`**: the number of unfinished prerequisites blocking it.
+2. Put every task with `in_degree == 0` into a **ready container**.
+3. While the ready container is non-empty:
+   - Pop one ready task `u` and append it to `execution_plan`.
+   - For each dependent `v` of `u`, decrement `in_degree[v] -= 1`.
+   - Whenever `in_degree[v]` hits `0`, all of `v`'s prerequisites are done—push `v` into the ready container!
+4. When the loop finishes, check `len(execution_plan) == len(tasks)`. If any tasks remain with `in_degree > 0`, **they are trapped by a cycle**—raise `CycleError`!
+
+Now apply our **Chapter 17 synthesis**: if we use a plain `deque` as the ready container, ready tasks run in arbitrary registration order. If instead we swap the `deque` for a **binary min-heap (`heapq`) keyed by `(task.priority, task.task_id)`**, then at *every single step* we execute the **most urgent unblocked task**, with deterministic `task_id` tie-breaking!
+
+<Figure
+  number="17.3"
+  caption="Step-by-step execution of priority-aware Kahn's scheduling: each pop from the (priority, task_id) min-heap unlocks downstream tasks by decrementing their in-degrees until all 5 tasks are scheduled."
+>
+  <KahnHeapSteps />
+</Figure>
+
+### Complexity Summary
+
+| Algorithm | Time Complexity | Auxiliary Space | Best For |
+|---|---|---|---|
+| Tree Pre/Post DFS | `O(n)` | `O(h)` | Outlines, rollups, cleanup |
+| Graph BFS / DFS | `O(V + E)` | `O(V)` | Reachability, shortest unweighted path, cycle check |
+| `heapq` push / pop | `O(log n)` | `O(n)` | Dynamic priority queues, Top-K streams |
+| Kahn's + `deque` | `O(V + E)` | `O(V)` | Any valid topological order + cycle detection |
+| Kahn's + `heapq` | **`O((V + E) log V)`** | `O(V)` | **Deterministic priority-ordered dependency scheduling** |
+
+---
+
+## 17.7 Chapter Summary & Mastery Check
+
+Before switching to the **Guided Project**, test yourself on these five concepts:
+
+- **Traversals:** Why is post-order DFS the natural choice for computing total directory sizes, whereas level-order BFS uses a `deque`?
+- **Heap Layout:** In a flat list min-heap, where are the left child, right child, and parent of index `i`?
+- **Tie-Breaking:** Why does pushing `(task.priority, task)` into `heapq` pass some tests and then crash with `TypeError` later?
+- **3-Color DFS:** Why isn't revisiting an already-visited node enough to declare a cycle in a directed graph?
+- **Kahn + Heap:** After Kahn's algorithm finishes with `len(plan) < len(tasks)`, what is mathematically guaranteed about the remaining tasks with `in_degree > 0`?
+
+Ready to code? Open **2. Guided Project** to build the full **Priority-Aware Task Dependency Scheduler**!

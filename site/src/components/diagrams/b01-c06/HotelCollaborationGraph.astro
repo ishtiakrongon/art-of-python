@@ -1,0 +1,100 @@
+---
+---
+<svg viewBox="0 0 820 390" width="820" height="390" role="img" aria-labelledby="f06-2-title f06-2-desc">
+  <title id="f06-2-title">Hotel Room Assignment Engine Collaboration Graph</title>
+  <desc id="f06-2-desc">Architecture of AssignmentBoard holding O(1) keyed dictionary indexes for Rooms, StaffMembers, and owned CleaningTasks, showing aggregation vs composition ownership and task-to-room/staff associations with multiplicities.</desc>
+  <defs>
+    <marker id="arr-f06-2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="arr-f06-2-am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)" />
+    </marker>
+    <marker id="arr-f06-2-vi" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-violet)" />
+    </marker>
+  </defs>
+
+  <!-- TOP COORDINATOR: AssignmentBoard -->
+  <rect x="130" y="14" width="560" height="148" rx="14" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="2" />
+  <rect x="130" y="14" width="560" height="34" rx="14" fill="var(--svg-accent-soft)" />
+  <rect x="130" y="34" width="560" height="14" fill="var(--svg-accent-soft)" />
+  <text x="410" y="36" text-anchor="middle" font-family="var(--font-mono)" font-size="13" font-weight="800" fill="var(--svg-accent)">AssignmentBoard ("Morning Shift") — Coordinator</text>
+
+  <!-- Three keyed dict index boxes inside AssignmentBoard -->
+  <rect x="148" y="62" width="164" height="84" rx="9" fill="var(--svg-bg)" stroke="var(--svg-amber)" stroke-width="1.3" />
+  <text x="230" y="81" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-amber)">_rooms (dict)</text>
+  <text x="158" y="101" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">"201" → Room(201)</text>
+  <text x="158" y="118" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">"202" → Room(202)</text>
+  <text x="158" y="136" font-family="var(--font-display)" font-size="9.6" font-weight="700" fill="var(--svg-muted)">O(1) lookup · no dupes</text>
+
+  <rect x="328" y="62" width="164" height="84" rx="9" fill="var(--svg-bg)" stroke="var(--svg-violet)" stroke-width="1.5" />
+  <text x="410" y="81" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-violet)">_tasks (dict)</text>
+  <text x="338" y="101" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">"T-001" → Task</text>
+  <text x="338" y="118" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">"T-002" → Task</text>
+  <text x="338" y="136" font-family="var(--font-display)" font-size="9.6" font-weight="700" fill="var(--svg-violet)">Owned by board</text>
+
+  <rect x="508" y="62" width="164" height="84" rx="9" fill="var(--svg-bg)" stroke="var(--svg-amber)" stroke-width="1.3" />
+  <text x="590" y="81" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-amber)">_staff (dict)</text>
+  <text x="518" y="101" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">"S-01" → Hana</text>
+  <text x="518" y="118" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">"S-02" → Kenji</text>
+  <text x="518" y="136" font-family="var(--font-display)" font-size="9.6" font-weight="700" fill="var(--svg-muted)">O(1) lookup · no dupes</text>
+
+  <!-- CONNECTORS FROM BOARD TO BOTTOM ENTITIES -->
+  <!-- Aggregation left: hollow diamond -> Room -->
+  <polygon points="230,162 238,174 230,186 222,174" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="2" />
+  <path d="M 230 186 L 230 212 L 136 212 L 136 238" fill="none" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#arr-f06-2-am)" />
+  <text x="122" y="205" font-family="var(--font-display)" font-size="10.2" font-weight="700" fill="var(--svg-amber)">aggregates</text>
+  <text x="150" y="232" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-amber)">0..*</text>
+
+  <!-- Composition center: filled diamond -> CleaningTask -->
+  <polygon points="410,162 418,174 410,186 402,174" fill="var(--svg-violet)" stroke="var(--svg-violet)" stroke-width="2" />
+  <line x1="410" y1="186" x2="410" y2="238" stroke="var(--svg-violet)" stroke-width="2" marker-end="url(#arr-f06-2-vi)" />
+  <text x="422" y="208" font-family="var(--font-display)" font-size="10.2" font-weight="700" fill="var(--svg-violet)">owns (composition)</text>
+  <text x="382" y="232" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-violet)">0..*</text>
+
+  <!-- Aggregation right: hollow diamond -> StaffMember -->
+  <polygon points="590,162 598,174 590,186 582,174" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="2" />
+  <path d="M 590 186 L 590 212 L 684 212 L 684 238" fill="none" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#arr-f06-2-am)" />
+  <text x="614" y="205" font-family="var(--font-display)" font-size="10.2" font-weight="700" fill="var(--svg-amber)">aggregates</text>
+  <text x="694" y="232" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-amber)">0..*</text>
+
+  <!-- BOTTOM ENTITY 1: Room -->
+  <rect x="20" y="246" width="218" height="106" rx="12" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <rect x="20" y="246" width="218" height="28" rx="12" fill="var(--svg-amber-soft)" />
+  <rect x="20" y="262" width="218" height="12" fill="var(--svg-amber-soft)" />
+  <text x="129" y="265" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-amber)">Room</text>
+  <text x="34" y="294" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">room_id: str</text>
+  <text x="34" y="313" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">floor: int, room_type: str</text>
+  <text x="34" y="332" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">mark_clean() / mark_dirty()</text>
+
+  <!-- BOTTOM ENTITY 2: CleaningTask -->
+  <rect x="296" y="246" width="228" height="106" rx="12" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <rect x="296" y="246" width="228" height="28" rx="12" fill="var(--svg-violet-soft)" />
+  <rect x="296" y="262" width="228" height="12" fill="var(--svg-violet-soft)" />
+  <text x="410" y="265" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-violet)">CleaningTask</text>
+  <text x="310" y="294" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">task_id: str, priority: str</text>
+  <text x="310" y="313" font-family="var(--font-mono)" font-size="11" fill="var(--svg-emerald)">room: Room · assignee: Staff</text>
+  <text x="310" y="332" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">complete() → room.mark_clean()</text>
+
+  <!-- BOTTOM ENTITY 3: StaffMember -->
+  <rect x="582" y="246" width="218" height="106" rx="12" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <rect x="582" y="246" width="218" height="28" rx="12" fill="var(--svg-amber-soft)" />
+  <rect x="582" y="262" width="218" height="12" fill="var(--svg-amber-soft)" />
+  <text x="691" y="265" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-amber)">StaffMember</text>
+  <text x="596" y="294" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">staff_id: str</text>
+  <text x="596" y="313" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">name: str, role: str</text>
+  <text x="596" y="332" font-family="var(--font-mono)" font-size="11" fill="var(--svg-muted)">independent lifecycle</text>
+
+  <!-- ASSOCIATION ARROWS FROM CleaningTask -->
+  <line x1="296" y1="306" x2="244" y2="306" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f06-2-em)" />
+  <text x="270" y="297" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-emerald)">1</text>
+
+  <line x1="524" y1="306" x2="576" y2="306" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f06-2-em)" />
+  <text x="550" y="297" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-emerald)">1</text>
+
+  <!-- Footer -->
+  <text x="410" y="376" text-anchor="middle" font-family="var(--font-body)" font-size="11.8" font-weight="600" fill="var(--svg-muted)">
+    Each entity owns one job: Room tracks room state, StaffMember tracks identity, CleaningTask links them, AssignmentBoard indexes and guards invariants.
+  </text>
+</svg>

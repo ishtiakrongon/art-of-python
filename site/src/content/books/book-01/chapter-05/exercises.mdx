@@ -1,0 +1,139 @@
+---
+title: "Chapter 5 Exercises"
+subtitle: "Six high-signal problems testing sticky-note aliasing, is vs ==, mutable default traps, shallow vs deep pointer graphs, and defensive copying."
+bookId: "book-01"
+chapterId: "B01-C05"
+chapterNumber: 5
+part: "Part I — Foundations of Objects"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice tracing aliasing vs rebinding, fixing mutable default arguments, diagnosing shallow-copy nested leaks, building defensive snapshots, and analyzing O(N) copy trade-offs."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Work through all six exercises locally before checking the Solutions tab.
+
+---
+
+### Exercise 1 — Trace the Sticky Notes (Basic · Mental Model)
+
+Predict the **exact five lines of output** without running Python first, then execute locally to confirm:
+
+```python title="sticky_trace.py"
+a = [1, 2]
+b = a
+c = list(a)
+
+b.append(3)
+b = [99]
+
+print("a:", a)
+print("b:", b)
+print("c:", c)
+print("a == c?", a == c)
+print("a is c?", a is c)
+```
+
+<Hint label="Hint — Follow the two steps on b separately">
+  Line 5 (<code>b.append(3)</code>) mutates the object <code>b</code> currently points to. Line 6 (<code>b = [99]</code>) moves the sticky note <code>b</code> onto a brand-new list—does that undo line 5 on <code>a</code>?
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt: Double Aliasing Disaster (Basic · Debugging)
+
+The `Playlist` class below has **two classic Chapter 5 bugs** (one mutable default trap and one shallow-copy nested mutation leak). Spot both, describe the exact bug each creates, and repair the class:
+
+```python title="buggy_playlist.py"
+class Track:
+    def __init__(self, title: str, seconds: int) -> None:
+        self.title = title
+        self.seconds = seconds
+
+
+class Playlist:
+    def __init__(self, name: str, tracks: list[Track] = []) -> None:
+        self.name = name
+        self.tracks = tracks
+
+    def backup(self) -> "Playlist":
+        return Playlist(self.name + " (backup)", self.tracks.copy())
+```
+
+<Hint label="Hint 1 — Check __init__">
+  What happens when two separate users call <code>Playlist("Morning")</code> and <code>Playlist("Gym")</code> without passing <code>tracks</code>?
+</Hint>
+
+<Hint label="Hint 2 — Check backup()">
+  After <code>saved = p.backup()</code>, what happens to <code>saved.tracks[0].title</code> if you rename <code>p.tracks[0].title = "Remix"</code>?
+</Hint>
+
+---
+
+### Exercise 3 — The Matrix Multiplication Row-Aliasing Trap (Intermediate · Classic Python Gotcha)
+
+A beginner builds a 3×3 tic-tac-toe grid like this:
+
+```python title="grid_bug.py"
+grid = [["."] * 3] * 3
+grid[0][1] = "X"
+for row in grid:
+    print(row)
+```
+
+1. **Without running it first**, predict what gets printed!
+2. Explain *why* using the sticky-note / shallow-copy model (hint: how many distinct inner row lists did `[["."] * 3] * 3` actually allocate?).
+3. Write the clean 1-line list comprehension fix that allocates **three independent row lists**, and verify with `grid[0] is not grid[1]`.
+
+<Hint label="Hint — What does list * 3 copy?">
+  Multiplying a list of lists copies the <em>references</em> to the inner list three times—it does NOT clone the inner list!
+</Hint>
+
+---
+
+### Exercise 4 — Why `is` Fails Silently on Values (Intermediate · Identity vs. Equality)
+
+Run or trace this snippet carefully:
+
+```python
+a = 1000
+b = int("1000")
+print("a == b:", a == b)
+print("a is b:", a is b)
+```
+
+1. Explain why `a == b` is `True` while `a is b` is `False` (even though `x = 10; y = int("10"); x is y` happens to be `True` in CPython!).
+2. Explain why a class overriding `__eq__` to always return `True` breaks `if obj == None:` while `if obj is None:` remains 100% bulletproof.
+
+---
+
+### Exercise 5 — Selective Custom Snapshot Without Heavy `deepcopy` (Challenging · Performance)
+
+Suppose a `ShoppingCart` holds `n` `CartItem` objects, and you know `CartItem` only contains primitive immutable fields (`sku: str`, `name: str`, `unit_price: int`, `quantity: int`).
+
+1. Write a fast explicit method `fast_snapshot(self) -> ShoppingCart` that creates a completely isolated copy **without importing `copy` or calling `copy.deepcopy`** (by constructing fresh `CartItem` instances in a list comprehension).
+2. Compare the readability, safety, and constant-factor performance of `fast_snapshot()` vs. `copy.deepcopy(self)`. What is the big-O complexity of both?
+
+<Hint label="Hint — Reconstruct each CartItem explicitly">
+  <code>cloned_items = [CartItem(i.sku, i.name, i.unit_price, i.quantity) for i in self.items]</code>. Remember: strings and ints are immutable, so copying their references is 100% safe!
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: Alias, Shallow Copy, or Deep Copy? (Challenging · Design)
+
+For each of the four scenarios below, choose whether you should **share an alias**, make a **shallow copy**, or make a **deep copy**—and justify your decision in 1–2 sentences:
+
+1. Passing a read-only 50 MB configuration dictionary to a helper function that only reads keys and never mutates it.
+2. Returning a snapshot of a `list[str]` of tags (`self._tags`) from a `@property` on an `Article` class.
+3. Saving a rollback checkpoint of a nested `dict[str, list[CartItem]]` before running a complex promotion engine that mutates item prices in place.
+4. Storing a caller-supplied `initial_scores: list[int]` inside `Student.__init__`.
+
+---
+
+<Callout kind="checkpoint" title="Ready to Review Part I?">
+  Compare your solutions in <a href="/book-01/chapter-05/solutions/"><strong>4. Solutions</strong></a>—and celebrate completing <strong>Part I: Foundations of Objects</strong>!
+</Callout>

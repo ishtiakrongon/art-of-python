@@ -1,0 +1,74 @@
+---
+import fs from 'node:fs';
+import path from 'node:path';
+import { Code } from 'astro-expressive-code/components';
+
+interface Props {
+  src: string;
+  title?: string;
+  lang?: string;
+  region?: string;
+  startLine?: number;
+  endLine?: number;
+  mark?: string | string[] | number | number[];
+  ins?: string | string[] | number | number[];
+  del?: string | string[] | number | number[];
+  frame?: 'auto' | 'code' | 'terminal' | 'none';
+}
+
+const {
+  src,
+  title,
+  lang = 'python',
+  region,
+  startLine,
+  endLine,
+  mark,
+  ins,
+  del,
+  frame = 'code',
+} = Astro.props;
+
+const absPath = path.resolve(process.cwd(), 'code', src);
+if (!fs.existsSync(absPath)) {
+  throw new Error(`[CodeFile] Missing source file: code/${src}`);
+}
+
+let content = fs.readFileSync(absPath, 'utf-8').replace(/\r\n/g, '\n');
+
+if (region) {
+  const startMarker = `# region: ${region}`;
+  const endMarker = `# endregion: ${region}`;
+  const lines: string[] = content.split('\n');
+  const sIdx = lines.findIndex((l: string) => l.trim() === startMarker);
+  const eIdx = lines.findIndex((l: string, i: number) => i > sIdx && l.trim() === endMarker);
+  if (sIdx === -1 || eIdx === -1) {
+    throw new Error(`[CodeFile] Region "${region}" not found in code/${src}`);
+  }
+  content = lines.slice(sIdx + 1, eIdx).join('\n');
+} else if (startLine !== undefined || endLine !== undefined) {
+  const lines: string[] = content.split('\n');
+  const s = (startLine ?? 1) - 1;
+  const e = endLine ?? lines.length;
+  content = lines.slice(s, e).join('\n');
+} else {
+  // Strip any region markers when showing full file
+  content = content
+    .split('\n')
+    .filter((l: string) => !/^#\s*(end)?region:/.test(l.trim()))
+    .join('\n');
+}
+
+content = content.trimEnd();
+const displayTitle = title ?? path.basename(src);
+---
+
+<Code
+  code={content}
+  lang={lang}
+  title={displayTitle}
+  frame={frame}
+  mark={mark as any}
+  ins={ins as any}
+  del={del as any}
+/>

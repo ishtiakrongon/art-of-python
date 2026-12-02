@@ -1,0 +1,156 @@
+---
+title: "Chapter 10 Exercises"
+subtitle: "Six problems practicing ABC vs Protocol trade-offs, @runtime_checkable pitfalls, Dependency Inversion refactoring, and shared contract tests."
+bookId: "book-01"
+chapterId: "B01-C10"
+chapterNumber: 10
+part: "Part II — Collaborating Objects & Design Seams"
+section: "exercises"
+readingTime: "35–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice choosing between abc.ABC and typing.Protocol, spotting @runtime_checkable traps, refactoring tightly coupled services via Dependency Inversion, and extending parametrized contract suites."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Solve every exercise locally in VS Code before opening the Solutions page.
+
+---
+
+### Exercise 1 — ABC vs. Protocol Decision Matrix (Basic · Design Judgment)
+
+For each of the four situations below, choose **`abc.ABC`** or **`typing.Protocol`** and justify your choice in 2–3 sentences:
+
+1. Defining a `Clock` seam (`def now_iso(self) -> str: ...`) so domain code can accept either a real system clock or a frozen test clock without inheritance.
+2. Building an internal hierarchy of `ReportExporter` classes (`CsvExporter`, `HtmlExporter`, `TextExporter`) that all share a 30-line `export_to_path(self, path)` template method calling an abstract `_render_body(self) -> str` hook.
+3. Accepting any third-party logger object that has `.info(msg: str) -> None` and `.error(msg: str) -> None` without modifying the third-party library.
+4. Enforcing at runtime (even for callers who do not run Pyright) that every plugin subclassing `BaseTaskHandler` implements `handle()` before it can be instantiated.
+
+<Hint label="Hint — Check shared implementation vs. structural decoupling">
+  Ask two questions: <em>Do subclasses need shared concrete code from the base class?</em> and <em>Can/should implementations inherit from our base class?</em>
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt: Incomplete ABC & False-Positive `@runtime_checkable` (Basic · Debugging)
+
+Explain what happens when each of the two snippets below runs—and how to make both safe:
+
+**Snippet A:**
+```python
+from abc import ABC, abstractmethod
+
+
+class AuditSink(ABC):
+    @abstractmethod
+    def write_event(self, event: str) -> None:
+        pass
+
+
+class MemoryAuditSink(AuditSink):
+    def log_event(self, event: str) -> None:
+        print(event)
+
+
+sink = MemoryAuditSink()
+```
+
+**Snippet B:**
+```python
+from typing import Protocol, runtime_checkable
+
+
+@runtime_checkable
+class Closer(Protocol):
+    def close(self, force: bool) -> None: ...
+
+
+class FileStub:
+    def close(self) -> None:
+        pass
+
+
+print(isinstance(FileStub(), Closer))
+```
+
+<Hint label="Hint — Compare runtime enforcement of ABC vs. @runtime_checkable">
+  In Snippet A, <code>MemoryAuditSink</code> misspelled the abstract method. In Snippet B, remember what <code>@runtime_checkable</code> inspects—and what it ignores!
+</Hint>
+
+---
+
+### Exercise 3 — Upgrade Chapter 9's Payment Seam to a Static `Protocol` (Intermediate · Refactoring)
+
+In Chapter 9, `CheckoutProcessor.process(method: Any, amount_yen: int)` used `Any`, allowing a misspelled `GiftCardPayment.pay()` method to sneak past Pyright.
+
+1. Define a minimal `PaymentGateway(Protocol)` with `def charge(self, amount_yen: int, ref_id: str) -> PaymentReceipt: ...`.
+2. Update `CheckoutProcessor.process` and `process_batch` to accept `PaymentGateway` instead of `Any`.
+3. Verify with `uv run pyright` that:
+   - `CardPayment`, `BankTransferPayment`, `HotelVoucherPayment`, and `FailingPaymentStub` ALL pass Pyright with **zero inheritance changes**.
+   - Passing `GiftCardPayment` (which only defines `pay()`) is now caught **statically by Pyright**!
+
+<Hint label="Hint — Zero edits to the four payment classes">
+  Because <code>PaymentGateway</code> is a structural <code>Protocol</code>, none of the four payment classes need to import or subclass <code>PaymentGateway</code>!
+</Hint>
+
+---
+
+### Exercise 4 — Invert a Tightly Coupled Clock & Logger Service (Intermediate · DIP Refactor)
+
+Look at this tightly coupled checkout reminder service—it calls `datetime.now()` and `print()` directly, making it flaky and hard to assert in unit tests:
+
+```python title="coupled_reminder.py"
+from datetime import datetime
+
+
+class CheckoutReminder:
+    def remind(self, room_id: str) -> str:
+        now = datetime.now().strftime("%H:%M")
+        msg = f"[{now}] Room {room_id}: checkout reminder sent"
+        print(msg)
+        return msg
+```
+
+Refactor `CheckoutReminder` using **Dependency Inversion**:
+1. Define two tiny Protocols: `Clock(Protocol)` (`def current_hhmm(self) -> str: ...`) and `MessageSink(Protocol)` (`def send(self, text: str) -> None: ...`).
+2. Inject both into `CheckoutReminder(clock: Clock, sink: MessageSink)`.
+3. Implement `FixedClock("10:30")` and `ListSink` in your tests (neither inheriting from the Protocols) and write a 100% deterministic `pytest` test verifying the exact formatted message and recorded sink output!
+
+<Hint label="Hint — Keep Protocols tiny (1 method each)">
+  Small single-method Protocols (Interface Segregation!) make writing inline fakes effortless—often 3 lines of Python!
+</Hint>
+
+---
+
+### Exercise 5 — Build `PrefixedStore` & Pass the Shared Contract Suite (Challenging · Extension)
+
+Using `KeyValueStore` and `InMemoryStore` from `storage.py`:
+1. Implement `PrefixedStore(inner: KeyValueStore, prefix: str)` **without inheriting from `KeyValueStore`**:
+   - Reject empty `prefix` with `ValueError`.
+   - Reject empty `key` in `set()` with `ValueError("key must not be empty.")`.
+   - Store keys inside `self._inner` under `f"{self._prefix}{key}"`.
+   - `keys()` returns sorted keys belonging to this prefix, with `self._prefix` stripped off (ignoring keys stored under *other* prefixes in the same underlying store!).
+2. Add `PrefixedStore(InMemoryStore(), "hotel:")` to Chapter 10's parametrized contract fixture (`params=["memory", "json", "prefixed"]`) and verify all contract tests pass!
+3. Write one extra test proving two `PrefixedStore` namespaces (`"rooms:"` and `"staff:"`) sharing the **exact same** `InMemoryStore` never collide on key `"201"`.
+
+<Hint label="Hint — Use str.removeprefix() in keys()">
+  In <code>keys(self)</code>, filter <code>[k.removeprefix(self._prefix) for k in self._inner.keys() if k.startswith(self._prefix)]</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Designing a Clean Hexagonal Seam for Part III & Capstone (Challenging · Architecture)
+
+Imagine you are architecting the **Hotel Housekeeping Task Manager** (our Book I Chapter 18 Capstone). It needs to:
+- Load and save housekeeping tasks (to memory in tests, JSON or SQLite in production),
+- Send urgent notifications (to console or webhook),
+- Compute shift timestamps cleanly.
+
+Sketch the **three small Protocols** owned by the domain layer, state which concrete adapters live outside the domain, and explain why **no domain class should ever `import json` or `import sqlite3`**.
+
+---
+
+<Callout kind="checkpoint" title="Finished Part II? Compare Your Answers!">
+  After verifying your code and contract tests locally, open <a href="/book-01/chapter-10/solutions/"><strong>4. Solutions</strong></a> to review the annotated reference implementations and design trade-offs.
+</Callout>

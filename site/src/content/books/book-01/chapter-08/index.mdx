@@ -1,0 +1,175 @@
+---
+title: "Chapter 8: Multiple Inheritance, Mixins & MRO"
+subtitle: "Understand Python's C3 Linearization, why super() jumps to the next class in __mro__, how stateless mixins work, and when a composition pipeline beats a mixin stack."
+bookId: "book-01"
+chapterId: "B01-C08"
+chapterNumber: 8
+part: "Part II — Collaborating Objects & Design Seams"
+section: "theory"
+readingTime: "20 min read"
+pythonVersion: "Python 3.14"
+description: "Master multiple inheritance, the Diamond Problem, Python's C3 Linearization algorithm (__mro__), cooperative super() calls, lightweight stateless mixins, and replacing deep mixin trees with explicit pipelines."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import DiamondMroFlow from '@/components/diagrams/b01-c08/DiamondMroFlow.astro';
+import MixinStackVsPipeline from '@/components/diagrams/b01-c08/MixinStackVsPipeline.astro';
+
+## 8.1 The Opening Problem: The Diamond Hierarchy
+
+Python allows a class to inherit from **more than one** base class:
+
+```python
+class AlertFormatter(BracketMixin, UppercaseMixin):
+    pass
+```
+
+At first glance, multiple inheritance looks wonderfully convenient: snap together two reusable capabilities and get a combined class for free.
+
+Then both `BracketMixin` and `UppercaseMixin` inherit from the **same common ancestor**, `BaseFormatter`. Draw the inheritance graph and you immediately see a diamond shape:
+
+```text frame="none"
+          BaseFormatter
+           /         \
+   BracketMixin   UppercaseMixin
+           \         /
+         AlertFormatter
+```
+
+That diamond creates a classic engineering headache known as the **Diamond Problem**:
+1. Which parent's `format_text()` runs first?
+2. If both `BracketMixin` and `UppercaseMixin` delegate up to `BaseFormatter`, how do we ensure `BaseFormatter` executes **once**—not twice?
+
+Python solves this cleanly using two tightly linked mechanisms: **C3 Linearization (`__mro__`)** and **cooperative `super()`**.
+
+---
+
+## 8.2 C3 Linearization & What `super()` Really Means
+
+Whenever Python creates a class, it runs the **C3 Linearization** algorithm to compute a single flat lookup list stored on `Class.__mro__` (Method Resolution Order).
+
+C3 Linearization enforces three strict rules:
+1. **Children precede parents:** A subclass always appears before any of its base classes.
+2. **Local left-to-right order is preserved:** In `class AlertFormatter(BracketMixin, UppercaseMixin):`, `BracketMixin` always appears before `UppercaseMixin`.
+3. **Every shared ancestor appears once, after all its subclasses:** `BaseFormatter` appears *after* both `BracketMixin` and `UppercaseMixin`, and `object` always sits at the very end.
+
+If you write a contradictory hierarchy (such as `class B(A): ...` followed by `class Bad(A, B): ...`), Python refuses to guess and fails loudly at class definition time with `TypeError: Cannot create a consistent method resolution order (MRO)`.
+
+Now watch **cooperative `super()`** walk `AlertFormatter.__mro__`:
+
+<CodeFile
+  src="book-01/ch-08/examples/diamond_mro_demo.py"
+  title="diamond_mro_demo.py"
+  mark={[19, 26, 29, 34]}
+/>
+
+Running this script prints:
+
+```text frame="terminal"
+MRO: AlertFormatter -> BracketMixin -> UppercaseMixin -> BaseFormatter -> object
+Call trace: ['BracketMixin', 'UppercaseMixin', 'BaseFormatter']
+Result: [ROOM 201 READY]
+```
+
+**STOP AND STARE AT THAT CALL TRACE!**
+
+Look at `BracketMixin` on line 23: it inherits from `BaseFormatter`—it does **not** inherit from `UppercaseMixin` and does not even know `UppercaseMixin` exists! Yet when `BracketMixin.format_text` executes `super().format_text(message)` on an `AlertFormatter` instance, Python jumps **sideways** into `UppercaseMixin.format_text`!
+
+<Callout kind="definition" title="The Golden Rule of super()">
+  <code>super()</code> does <strong>NOT</strong> mean <em>"call my direct parent class."</em> It means: <strong>"delegate to the NEXT class after me inside <code>type(self).__mro__</code>!"</strong> That single rule is what allows Python diamonds to visit every ancestor cleanly and strictly once.
+</Callout>
+
+<Figure
+  number="8.1"
+  caption="Left: Hardcoding BaseFormatter.format_msg(self, ...) bypasses the MRO and runs BaseFormatter twice. Right: Python's C3 MRO linearizes the diamond so cooperative super() hops cleanly from BracketMixin to UppercaseMixin to BaseFormatter exactly once."
+>
+  <DiamondMroFlow />
+</Figure>
+
+---
+
+## 8.3 Debugging Lab: Direct Parent Calls Cause Double Execution
+
+What happens when a developer forgets cooperative `super()` and calls `BaseFormatter.format_msg(self, message)` directly? Look at `diamond_double_call_bug.py`:
+
+<CodeFile
+  src="book-01/ch-08/examples/errors/diamond_double_call_bug.py"
+  title="diamond_double_call_bug.py (Intentional Bug)"
+  del={[21, 27]}
+/>
+
+When `trigger_bug()` runs, `BaseFormatter.format_msg` increments `self.base_calls` **twice**—once from `PrefixBroken` and a second time from `SuffixBroken`:
+
+```text frame="terminal"
+RuntimeError: Diamond double-call bug: BaseFormatter executed 2 times (expected 1). Output: '[ALERT] water leak in 305!'
+```
+
+Even though the output string *looks* okay at first glance, any real side effect inside `BaseFormatter` (logging, database initialization, audit counters, or resource allocation) just fired **twice**!
+
+**The fix:** Never hardcode parent class names inside diamond hierarchies. Use `super().format_msg(message)` in every cooperating class so every method walks the exact C3 MRO chain once.
+
+---
+
+## 8.4 Lightweight Stateless Mixins: The Sweet Spot
+
+Does multiple inheritance have a legitimate, clean use in modern Python? **Yes—small, focused, stateless Mixins.**
+
+A **Mixin** is a tiny class designed *never* to be instantiated alone; it mixes one narrow capability (like `__repr__`, JSON export, or timestamp metadata) into other classes. Look at `ReprMixin` below alongside a composition pipeline:
+
+<CodeFile
+  src="book-01/ch-08/examples/mixin_vs_pipeline.py"
+  title="mixin_vs_pipeline.py"
+  mark={[4, 12, 31]}
+/>
+
+Running this produces:
+
+```text frame="terminal"
+Mixin repr: RoomTag(room_id='201', floor=2)
+Pipeline:   [INFO] towels restocked
+```
+
+<Callout kind="engineering-note" title="Four Rules for Sane Mixins">
+  <ol>
+    <li><strong>Keep mixins stateless (no custom <code>__init__</code>)</strong> whenever possible—mixing multiple custom <code>__init__</code> signatures quickly turns into fragile <code>*args, **kwargs</code> plumbing.</li>
+    <li><strong>Give each mixin one clear responsibility</strong> (e.g., <code>ReprMixin</code>, <code>JsonExportMixin</code>).</li>
+    <li><strong>Suffix the name with <code>Mixin</code></strong> so readers know immediately it is not a standalone domain entity.</li>
+    <li><strong>Keep the stack tiny (1–2 mixins max).</strong> The moment you need 3+ ordered behaviors or runtime configuration, switch to a <strong>Composition Pipeline</strong>!</li>
+  </ol>
+</Callout>
+
+---
+
+## 8.5 Why Deep Mixin Stacks Hurt (and How Pipelines Win)
+
+Imagine your hotel notification system grows to require collapsing whitespace, uppercasing, adding a severity prefix, prepending a timestamp, and truncating to 44 characters—and *different* channels (SMS vs. Front-Desk Monitor vs. Audit Log) need **different combinations in different orders**.
+
+Compare the two architectures visually:
+
+<Figure
+  number="8.2"
+  caption="Top: A mixin stack bakes formatting order rigidly into class declarations and reverses visual reading order because inner super() calls evaluate first. Bottom: A composition pipeline passes data left-to-right through independent, reorderable step objects."
+>
+  <MixinStackVsPipeline />
+</Figure>
+
+Look at what the **Composition Pipeline** buys you immediately:
+- **Zero class explosion:** Reordering `[PrefixTransform, TimestampTransform]` into `[TimestampTransform, PrefixTransform]` takes swapping two items in a Python list—not declaring a brand-new class.
+- **Crystal-clear data flow:** Reading a pipeline top-to-bottom matches exact execution order (`step 1 → step 2 → step 3`), whereas nested `super()` wrappers evaluate inside-out.
+- **Effortless unit testing:** You can test `TruncateTransform(12)` on its own in two lines without constructing a fake base class.
+
+---
+
+## 8.6 Chapter Summary & Mastery Check
+
+Before switching to the **Guided Project** tab, confirm you can explain these five principles clearly:
+
+- **C3 Linearization:** What three ordering guarantees does Python's `__mro__` enforce, and what happens if a hierarchy violates them?
+- **True meaning of `super()`:** Why did `BracketMixin`'s `super()` call invoke `UppercaseMixin` even though `BracketMixin` does not inherit from `UppercaseMixin`?
+- **Diamond double-call bug:** Why does replacing `super().method()` with `Base.method(self)` break diamond hierarchies?
+- **Good mixins:** What makes a mixin like `ReprMixin` clean and maintainable vs. a 5-level stateful mixin stack?
+- **Pipeline vs. Mixin:** Why is `NotificationPipeline([step1, step2, step3])` easier to reconfigure and test than multiple inheritance for multi-step transformations?
+
+Ready to build both and compare them firsthand? Click **2. Guided Project** to engineer the **Composable Notification Formatter**!

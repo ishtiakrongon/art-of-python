@@ -1,0 +1,138 @@
+---
+title: "Chapter 14 Solutions"
+subtitle: "Annotated reference answers, verified snippets, and memory-complexity breakdowns for all six Chapter 14 exercises."
+bookId: "book-01"
+chapterId: "B01-C14"
+chapterNumber: 14
+part: "Part III — Modern Typed Python & The Data Model"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 14: lazy trace, exhaustion and leak fixes, Timer context manager, eagerly-validated chunked generator, heapq.nlargest streaming analysis, and list vs generator judgment."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Streaming design principle">
+  If a consumer only needs one forward pass, stream lazily. If multiple passes or random indexing are needed on small data, return a concrete <code>list</code> or <code>tuple</code> explicitly.
+</Callout>
+
+---
+
+### Solution 1 — Trace Lazy Execution Order
+
+**Exact output:**
+
+```text frame="terminal"
+generator created
+producing 1
+got: 10
+producing 2
+got: 20
+```
+
+**Why:** Calling `produce()` returns a suspended generator object without running the loop yet. Each `next(stream)` resumes execution just until the next `yield`, then freezes—notice `producing 3` **never even runs** because nobody asked for a third element!
+
+---
+
+### Solution 2 — Bug Hunt
+
+1. **Bug 1 (exhausted generator):** Compute both `total` and `count` in a **single pass** over `nums`.
+2. **Bug 2 (missing `try / finally`):** Wrap `yield handle` in `try: ... finally: handle.close()` (or simply delegate to `with path.open(...) as handle: yield handle`).
+
+```python title="fixed_stream.py"
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from io import TextIOWrapper
+from pathlib import Path
+
+
+def average_positive(nums: Iterable[int]) -> float:
+    total = 0
+    count = 0
+    for n in nums:
+        if n > 0:
+            total += n
+            count += 1
+    return total / count if count else 0.0
+
+
+@contextmanager
+def open_utf8(path: Path) -> Iterator[TextIOWrapper]:
+    handle = path.open("r", encoding="utf-8")
+    try:
+        yield handle
+    finally:
+        handle.close()
+```
+
+---
+
+### Solution 3 — `Timer` Context Manager
+
+```python title="timer_cm.py"
+import time
+from types import TracebackType
+
+
+class Timer:
+    def __init__(self) -> None:
+        self._start: float = 0.0
+        self.elapsed_ms: float = 0.0
+
+    def __enter__(self) -> Timer:
+        self._start = time.perf_counter()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> bool:
+        self.elapsed_ms = (time.perf_counter() - self._start) * 1000.0
+        return False
+```
+
+---
+
+### Solution 4 — Eagerly Validated Lazy `chunked[T]`
+
+```python title="chunked_gen.py"
+from collections.abc import Iterable, Iterator
+
+
+def chunked[T](items: Iterable[T], size: int) -> Iterator[list[T]]:
+    if size <= 0:
+        raise ValueError("size must be positive.")
+
+    def _stream() -> Iterator[list[T]]:
+        batch: list[T] = []
+        for item in items:
+            batch.append(item)
+            if len(batch) == size:
+                yield batch
+                batch = []
+        if batch:
+            yield batch
+
+    return _stream()
+```
+
+Splitting validation into the outer function guarantees `chunked([1, 2], 0)` raises `ValueError` **immediately**, instead of silently returning a broken generator that only crashes later when iterated!
+
+---
+
+### Solution 5 — Streaming Top-N Memory Analysis
+
+1. `sorted(stream_valid_items(rows), ...)` must read **every single one of the 50 million items** into a giant in-memory list before sorting—costing **`O(n)`** RAM and **`O(n log n)`** time, completely defeating our lazy generator!
+2. `heapq.nlargest(3, stream_valid_items(rows), key=...)` keeps only a tiny min-heap of size `k = 3` in memory while streaming the `n` rows one by one—costing **`O(k)` = `O(1)`** auxiliary memory and **`O(n log k)`** time!
+
+---
+
+### Solution 6 — List vs. Generator Judgment
+
+1. **4 GB access log → Lazy generator.** One sequential pass over gigabytes of data; materializing all lines would blow RAM immediately.
+2. **`Order.lines` (3–15 items) → Concrete `list`/`tuple`.** Tiny size, inspected repeatedly by multiple callers (totals, receipt, category summary)—a one-shot generator here would cause silent exhaustion bugs.
+3. **Infinite invoice numbers → Lazy generator.** An infinite sequence cannot be materialized in a list at all; `yield` handles unbounded streams effortlessly.
+4. **`InMemoryRepository.list_all()` → Concrete `list`.** The items are already in memory in `self._items`, and returning a detached `list` snapshot prevents `RuntimeError: dictionary changed size during iteration` if callers delete items while looping.

@@ -1,0 +1,162 @@
+---
+title: "Chapter 10 Solutions"
+subtitle: "Annotated reference answers, verified Protocol code, and contract test implementations for all six Chapter 10 exercises."
+bookId: "book-01"
+chapterId: "B01-C10"
+chapterNumber: 10
+part: "Part II — Collaborating Objects & Design Seams"
+section: "solutions"
+readingTime: "13 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 10: ABC vs Protocol decision guide, runtime_checkable pitfalls, PaymentGateway Protocol upgrade, DIP CheckoutReminder, PrefixedStore adapter, and capstone seam design."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Part II Milestone Complete">
+  With Dependency Inversion, Protocols, and shared contract tests in your toolkit, you now possess the exact architectural seams used in production Python backends and FastAPI services.
+</Callout>
+
+---
+
+### Solution 1 — ABC vs. Protocol Decision Matrix
+
+1. **`Clock` seam → `typing.Protocol`.** Pure single-method behavioral seam (`now_iso() -> str`) with zero shared implementation. Structural matching keeps test clocks tiny and decoupled.
+2. **`ReportExporter` with 30-line shared template method → `abc.ABC`.** All exporters live in your codebase and genuinely share concrete `export_to_path()` logic around an abstract `_render_body()` hook.
+3. **Third-party logger → `typing.Protocol`.** You cannot modify third-party classes to inherit from your ABC; a `Protocol` matches them statically by shape without wrapper boilerplate.
+4. **Runtime instantiation guard without Pyright → `abc.ABC`.** `Protocol` checks are primarily static (and `@runtime_checkable` ignores signatures), whereas `abc.ABC` raises `TypeError` at instantiation time if any `@abstractmethod` is missing.
+
+---
+
+### Solution 2 — Incomplete ABC & `@runtime_checkable` Trap
+
+- **Snippet A:** Crashes at `sink = MemoryAuditSink()` with `TypeError: Can't instantiate abstract class MemoryAuditSink without an implementation for abstract method 'write_event'`. Fix by renaming `log_event` to `write_event` and decorating with `@override`.
+- **Snippet B:** Prints **`True`** even though `FileStub.close(self)` takes **zero** arguments instead of `force: bool`! Why? Because `@runtime_checkable` only checks whether an attribute named `"close"` exists on `FileStub`, never its parameter signature. Always verify Protocol conformance statically with **Pyright** (and behavioral parity with contract tests).
+
+---
+
+### Solution 3 — Static `PaymentGateway` Protocol
+
+```python title="payment_protocol.py"
+from typing import Protocol
+from payments import PaymentReceipt
+
+
+class PaymentGateway(Protocol):
+    def charge(self, amount_yen: int, ref_id: str) -> PaymentReceipt: ...
+```
+
+Replacing `Any` in `CheckoutProcessor` with `PaymentGateway`:
+- `def process(self, method: PaymentGateway, amount_yen: int) -> PaymentReceipt:`
+- `def process_batch(self, orders: list[tuple[PaymentGateway, int]]) -> list[PaymentReceipt]:`
+
+Now `CardPayment`, `BankTransferPayment`, `HotelVoucherPayment`, and `FailingPaymentStub` all satisfy `PaymentGateway` structurally with **zero** inheritance edits, while Pyright immediately rejects `GiftCardPayment` (missing `charge`) or `MobileQrPayment` (missing `ref_id`) before a single line executes!
+
+---
+
+### Solution 4 — Dependency Inversion for `CheckoutReminder`
+
+```python title="dip_reminder.py"
+from typing import Protocol
+
+
+class Clock(Protocol):
+    def current_hhmm(self) -> str: ...
+
+
+class MessageSink(Protocol):
+    def send(self, text: str) -> None: ...
+
+
+class CheckoutReminder:
+    def __init__(self, clock: Clock, sink: MessageSink) -> None:
+        self._clock = clock
+        self._sink = sink
+
+    def remind(self, room_id: str) -> str:
+        msg = f"[{self._clock.current_hhmm()}] Room {room_id}: checkout reminder sent"
+        self._sink.send(msg)
+        return msg
+
+
+class FixedClock:
+    def __init__(self, hhmm: str) -> None:
+        self._hhmm = hhmm
+
+    def current_hhmm(self) -> str:
+        return self._hhmm
+
+
+class ListSink:
+    def __init__(self) -> None:
+        self.messages: list[str] = []
+
+    def send(self, text: str) -> None:
+        self.messages.append(text)
+```
+
+Testing `CheckoutReminder(FixedClock("10:30"), sink)` is 100% deterministic at any time of day and asserts exact output via `sink.messages == ["[10:30] Room 201: checkout reminder sent"]`.
+
+---
+
+### Solution 5 — `PrefixedStore` Namespace Adapter
+
+```python title="prefixed_store.py"
+from storage import InMemoryStore, KeyValueStore
+
+
+class PrefixedStore:
+    """Structural KeyValueStore adapter isolating keys under a namespace."""
+
+    def __init__(self, inner: KeyValueStore, prefix: str) -> None:
+        if not prefix:
+            raise ValueError("prefix must not be empty.")
+        self._inner = inner
+        self._prefix = prefix
+
+    def _full_key(self, key: str) -> str:
+        return f"{self._prefix}{key}"
+
+    def get(self, key: str) -> str | None:
+        return self._inner.get(self._full_key(key))
+
+    def set(self, key: str, value: str) -> None:
+        if not key:
+            raise ValueError("key must not be empty.")
+        self._inner.set(self._full_key(key), value)
+
+    def delete(self, key: str) -> bool:
+        return self._inner.delete(self._full_key(key))
+
+    def keys(self) -> list[str]:
+        return sorted(
+            k.removeprefix(self._prefix)
+            for k in self._inner.keys()
+            if k.startswith(self._prefix)
+        )
+
+
+def test_prefixed_namespaces_are_isolated() -> None:
+    backing = InMemoryStore()
+    rooms = PrefixedStore(backing, "rooms:")
+    staff = PrefixedStore(backing, "staff:")
+
+    rooms.set("201", "Deluxe Twin")
+    staff.set("201", "Hana Sato")
+
+    assert rooms.get("201") == "Deluxe Twin"
+    assert staff.get("201") == "Hana Sato"
+    assert rooms.keys() == ["201"]
+    assert staff.keys() == ["201"]
+```
+
+---
+
+### Solution 6 — Hexagonal Seams for the Capstone
+
+1. **Three small domain-owned Protocols:**
+   - `TaskRepository(Protocol)`: `save(task)`, `get(task_id)`, `list_all()`, `delete(task_id)`.
+   - `Notifier(Protocol)`: `notify(channel: str, message: str) -> None`.
+   - `Clock(Protocol)`: `now_iso() -> str`.
+2. **Concrete outer adapters:** `InMemoryTaskRepository`, `JsonTaskRepository`, `SqliteTaskRepository`, `ConsoleNotifier`, `RecordingNotifier`, `SystemClock`, `FixedClock`.
+3. **Why domain classes never `import json` or `import sqlite3`:** Keeping I/O imports out of the domain layer guarantees that core business rules (task transitions, priority sorting, duplicate guards) stay fast to test in milliseconds, portable across storage engines, and completely insulated from filesystem or database schema changes.

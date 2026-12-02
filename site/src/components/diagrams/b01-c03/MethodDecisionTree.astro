@@ -1,0 +1,71 @@
+---
+---
+<svg viewBox="0 0 820 340" width="820" height="340" role="img" aria-labelledby="f03-3-title f03-3-desc">
+  <title id="f03-3-title">Python Method &amp; Function Decision Tree</title>
+  <desc id="f03-3-desc">Flowchart guiding developers to pick between an instance method (needs self), a @classmethod (needs cls or alternative construction), a plain module-level function (default stateless helper), or @staticmethod (overridable utility hook on a class).</desc>
+  <defs>
+    <marker id="arr-f03-3-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f03-3-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="arr-f03-3-vio" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-violet)" />
+    </marker>
+    <marker id="arr-f03-3-amb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)" />
+    </marker>
+  </defs>
+
+  <!-- Q1 -->
+  <rect x="24" y="24" width="320" height="58" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="184" y="48" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">Q1. Does it read or mutate one object?</text>
+  <text x="184" y="68" text-anchor="middle" font-family="var(--font-body)" font-size="11" fill="var(--svg-muted)">(needs self.borrowed_books, self.max_books)</text>
+
+  <!-- Q1 YES -> Instance Method -->
+  <line x1="344" y1="53" x2="452" y2="53" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f03-3-em)" />
+  <text x="398" y="45" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-emerald)">YES</text>
+  <rect x="460" y="22" width="336" height="62" rx="12" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="480" y="46" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-emerald)">Instance Method  def borrow(self, ...)</text>
+  <text x="480" y="67" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">Default choice for per-object behavior.</text>
+
+  <!-- Q1 NO -> Q2 -->
+  <line x1="184" y1="82" x2="184" y2="120" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f03-3-acc)" />
+  <text x="206" y="106" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-muted)">NO</text>
+
+  <!-- Q2 -->
+  <rect x="24" y="128" width="320" height="58" rx="12" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <text x="184" y="152" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-violet)">Q2. Does it construct or use the class?</text>
+  <text x="184" y="172" text-anchor="middle" font-family="var(--font-body)" font-size="11" fill="var(--svg-muted)">(from_dict, from_csv_line, class policies)</text>
+
+  <!-- Q2 YES -> @classmethod -->
+  <line x1="344" y1="157" x2="452" y2="157" stroke="var(--svg-violet)" stroke-width="2" marker-end="url(#arr-f03-3-vio)" />
+  <text x="398" y="149" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-violet)">YES</text>
+  <rect x="460" y="126" width="336" height="62" rx="12" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <text x="480" y="150" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-violet)">@classmethod  def from_dict(cls, ...)</text>
+  <text x="480" y="171" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">Returns Self; preserves subclass type via cls(...).</text>
+
+  <!-- Q2 NO -> Q3 -->
+  <line x1="184" y1="186" x2="184" y2="224" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f03-3-acc)" />
+  <text x="206" y="210" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-muted)">NO (Needs neither self nor cls)</text>
+
+  <!-- Q3 -->
+  <rect x="24" y="232" width="320" height="72" rx="12" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.8" />
+  <text x="184" y="258" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-amber)">Q3. Must subclasses override it?</text>
+  <text x="184" y="278" text-anchor="middle" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-muted)">Most stateless helpers do NOT need</text>
+  <text x="184" y="294" text-anchor="middle" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-muted)">to live inside a class at all.</text>
+
+  <!-- Q3 Branches -->
+  <path d="M 344 252 L 452 246" fill="none" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f03-3-acc)" />
+  <text x="398" y="242" text-anchor="middle" font-family="var(--font-display)" font-size="10.2" font-weight="800" fill="var(--svg-accent)">NO (Usually!)</text>
+  <rect x="460" y="216" width="336" height="48" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="478" y="236" font-family="var(--font-mono)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">Plain Module Function  def normalize_code()</text>
+  <text x="478" y="254" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-ink)">Cleaner, simpler imports, zero class noise.</text>
+
+  <path d="M 344 282 L 452 296" fill="none" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#arr-f03-3-amb)" />
+  <text x="398" y="304" text-anchor="middle" font-family="var(--font-display)" font-size="10.2" font-weight="800" fill="var(--svg-amber)">YES (Rare)</text>
+  <rect x="460" y="274" width="336" height="48" rx="10" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="478" y="294" font-family="var(--font-mono)" font-size="11.5" font-weight="800" fill="var(--svg-amber)">@staticmethod  def is_valid_card_id(s)</text>
+  <text x="478" y="312" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-ink)">Useful for subclass-overridable policy hooks.</text>
+</svg>

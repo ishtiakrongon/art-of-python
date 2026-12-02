@@ -1,0 +1,142 @@
+---
+title: "Chapter 11 Exercises"
+subtitle: "Six targeted problems on dataclass semantics, immutability, Entity vs. Value Object modeling, shallow-freeze bugs, and O(n) catalog queries."
+bookId: "book-01"
+chapterId: "B01-C11"
+chapterNumber: 11
+part: "Part III — Modern Typed Python & The Data Model"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice tracing @dataclass equality and hashing, diagnosing frozen/default_factory bugs, fixing shallow immutability, and modeling Entities vs. Value Objects."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise in VS Code before checking the Solutions page.
+
+---
+
+### Exercise 1 — Trace by Hand (Basic · Value Equality & Hashing)
+
+Predict the exact output of this script—including whether any line raises an exception—before running it:
+
+```python title="trace_dc.py"
+from dataclasses import dataclass, field, replace
+
+
+@dataclass(frozen=True, slots=True)
+class Coupon:
+    code: str
+    percent_off: int
+
+
+@dataclass(slots=True)
+class Customer:
+    customer_id: str
+    name: str = field(compare=False)
+
+
+c1 = Coupon("WELCOME10", 10)
+c2 = replace(c1, percent_off=15)
+c3 = Coupon("WELCOME10", 10)
+
+u1 = Customer("C-01", "Hana")
+u2 = Customer("C-01", "Hana Sato")
+
+print("c1 == c3:", c1 == c3)
+print("c1 == c2:", c1 == c2)
+print("Unique coupons:", len({c1, c2, c3}))
+print("u1 == u2:", u1 == u2)
+```
+
+<Hint label="Hint — Check frozen vs. mutable dataclasses">
+  <code>Coupon</code> has <code>frozen=True</code>, so Python generates <code>__hash__</code>. What fields participate in <code>Customer.__eq__</code>?
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt (Basic · Debugging)
+
+This dataclass file has **three distinct bugs** (one crashes at class creation time, one crashes inside `__post_init__`, and one breaks hashability despite `frozen=True`). Find and fix all three:
+
+```python title="buggy_menu.py"
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class MenuItem:
+    name: str
+    price_yen: int
+    allergens: list[str] = []
+
+    def __post_init__(self) -> None:
+        self.name = self.name.strip()
+        if self.price_yen < 0:
+            raise ValueError("Price must be non-negative.")
+```
+
+<Hint label="Hint 1 — Check line 8">
+  Two issues live on line 8: a mutable default literal <code>[]</code> AND storing a mutable <code>list</code> inside a <code>frozen=True</code> Value Object.
+</Hint>
+
+<Hint label="Hint 2 — Check line 11">
+  Can you write <code>self.name = ...</code> directly inside <code>__post_init__</code> on a <code>frozen=True</code> dataclass?
+</Hint>
+
+---
+
+### Exercise 3 — Build a `DateRange` Value Object (Intermediate · Implementation)
+
+Create a frozen, slotted, keyword-only Value Object `DateRange` using `datetime.date`:
+1. Fields: `start: date` and `end: date` (`kw_only=True`).
+2. In `__post_init__`, reject `end < start` with `ValueError("end date cannot precede start date.")`.
+3. Add a method `nights() -> int` returning `(self.end - self.start).days`.
+4. Add a method `overlaps(other: DateRange) -> bool` returning `True` if two stay ranges overlap (hotel stays use half-open `[start, end)` intervals, so checking out on May 3 and checking in on May 3 do **not** overlap!).
+5. Write `pytest` tests verifying equality, hashing, `FrozenInstanceError`, invalid order rejection, and back-to-back non-overlapping stays.
+
+<Hint label="Hint — Half-open interval overlap formula">
+  Two half-open intervals <code>[a.start, a.end)</code> and <code>[b.start, b.end)</code> overlap if and only if <code>a.start &lt; b.end and b.start &lt; a.end</code>.
+</Hint>
+
+---
+
+### Exercise 4 — Price-Locked Order Snapshots (Intermediate · Immutability)
+
+In the Guided Project's `OrderLine`, we stored a reference to the mutable `Product` object. Explain why mutating `product.unit_price` later silently alters historical orders, and write an immutable `OrderLineSnapshot` dataclass with a `@classmethod def from_product(cls, product: Product, quantity: int) -> OrderLineSnapshot` constructor that freezes the product's `sku`, `name`, `category`, and `unit_price` at purchase time.
+
+<Hint label="Hint — Copy immutable value fields">
+  Because <code>Price</code> is already frozen and <code>str</code> is immutable, storing <code>sku</code>, <code>product_name</code>, <code>category</code>, and <code>unit_price</code> directly on <code>OrderLineSnapshot</code> completely detaches it from future <code>Product</code> edits.
+</Hint>
+
+---
+
+### Exercise 5 — Top Category & Deduplicated SKU Query (Challenging · Algorithms)
+
+Using `Order` from `catalog.py`, write two clean standalone functions:
+1. `unique_skus(order: Order) -> frozenset[str]` returning all distinct SKUs present in the order.
+2. `top_category(order: Order) -> str | None` returning the category with the highest total yen spend (returning `None` for an empty order; break ties alphabetically by category name for deterministic results).
+
+State the time and auxiliary space complexity of `top_category` in terms of `n` order lines and `c` distinct categories.
+
+<Hint label="Hint — Deterministic tie-breaking">
+  Reuse <code>totals_by_category(order)</code>, then find the best entry with <code>min(totals.items(), key=lambda pair: (-pair[1], pair[0]))[0]</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: Entity or Value Object? (Challenging · Modeling)
+
+Classify each of the following five domain concepts as either an **Entity** or a **Value Object**, specify which `@dataclass` flags you would choose (`frozen`, `slots`, `kw_only`, `compare=False`), and justify each decision in 2 sentences:
+1. A shipping `PostalAddress` (country, postal code, prefecture, city, street).
+2. A warehouse `InventoryBatch` tracked by a batch lot number whose remaining quantity decreases as orders ship.
+3. A `GeoCoordinate` (latitude, longitude).
+4. A `SupportTicket` with a ticket number, status, assignee, and list of comments.
+5. An `EmailAddress` normalized to lowercase.
+
+---
+
+<Callout kind="checkpoint" title="Finished Practicing?">
+  Compare your answers and test cases against <a href="/book-01/chapter-11/solutions/"><strong>4. Solutions</strong></a>.
+</Callout>

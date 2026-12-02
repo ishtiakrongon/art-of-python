@@ -1,0 +1,14 @@
+---
+interface Props {
+  label?: string;
+}
+
+const { label = 'Show Hint' } = Astro.props;
+---
+
+<details class="hint-box">
+  <summary>{label}</summary>
+  <div class="hint-content">
+    <slot />
+  </div>
+</details>

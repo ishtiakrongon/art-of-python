@@ -1,0 +1,108 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { BOOKS } from '@/data/books';
+---
+
+<BaseLayout
+  title="The Art of Python — Engineering Textbook Library"
+  description="A pure-reading, visual, comprehensive digital textbook series for Python backend engineers. Read here, build locally in VS Code."
+>
+  <main id="main-content" class="shelf-container" data-pagefind-body>
+    <section class="shelf-hero">
+      <span class="shelf-eyebrow">Digital Textbook Library · Python 3.14</span>
+      <h1>The Art of Python</h1>
+      <p>
+        A quiet, publication-grade engineering library built for <strong>deep focus</strong>.
+        No browser sandboxes, no streak badges, no shallow fill-in-the-blanks. Study the mental models
+        and diagrams here on one half of your screen—and write real, tested Python locally in VS Code on the other.
+      </p>
+      <div class="shelf-actions">
+        <a class="btn-primary" href="/book-01/chapter-01/">
+          Start Reading: Book I, Chapter 1 →
+        </a>
+        <a class="btn-secondary" href="/book-01/preface/">
+          Local Workshop Setup (Windows + uv)
+        </a>
+      </div>
+    </section>
+
+    <section aria-labelledby="bookshelf-heading">
+      <h2
+        id="bookshelf-heading"
+        style="font-family: var(--font-display); font-size: 1.45rem; font-weight: 800; color: var(--ink-strong); margin: 0 0 0.4rem;"
+      >
+        The Five-Volume Series
+      </h2>
+      <p style="margin: 0; color: var(--ink-muted); font-size: 0.96rem;">
+        Book I is <strong>complete (all 18 chapters + Capstone)</strong>. Volumes II–V will unlock sequentially next.
+      </p>
+
+      <div class="books-grid">
+        {BOOKS.map((book) => {
+          const isLive = book.status === 'live';
+          return (
+            <article class={`book-card ${isLive ? 'is-live' : ''}`}>
+              <div class="book-cover-band" style={`background: ${book.spineColor};`}>
+                <div class="book-cover-spine" aria-hidden="true" />
+                <div class="book-cover-top">
+                  <span class="book-vol-label">{book.roman}</span>
+                  <span class={`status-badge ${isLive ? 'live' : 'planned'}`}>
+                    {isLive ? 'Now Reading' : 'Upcoming'}
+                  </span>
+                </div>
+                <div>
+                  <h3 class="book-cover-title">{book.title}</h3>
+                  <p class="book-cover-sub">{book.subtitle}</p>
+                </div>
+              </div>
+
+              <div class="book-card-body">
+                <p class="book-card-desc">{book.description}</p>
+                <p style="margin: 0; font-size: 0.84rem; color: var(--ink-body);">
+                  <strong>Capstone:</strong> {book.capstone}
+                </p>
+                <div class="book-card-meta">
+                  <span>{book.chapterCount} Chapters</span>
+                  {isLive ? (
+                    <a class="book-card-cta" href={`/${book.slug}/`}>
+                      Open Book →
+                    </a>
+                  ) : (
+                    <span>Planned</span>
+                  )}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+
+    <section class="principles-grid" aria-label="How this library works">
+      <div class="principle-card">
+        <h3>Picture-First Mental Models</h3>
+        <p>
+          Every major mechanism—object layout, <code>self</code> binding, reference aliasing, MRO, and memory—is illustrated with crisp, theme-aware diagrams.
+        </p>
+      </div>
+      <div class="principle-card">
+        <h3>100% Tested Real Source Code</h3>
+        <p>
+          Every code listing is imported straight from verified <code>.py</code> files checked by Ruff, Pyright, and pytest on Python 3.14. Zero copy-paste rot.
+        </p>
+      </div>
+      <div class="principle-card">
+        <h3>Split-Screen Study Ergonomics</h3>
+        <p>
+          Engineered for half-screen Windows reading alongside VS Code: sidebars tuck into drawers automatically, and every code line stays under 78 characters.
+        </p>
+      </div>
+      <div class="principle-card">
+        <h3>Guided Projects, Not Toy Demos</h3>
+        <p>
+          Every chapter ends with a step-by-step local build featuring diff-highlighted milestones, real commands, tests, and separate annotated exercise solutions.
+        </p>
+      </div>
+    </section>
+  </main>
+</BaseLayout>

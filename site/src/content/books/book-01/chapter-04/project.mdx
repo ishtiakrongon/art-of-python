@@ -1,0 +1,220 @@
+---
+title: "Chapter 4 Project: Whole-Yen Digital Wallet"
+subtitle: "Engineer an invariant-protected digital wallet with read-only properties, validated daily limits, bool-proof runtime guards, atomic transfers, and an immutable transaction ledger."
+bookId: "book-01"
+chapterId: "B01-C04"
+chapterNumber: 4
+part: "Part I — Foundations of Objects"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14"
+description: "Step-by-step guided project: build YenWallet with read-only balance, validated daily_limit setter, InsufficientFundsError, bool rejection, validate-before-mutate transfers, and tuple ledger snapshots."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Whole-Yen Digital Wallet** (`wallet.py`), a bullet-proof domain object modeling a prepaid Japanese yen balance with audit logging and peer-to-peer transfers.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Store `_owner`, `_balance_yen`, `_daily_limit`, and `_transactions` as non-public attributes. Expose `owner` and `balance` as **read-only `@property`** accessors (assigning raises `AttributeError`). |
+| **R2** | Expose `daily_limit` as a `@property` with a **validated setter** rejecting non-`int`, `bool`, and `<= 0` values. |
+| **R3** | **Exact whole-yen runtime guard:** Write `require_whole_yen()` rejecting `bool`, `float`, `str`, `None` (`TypeError`) and invalid signs (`ValueError`). |
+| **R4** | **Custom domain exception & atomicity:** Raise `InsufficientFundsError(ValueError)` when `withdraw()` or `transfer_to()` exceeds `_balance_yen`. Follow **validate-before-mutate** so any failed call leaves *both* wallets and their ledgers 100% unchanged! |
+| **R5** | **Immutable ledger exposure:** Expose `transactions` as a `@property` returning `tuple[str, ...]` (`tuple(self._transactions)`) so callers can read history without mutating the internal list. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch04_wallet
+cd D:\python-practice\ch04_wallet
+```
+
+Create two files inside `ch04_wallet/`:
+
+```text frame="none"
+ch04_wallet/
+  wallet.py        # Your evolving implementation (Milestones 1 -> 3)
+  test_wallet.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Read-Only `balance` Property & Basic Operations
+
+**Goal:** Seal `_owner` and `_balance_yen` behind read-only `@property` accessors and wire up `deposit()` and `withdraw()`.
+
+Create `wallet.py`:
+
+<CodeFile
+  src="book-01/ch-04/project/m1_wallet_readonly.py"
+  title="wallet.py (Milestone 1)"
+  mark={[10, 11, 13, 17, 21, 26]}
+/>
+
+Run it from PowerShell:
+
+```powershell title="PowerShell"
+uv run python wallet.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Hana Sato: ¥6,500
+```
+
+---
+
+## Milestone 2: `InsufficientFundsError`, `bool` Guard & Atomic Transfers
+
+**Goal:** Add our custom `InsufficientFundsError(ValueError)`, extract the strict `require_whole_yen()` helper (blocking `bool`, `float`, `str`, and invalid signs), and implement `transfer_to(recipient, amount)` using strict **validate-before-mutate**.
+
+Update `wallet.py`:
+
+<CodeFile
+  src="book-01/ch-04/project/m2_atomic_guards.py"
+  title="wallet.py (Milestone 2)"
+  ins={[4, 8, 14, 49, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python wallet.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Hana: ¥6,500 | Kenji: ¥5,500
+```
+
+<Callout kind="checkpoint" title="Milestone 2 Checkpoint">
+  Look at <code>transfer_to()</code>: we check <code>recipient is self</code>, validate <code>amount</code> via <code>require_whole_yen()</code>, and check <code>clean &gt; self._balance_yen</code> <strong>before</strong> touching either <code>self._balance_yen</code> or <code>recipient._balance_yen</code>. Neither wallet can ever end up half-updated!
+</Callout>
+
+---
+
+## Milestone 3: Complete Digital Wallet With Daily Limit & Immutable Ledger
+
+**Goal:** Add the validated `daily_limit` property + setter, append-only `_transactions` audit log exposed safely as an immutable `tuple[str, ...]`, and `format_statement()`.
+
+Replace `wallet.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-01/ch-04/project/wallet.py"
+  title="wallet.py (Complete Reference)"
+  ins={[63, 67, 71, 82, 114, 121]}
+/>
+
+Run the finished script from PowerShell:
+
+```powershell title="PowerShell"
+uv run python wallet.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+WALLET STATEMENT: Hana Sato
+--------------------------------------------
+OPEN     +¥10,000
+DEPOSIT  +¥5,000
+WITHDRAW -¥2,500
+SENT     -¥4,000 -> Kenji Mori
+--------------------------------------------
+BALANCE: ¥8,500 (Daily Limit: ¥20,000)
+
+WALLET STATEMENT: Kenji Mori
+--------------------------------------------
+OPEN     +¥2,000
+RECEIVED +¥4,000 <- Hana Sato
+--------------------------------------------
+BALANCE: ¥6,000 (Daily Limit: ¥50,000)
+```
+
+Verify the arithmetic across both wallets:
+- Hana: `10,000 + 5,000 - 2,500 - 4,000 = ¥8,500`.
+- Kenji: `2,000 + 4,000 = ¥6,000`.
+- Total yen across the system before (`10,000 + 2,000 + 5,000 - 2,500 = 14,500`) equals total yen after (`8,500 + 6,000 = 14,500`). Conservation of money holds!
+
+---
+
+## Step 4: Verify Automatically With `pytest`
+
+Create `test_wallet.py` beside `wallet.py` to test read-only protection, `bool` rejection, daily limits, atomic failure safety, and ledger immutability:
+
+```python title="test_wallet.py"
+import pytest
+from wallet import InsufficientFundsError, YenWallet
+
+
+def test_deposit_withdraw_and_transfer() -> None:
+    hana = YenWallet("Hana Sato", opening_balance=10_000)
+    kenji = YenWallet("Kenji Mori", opening_balance=2_000)
+
+    hana.deposit(5_000)
+    hana.withdraw(2_500)
+    hana.transfer_to(kenji, 4_000)
+
+    assert hana.balance == 8_500
+    assert kenji.balance == 6_000
+    assert isinstance(hana.transactions, tuple)
+    assert len(hana.transactions) == 4
+
+
+def test_read_only_properties_block_assignment() -> None:
+    hana = YenWallet("Hana Sato", 5_000)
+    with pytest.raises(AttributeError):
+        hana.balance = 999_999  # type: ignore[misc]
+    with pytest.raises(AttributeError):
+        hana.owner = "Hacker"  # type: ignore[misc]
+
+
+def test_failed_operations_leave_state_unchanged() -> None:
+    hana = YenWallet("Hana Sato", 3_000, daily_limit=5_000)
+    kenji = YenWallet("Kenji Mori", 1_000)
+
+    with pytest.raises(InsufficientFundsError):
+        hana.withdraw(4_000)
+    assert hana.balance == 3_000
+    assert len(hana.transactions) == 1
+
+    with pytest.raises(InsufficientFundsError):
+        hana.transfer_to(kenji, 4_000)
+    assert hana.balance == 3_000
+    assert kenji.balance == 1_000
+
+
+@pytest.mark.parametrize("bad_value", [True, False, 12.5, "500", None])
+def test_bool_and_non_int_rejected_at_runtime(bad_value: object) -> None:
+    hana = YenWallet("Hana Sato", 5_000)
+    with pytest.raises(TypeError):
+        hana.deposit(bad_value)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        hana.daily_limit = bad_value  # type: ignore[assignment]
+    assert hana.balance == 5_000
+```
+
+Run your full verification suite:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Before heading to the Exercises tab, add one real-world feature to `wallet.py`:
+- Add a boolean `_frozen: bool = False` flag with a read-only `is_frozen` property and `freeze()` / `unfreeze()` methods.
+- Create a custom `WalletFrozenError(ValueError)` exception and block `deposit()`, `withdraw()`, and `transfer_to()` (on *either* sender or recipient!) when frozen—still obeying strict validate-before-mutate!
+- Write `pytest` tests verifying that a frozen recipient causes `transfer_to()` to raise `WalletFrozenError` while leaving the sender's balance untouched.

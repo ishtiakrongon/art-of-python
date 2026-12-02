@@ -1,0 +1,202 @@
+---
+title: "Chapter 6: Object Relationships & Composition"
+subtitle: "Break apart bloated God-classes by modeling Dependency, Association, Aggregation, Composition, and O(1) keyed registries cleanly."
+bookId: "book-01"
+chapterId: "B01-C06"
+chapterNumber: 6
+part: "Part II — Collaborating Objects & Design Seams"
+section: "theory"
+readingTime: "20 min read"
+pythonVersion: "Python 3.14"
+description: "Master the four core OOP relationships (Dependency, Association, Aggregation, Composition), UML multiplicities, why composition does not guarantee CPython GC timing, and O(1) dict indexes vs O(n) list scans."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import UmlRelationshipGuide from '@/components/diagrams/b01-c06/UmlRelationshipGuide.astro';
+import HotelCollaborationGraph from '@/components/diagrams/b01-c06/HotelCollaborationGraph.astro';
+
+## 6.1 The Opening Problem: The Hotel God-Class
+
+In Part I, you mastered building single cohesive classes—protecting invariants with `@property`, controlling copying and aliasing, and keeping state close to behavior.
+
+Real software, however, is never a single lonely class. A hotel operations backend juggles **rooms**, **housekeeping staff**, **cleaning tasks**, and **shift boards** all at once. When developers cross that threshold for the first time, they almost always fall into the same trap: stuffing *everything* into one giant **God-class**:
+
+<CodeFile
+  src="book-01/ch-06/examples/god_class_smell.py"
+  title="god_class_smell.py (God-Class Anti-Pattern)"
+  mark={[10, 11, 12, 22, 25]}
+/>
+
+Look closely at what happens as `BloatedHotelManager` grows:
+
+1. **Tangled responsibilities:** Room validation, staff identity, task scheduling, and reporting all mutate the same object. Touching room status rules risks breaking shift reporting.
+2. **Mystery tuples:** What is `r[0]` vs. `r[2]`? Every caller has to memorize tuple indices instead of reading named attributes like `room.needs_cleaning`.
+3. **Hidden quadratic blowups:** Every `assign_cleaning()` call runs *two* linear scans (`any(r[0] == room_id ...)` and `any(s[0] == staff_id ...)`). Assigning `n` rooms across `n` staff scales as `O(n^2)`!
+4. **No duplicate protection:** Calling `add_room("201", 2)` twice silently appends two copies of room `"201"` into `self.rooms`.
+
+The cure is **decomposition into collaborating objects**—small, single-purpose classes connected by clear, intentional relationships.
+
+---
+
+## 6.2 The Four Fundamental Object Relationships
+
+When two classes collaborate in Python, they almost always connect in one of **four** ways, ordered from **weakest coupling** to **strongest ownership**:
+
+1. **Dependency ("uses temporarily"):** Object `A` receives object `B` as a method parameter (or constructs a short-lived local helper) and forgets about `B` the moment the method returns. `A` never stores `B` on `self`.
+2. **Association ("knows about"):** Object `A` keeps a stored attribute referencing an independent peer `B` (for example, `self.assignee = staff`). Both objects exist independently and may outlive the link between them.
+3. **Aggregation ("has-a, independent lifecycle"):** A container object groups zero or more independent objects passed in from outside (for example, `ShiftRoster` collects `StaffMember` objects). When the shift ends and `ShiftRoster` is discarded, every `StaffMember` still exists and can join tomorrow's shift.
+4. **Composition ("owns lifecycle"):** A whole object **creates, encapsulates, and exclusively owns** its part objects (for example, `CleaningOrder` creates its private `ChecklistStep` items inside `__init__`). Those parts have no meaningful identity or purpose outside their owner.
+
+<Figure
+  number="6.1"
+  caption="The four UML object relationships arranged from loosest coupling (Dependency) to strongest ownership (Composition), showing standard UML arrowheads, diamond styles, and idiomatic Python equivalents."
+>
+  <UmlRelationshipGuide />
+</Figure>
+
+See all four relationships side by side in clean, runnable Python 3.14:
+
+<CodeFile
+  src="book-01/ch-06/examples/relationships_showcase.py"
+  title="relationships_showcase.py"
+  mark={[19, 46, 49, 59]}
+/>
+
+Running that module produces:
+
+```text frame="terminal"
+Estimated time for Room 201: 31 min
+Order for 201 -> Hana Sato
+Owned steps: ('Strip linens', 'Sanitize bath')
+Roster (Morning): ['Hana Sato']
+```
+
+<Callout kind="engineering-note" title="Ask the Lifecycle Question, Not Just 'Has-A'">
+  Both Aggregation and Composition can be described in casual English as *"has-a."* To distinguish them accurately, ask one crisp question: <strong>"If the parent object ceases to exist, should the child object still make sense on its own?"</strong> If <em>yes</em> (a <code>StaffMember</code> survives when a <code>ShiftRoster</code> ends), that is <strong>Aggregation</strong>. If <em>no</em> (a <code>ChecklistStep</code> belongs strictly to one <code>CleaningOrder</code>), that is <strong>Composition</strong>.
+</Callout>
+
+---
+
+## 6.3 Reading UML Multiplicities & Responsibility Boundaries
+
+UML diagrams attach **multiplicity** labels to relationship ends so engineers can read cardinality rules at a glance before writing a single line of code:
+
+| Notation | Meaning | Hotel Domain Example |
+|---|---|---|
+| `1` | Exactly one | Every `CleaningTask` has **exactly 1** target `Room` and **exactly 1** assigned `StaffMember`. |
+| `0..1` | Zero or one (optional) | A `Room` has **at most 1** active (open) `CleaningTask` at a time. |
+| `0..*` | Zero or more | An `AssignmentBoard` tracks **zero or more** registered `Room`s, `StaffMember`s, and `CleaningTask`s. |
+| `1..*` | One or more (non-empty) | A `CleaningOrder` owns **at least 1** `ChecklistStep`. |
+
+Look at how those multiplicities immediately reveal **where invariants belong**:
+
+<Figure
+  number="6.2"
+  caption="The Hotel Room Assignment Engine collaboration graph. AssignmentBoard aggregates independent Room and StaffMember objects via O(1) keyed dictionaries while owning its CleaningTask instances through composition."
+>
+  <HotelCollaborationGraph />
+</Figure>
+
+Notice how cleanly every class defends its own boundary:
+- **`Room`** knows only about room identity, floor, type, and cleanliness (`mark_clean()`, `mark_dirty()`). It knows *nothing* about `StaffMember` or shift reports.
+- **`StaffMember`** knows only about staff identity, name, and role. It knows *nothing* about rooms or dictionaries.
+- **`CleaningTask`** represents the assignment event connecting one `Room` and one `StaffMember`. Completing a task calls `self.room.mark_clean()`—delegating room state mutation to `Room` rather than poking internals.
+- **`AssignmentBoard`** owns the **coordination invariants**: no duplicate room IDs, no duplicate staff IDs, no assigning unknown IDs, and no double-booking two open cleaning tasks on the same room simultaneously.
+
+---
+
+## 6.4 Under the Hood: Composition Is NOT CPython Garbage Collection
+
+Coming from C++ or Rust, developers sometimes assume that UML **Composition** means *"the moment the parent is deleted, Python deterministically destroys every child object."*
+
+**In Python, that assumption is false.**
+
+<Callout kind="under-the-hood" title="Design Ownership vs. CPython Memory Reclamation">
+  <ul>
+    <li><strong>Composition is a design &amp; encapsulation contract:</strong> The whole creates its parts, keeps them private (e.g., <code>self._steps</code>), and refuses to leak mutable references outward.</li>
+    <li><strong>CPython destroys objects only when their reference count hits zero</strong> (or later during cyclic garbage collection if reference cycles exist). If any caller holds an external reference to a composed part—say, <code>leaked = order._steps[0]</code>—deleting <code>order</code> will <strong>not</strong> free that <code>ChecklistStep</code>!</li>
+    <li><strong>Never rely on <code>__del__</code> for business cleanup</strong> (closing files, releasing locks, updating state). Use explicit methods (like <code>close()</code>) or context managers (<code>with</code>, covered in Chapter 14).</li>
+  </ul>
+</Callout>
+
+This distinction matters enormously in practice: you enforce composition in Python by **encapsulating construction and returning read-only views or copies** (such as `tuple(step.label for step in self._steps)`), never by hoping the garbage collector will run on schedule.
+
+---
+
+## 6.5 Debugging Lab: The Silent Dictionary Overwrite Bug
+
+Keyed dictionaries (`dict[str, Room]`) are the backbone of clean object coordinators—but they hide a notoriously subtle bug. Look at `BrokenRoomRegistry`:
+
+<CodeFile
+  src="book-01/ch-06/examples/errors/duplicate_room_overwrite_bug.py"
+  title="duplicate_room_overwrite_bug.py (Intentional Bug)"
+  del={[14]}
+/>
+
+Look at line 14: `self._rooms[room_id] = room_type`.
+
+In Python, assigning to an existing dictionary key **never raises an error**—it silently replaces the old value! When a staff member accidentally types `"201"` twice (meaning `"202"`), Python does **not** complain on line 28. Instead, the Deluxe Suite vanishes into thin air, and the crash happens far downstream when an invariant check notices the room count is wrong:
+
+```text frame="terminal"
+RuntimeError: Silent overwrite detected: expected 2 rooms with 201='Deluxe Suite', got 1 room(s) with 201='Standard Single'.
+```
+
+**Why silent overwrites are so dangerous:** A crash at the bad write is easy to fix in ten seconds. A silent overwrite corrupts state quietly and surfaces twenty minutes later in an unrelated report or invoice.
+
+**The one-line fix:** Always guard registry insertions explicitly:
+
+```python
+if room.room_id in self._rooms:
+    raise ValueError(f"Duplicate room_id: {room.room_id!r}")
+self._rooms[room.room_id] = room
+```
+
+---
+
+## 6.6 Cost & Mental Model: Keyed `dict` Lookup vs. Linear List Scan
+
+Why did `AssignmentBoard` store `_rooms: dict[str, Room]` instead of `_rooms: list[Room]`?
+
+Compare both lookup strategies directly:
+
+<CodeFile
+  src="book-01/ch-06/examples/lookup_comparison.py"
+  title="lookup_comparison.py"
+  mark={[10, 19]}
+/>
+
+Running this prints:
+
+```text frame="terminal"
+Linear found:  Room 505 (Floor 5)
+Indexed found: Room 505 (Floor 5)
+```
+
+For 20 rooms, both functions feel instant. Now scale up to a 1,000-room resort importing a batch of 1,000 morning check-outs:
+
+| Operation | `list[Room]` (Linear Scan) | `dict[str, Room]` (Keyed Hash Index) |
+|---|---|---|
+| Find one room by ID | **`O(n)`** worst case (checks every room) | **`O(1)` expected** (direct hash lookup) |
+| Check duplicate before insert | **`O(n)`** per insert | **`O(1)` expected** per insert |
+| Batch-assign `m` tasks across `n` rooms | **`O(m * n)`** (~1,000,000 comparisons!) | **`O(m)` expected** (~1,000 lookups!) |
+| Extra memory for index | `O(n)` list pointers | `O(n)` hash table slots (modest constant factor) |
+
+<Callout kind="mistake" title="Do Not Confuse 'O(1) Expected' With 'Zero Cost'">
+  Python's <code>dict</code> gives <strong>O(1) expected</strong> lookup time under normal string/int keys (hash collisions are rare in practice, and CPython randomizes string hashes per process for security). Remember also that iterating over <code>self._tasks.values()</code> to filter all tasks for one staff member is still <strong>O(t)</strong> in the number of tasks—unless you add a secondary index when profiling proves you need one.
+</Callout>
+
+---
+
+## 6.7 Chapter Summary & Mastery Check
+
+Before switching to the **Guided Project** tab, test yourself on these five concepts:
+
+- **God-class smell:** What concrete engineering problems emerge when one manager class stores rooms, staff, and tasks in parallel raw lists?
+- **Four relationships:** Give a one-sentence test that distinguishes **Dependency**, **Association**, **Aggregation**, and **Composition**.
+- **Multiplicities:** If a UML diagram shows `AssignmentBoard ◆── 0..* ── CleaningTask ─── 1 ──> Room`, what does each symbol tell you about ownership and cardinality?
+- **CPython GC reality:** Why does UML composition *not* guarantee immediate destruction of child objects in Python?
+- **Dictionary safety & speed:** Why is `dict[str, Room]` both faster (`O(1)` expected) and subtly dangerous if you forget the duplicate-key guard?
+
+Ready to engineer the full system? Click **2. Guided Project** to build the **Hotel Room Assignment Engine** step by step!

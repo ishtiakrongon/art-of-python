@@ -1,0 +1,183 @@
+---
+title: "Chapter 10: ABCs, Protocols & Dependency Inversion"
+subtitle: "Turn informal duck typing into statically verified seams using abc.ABC and typing.Protocol, flip dependencies inward, and enforce adapter parity with shared contract tests."
+bookId: "book-01"
+chapterId: "B01-C10"
+chapterNumber: 10
+part: "Part II — Collaborating Objects & Design Seams"
+section: "theory"
+readingTime: "22 min read"
+pythonVersion: "Python 3.14"
+description: "Compare nominal subtyping (abc.ABC) vs structural subtyping (typing.Protocol), understand @runtime_checkable limits, apply Dependency Inversion Principle, and write parametrized shared contract test suites."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import DependencyInversionFlip from '@/components/diagrams/b01-c10/DependencyInversionFlip.astro';
+import NominalVsStructural from '@/components/diagrams/b01-c10/NominalVsStructural.astro';
+
+## 10.1 Closing the Chapter 9 Cliffhanger
+
+At the end of Chapter 9, pure duck typing showed its one sharp edge: when `GiftCardPayment` misspelled `charge()` as `pay()`, Pyright stayed silent (because the parameter was typed `Any`) and Python only discovered the mistake at runtime with an `AttributeError`.
+
+At the same time, real backend applications face a second architectural challenge: **storage coupling**. If your hotel `NoteService` directly creates `JsonFileStore("shift_notes.json")` inside its `__init__`, then:
+- Every unit test hits the filesystem and leaves temporary files behind.
+- Migrating from JSON files to SQLite or PostgreSQL forces you to rewrite domain service code.
+
+Python 3.14 solves **both** problems cleanly using two complementary abstraction tools: **Abstract Base Classes (`abc.ABC`)** and **Structural Protocols (`typing.Protocol`)**.
+
+---
+
+## 10.2 Nominal Subtyping: `abc.ABC` & `@abstractmethod`
+
+An **Abstract Base Class (ABC)** defines a **nominal** contract: a class qualifies *only* if it explicitly names the ABC in its inheritance list (`class DictStore(BaseKeyValueStore):`) and implements every `@abstractmethod`.
+
+<CodeFile
+  src="book-01/ch-10/examples/abc_nominal_demo.py"
+  title="abc_nominal_demo.py"
+  mark={[3, 7, 10, 14, 18, 24]}
+/>
+
+Running this script produces:
+
+```text frame="terminal"
+201: Extra pillows requested
+202: No note
+isinstance(ABC): True
+```
+
+Notice two strengths of `abc.ABC`:
+1. **Shared concrete helpers:** `get_or_default()` lives once on `BaseKeyValueStore` and works automatically for every subclass because it calls the abstract `self.get(key)`.
+2. **Runtime instantiation guard:** If any subclass forgets even one `@abstractmethod`, Python refuses to instantiate it!
+
+---
+
+## 10.3 Debugging Lab: Instantiating an Incomplete `ABC`
+
+Look at `IncompleteStore` below—it implements `get()` and `set()`, but forgets `delete()`:
+
+<CodeFile
+  src="book-01/ch-10/examples/errors/incomplete_abc_bug.py"
+  title="incomplete_abc_bug.py (Intentional Bug)"
+  del={[36, 41]}
+/>
+
+Note a subtle Python detail: **defining** `class IncompleteStore(AbstractStore):` succeeds—Python raises the `TypeError` the moment anyone tries to **instantiate** `IncompleteStore()`:
+
+```text frame="terminal"
+TypeError: Can't instantiate abstract class IncompleteStore without an implementation for abstract method 'delete'
+```
+
+That error message is wonderfully clear: Python names both the offending class (`IncompleteStore`) and the exact missing method (`delete`). Implement `def delete(self, key: str) -> bool:` (with `@override`!) and instantiation immediately succeeds.
+
+---
+
+## 10.4 Structural Subtyping: `typing.Protocol` (Static Duck Typing)
+
+Now compare `abc.ABC` with **`typing.Protocol`** (PEP 544)—modern Python's **structural subtyping** tool.
+
+With a `Protocol`, **no class ever has to inherit from the interface**. Any class that provides the exact method names, parameter types, and return types automatically satisfies the `Protocol`—verified **statically by Pyright before your code even runs!**
+
+<CodeFile
+  src="book-01/ch-10/examples/protocol_structural_demo.py"
+  title="protocol_structural_demo.py"
+  mark={[6, 9, 12, 22, 29]}
+/>
+
+Running this prints:
+
+```text frame="terminal"
+Cache:    Late checkout 13:00
+Missing:  (empty)
+Fallback: default-note-for-305
+```
+
+Look closely at `MemoryCache` and `StaticLookup`: **neither class imports or inherits from `KeyValueReader`.** Yet if someone misspells `def fetch(self, key: str)` or forgets the `key: str` parameter, Pyright immediately flags the caller with a clear static type error—closing Chapter 9's duck-typing gap completely!
+
+<Figure
+  number="10.2"
+  caption="Left: abc.ABC enforces nominal subtyping via explicit inheritance and supports shared concrete helper methods. Right: typing.Protocol enforces structural subtyping purely by method shape and typed signatures—zero inheritance coupling."
+>
+  <NominalVsStructural />
+</Figure>
+
+---
+
+## 10.5 Under the Hood: `@runtime_checkable` Capabilities & Critical Limits
+
+By default, a `Protocol` is a purely static construct—calling `isinstance(obj, KeyValueStore)` at runtime raises `TypeError` unless you decorate the protocol with `@runtime_checkable`.
+
+**Warning:** `@runtime_checkable` carries a critical limitation that trips up even experienced Python engineers. Watch `runtime_checkable_limit.py`:
+
+<CodeFile
+  src="book-01/ch-10/examples/runtime_checkable_limit.py"
+  title="runtime_checkable_limit.py"
+  mark={[6, 14, 20]}
+/>
+
+Running this prints:
+
+```text frame="terminal"
+Runtime isinstance result: True
+```
+
+**Read that output twice!** `BadSignatureStore.get(self) -> int` does not even accept a `key` argument—calling `bad.get("201")` will immediately crash with `TypeError`! Yet `isinstance(bad, StoreProtocol)` returned **`True`**!
+
+<Callout kind="mistake" title="@runtime_checkable Checks Attribute NAMES Only — NEVER Signatures">
+  At runtime, Python's <code>@runtime_checkable</code> only performs a shallow check equivalent to <code>hasattr(obj, "get")</code>. It does <strong>NOT</strong> check parameter counts, keyword names, or type annotations! Rely on <strong>Pyright</strong> (static analysis) and <strong>contract tests</strong> to guarantee signature and behavioral conformance—never treat <code>isinstance(x, MyProtocol)</code> as full signature validation.
+</Callout>
+
+---
+
+## 10.6 Dependency Inversion Principle (DIP) & Shared Contract Tests
+
+Now put `typing.Protocol` to work at the architectural level—this is the culminating design principle of Part II:
+
+<Callout kind="definition" title="Dependency Inversion Principle (DIP)">
+  <ol>
+    <li><strong>High-level domain services</strong> (like <code>NoteService</code>) should never depend directly on low-level I/O implementations (like <code>JsonFileStore</code>, SQLite, or HTTP clients).</li>
+    <li><strong>Both</strong> should depend on a small, focused <strong>abstraction</strong> (like <code>KeyValueStore</code>) owned by the domain layer.</li>
+  </ol>
+</Callout>
+
+Look at what happens to the dependency arrows when you invert them:
+
+<Figure
+  number="10.1"
+  caption="Left: NoteService imports and constructs JsonFileStore directly, locking domain rules to disk I/O. Right: Dependency Inversion flips the arrows inward—NoteService depends only on the KeyValueStore Protocol, while InMemoryStore and JsonFileStore plug in from the outside."
+>
+  <DependencyInversionFlip />
+</Figure>
+
+### Closing the Parity Gap With a Shared Contract Test Suite
+
+Dependency Inversion makes unit testing blazingly fast because tests inject `InMemoryStore`. That raises one crucial question:
+
+> *"How do we guarantee `InMemoryStore` and `JsonFileStore` behave **100% identically** on missing keys, overwrites, delete idempotency, and empty keys—so tests using `InMemoryStore` never hide a production `JsonFileStore` bug?"*
+
+**Answer: Write ONE parametrized `pytest` Contract Test Suite** and run every single contract assertion against **both** adapters:
+
+```python
+@pytest.fixture(params=["memory", "json"])
+def store(request: pytest.FixtureRequest, tmp_path: Path):
+    if request.param == "memory":
+        return InMemoryStore()
+    return JsonFileStore(tmp_path / "store.json")
+```
+
+Every test taking `store` automatically executes **twice**—once against `InMemoryStore` and once against `JsonFileStore`! When you add a third adapter next month (say, `SqliteStore`), adding `"sqlite"` to that one fixture immediately verifies every behavioral guarantee across the entire suite.
+
+---
+
+## 10.7 Chapter Summary & Part II Mastery Check
+
+Before switching to the **Guided Project** tab, verify that you can answer these five questions crisply:
+
+- **Nominal vs. Structural:** When should you choose `abc.ABC` over `typing.Protocol`, and when does `Protocol` clearly win?
+- **Incomplete ABC crash:** When does Python raise `TypeError` for an unimplemented `@abstractmethod`—at class definition time or at instantiation time?
+- **`@runtime_checkable` trap:** Why did `isinstance(BadSignatureStore(), StoreProtocol)` return `True` even though `BadSignatureStore.get()` took zero arguments?
+- **Dependency Inversion:** Explain in two sentences how introducing `KeyValueStore(Protocol)` flips the dependency arrow between `NoteService` and `JsonFileStore`.
+- **Contract Test Suites:** Why is a parametrized shared contract suite essential whenever you swap an in-memory fake for a disk/database adapter in tests?
+
+Ready to build Part II's capstone project? Click **2. Guided Project** to engineer the **Pluggable Key-Value Storage Engine**!

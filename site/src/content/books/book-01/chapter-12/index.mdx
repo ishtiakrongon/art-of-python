@@ -1,0 +1,208 @@
+---
+title: "Chapter 12: The Python Data Model (Dunders)"
+subtitle: "Make your own classes feel like native Python built-ins by mastering __repr__, __str__, __eq__/__hash__, NotImplemented, reflected operators, and container protocols."
+bookId: "book-01"
+chapterId: "B01-C12"
+chapterNumber: 12
+part: "Part III — Modern Typed Python & The Data Model"
+section: "theory"
+readingTime: "21 min read"
+pythonVersion: "Python 3.14"
+description: "Understand Python's Data Model protocols: __repr__ vs __str__, the __eq__/__hash__ contract and hash-bucket corruption, returning NotImplemented for reflected operators, ordering, and container dunders."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import HashBucketCorruption from '@/components/diagrams/b01-c12/HashBucketCorruption.astro';
+import BinaryOperatorDispatch from '@/components/diagrams/b01-c12/BinaryOperatorDispatch.astro';
+
+## 12.1 Why Python Feels So Consistent: The Data Model
+
+Why does `len(x)` work on lists, strings, dicts, sets, and custom classes? Why does `a + b` work on `int`, `Decimal`, `pathlib.Path` (`/`), and your own `Money` class?
+
+Because Python does **not** hardcode special privileges for built-in types. Instead, Python defines a clean set of **special methods**—colloquially called **dunder methods** (for **d**ouble **under**score)—that translate high-level syntax into ordinary method calls on your objects:
+
+| Python Syntax | Special Method Invoked | Purpose |
+|---|---|---|
+| `repr(obj)` / `[obj]` | `obj.__repr__()` | Unambiguous developer representation |
+| `str(obj)` / `print(obj)` | `obj.__str__()` | Human-friendly display text |
+| `a == b` | `a.__eq__(b)` | Structural value equality |
+| `hash(obj)` / `dict[obj]` | `obj.__hash__()` | Stable integer fingerprint for hash tables |
+| `a < b` / `sorted(xs)` | `a.__lt__(b)` | Ordering comparison |
+| `a + b` / `3 * obj` | `a.__add__(b)` / `obj.__rmul__(3)` | Arithmetic & reflected arithmetic |
+| `len(c)` / `c[0]` / `x in c` | `__len__`, `__getitem__`, `__contains__` | Native sequence & container integration |
+
+Mastering this protocol is the difference between awkward Java-style APIs (`m1.add(m2).multiply(3).toDisplayString()`) and idiomatic Python (`3 * (m1 + m2)`).
+
+---
+
+## 12.2 `__repr__` vs. `__str__`: Two Audiences, Two Contracts
+
+Every class that holds meaningful state should define `__repr__`, and optionally `__str__` when end-users see a friendlier display string:
+
+<CodeFile
+  src="book-01/ch-12/examples/repr_vs_str.py"
+  title="repr_vs_str.py"
+  mark={[11, 15, 24]}
+/>
+
+Running `repr_vs_str.py` reveals a crucial distinction:
+
+```text frame="terminal"
+str():  USD 4.50
+repr(): MoneyPreview('4.50', 'USD')
+In list: [MoneyPreview('4.50', 'USD')]
+```
+
+- **`__repr__` is for developers** (logs, tracebacks, REPL inspection, pytest failure diffs, and **everything inside lists/dicts**). Whenever practical, make it look like a valid constructor call that could recreate the object: `Money('4.50', 'USD')`.
+- **`__str__` is for end-users** (UI strings, receipts, CLI output). If you omit `__str__`, Python automatically falls back to `__repr__`—so **always implement `__repr__` first**!
+
+---
+
+## 12.3 Equality and the Sacred `__hash__` Contract
+
+Python's `dict` and `set` achieve expected `O(1)` lookup by hashing each key into a **bucket** and then confirming exact equality with `==`. For that hash table to stay sound, **two laws are non-negotiable**:
+
+<Callout kind="definition" title="The Two Laws of Python Hashing">
+  <ol>
+    <li><strong>Consistency with equality:</strong> If <code>a == b</code> is <code>True</code>, then <code>hash(a) == hash(b)</code> <strong>MUST</strong> also be <code>True</code>. (The reverse is not required—distinct objects may collide in the same hash bucket, and Python resolves collisions using <code>==</code>.)</li>
+    <li><strong>Lifetime stability:</strong> An object's hash value <strong>MUST NEVER change</strong> while it sits inside a <code>dict</code> or <code>set</code>.</li>
+  </ol>
+</Callout>
+
+What happens if you break Law #2 by defining `__hash__` on a **mutable** class? Watch a dictionary key vanish into thin air:
+
+<CodeFile
+  src="book-01/ch-12/examples/hash_contract_demo.py"
+  title="hash_contract_demo.py"
+  mark={[16, 25, 26]}
+/>
+
+Running this prints:
+
+```text frame="terminal"
+Found before mutation: True
+Found after mutation:  False
+```
+
+**Why did `key in vault` suddenly become `False` even though `vault` still has `len(vault) == 1`?!** Look at the hash table in memory:
+
+<Figure
+  number="12.1"
+  caption="When key is inserted with code='USD', Python places it in bucket [2]. Mutating key.code='JPY' changes hash(key) to bucket [5], so future lookups probe empty bucket [5] and miss—stranding the entry forever in bucket [2]."
+>
+  <HashBucketCorruption />
+</Figure>
+
+This is why Python automatically sets `__hash__ = None` the instant you define a custom `__eq__` without explicitly defining `__hash__`: Python refuses to let you accidentally put mutable value-compared objects into a `dict` or `set`.
+
+---
+
+## 12.4 Returning `NotImplemented` & Reflected Operators (`__rmul__`)
+
+Suppose you want both `money * 3` **and** `3 * money` to work naturally. Look at `3 * money`: the left operand is a built-in `int`, and Python's `int` class has never heard of your custom `Money` class!
+
+How can `3 * money` possibly work? Through Python's two-step **binary operator dispatch protocol**:
+
+<Figure
+  number="12.2"
+  caption="When evaluating a + b (or 3 * money), Python tries the left operand first. If it returns the special singleton NotImplemented, Python seamlessly gives the right operand a chance via its reflected method (__radd__ / __rmul__). Only if both sides decline does Python raise TypeError."
+>
+  <BinaryOperatorDispatch />
+</Figure>
+
+Watch it in action:
+
+<CodeFile
+  src="book-01/ch-12/examples/not_implemented_protocol.py"
+  title="not_implemented_protocol.py"
+  mark={[10, 13, 15, 25]}
+/>
+
+Trace line 25 (`3 * rate`):
+1. Python calls `(3).__mul__(rate)`.
+2. `int` doesn't know what a `ScaledRate` is, so `(3).__mul__(rate)` returns the singleton **`NotImplemented`** (not an exception—just a polite *"I don't handle that type; ask the other operand"*).
+3. Python immediately calls `rate.__rmul__(3)`.
+4. `ScaledRate.__rmul__` delegates to `self.__mul__(3)` and returns `ScaledRate('135.00')`!
+
+<Callout kind="mistake" title="NotImplemented vs. NotImplementedError">
+  Never confuse these two!
+  <ul>
+    <li><code>return NotImplemented</code> is a <strong>singleton value</strong> returned by binary comparison and arithmetic dunders (<code>__eq__</code>, <code>__lt__</code>, <code>__add__</code>, <code>__mul__</code>) to signal <em>"try the other operand's reflected method."</em></li>
+    <li><code>raise NotImplementedError</code> is an <strong>exception</strong> for abstract/unfinished methods. Raising it inside <code>__add__</code> aborts dispatch immediately and breaks reflected operators!</li>
+  </ul>
+</Callout>
+
+---
+
+## 12.5 Container Protocols: `__len__`, `__getitem__`, `__contains__`
+
+Data Model protocols extend far beyond arithmetic. Implementing just three small dunders makes a custom class behave like a native Python sequence:
+
+<CodeFile
+  src="book-01/ch-12/examples/container_protocol.py"
+  title="container_protocol.py"
+  mark={[13, 16, 19, 22, 25]}
+/>
+
+Notice two bonus behaviors Python gives you **for free**:
+1. Because `__len__` is defined and `__bool__` is not, `bool(ledger)` automatically checks `len(ledger) != 0`—an empty `ReceiptLedger()` is falsy and a non-empty one is truthy!
+2. Using `@overload` on `__getitem__` tells Pyright that `ledger[0]` returns `str` while `ledger[-2:]` returns `list[str]` (you will dive deeper into `@overload` in Chapter 13).
+
+---
+
+## 12.6 Debugging Lab: Two Classic Dunder Crashes
+
+Examine both intentionally broken classes in `dunder_bugs.py`:
+
+<CodeFile
+  src="book-01/ch-12/examples/errors/dunder_bugs.py"
+  title="dunder_bugs.py (Intentional Bugs)"
+  del={[12, 24, 30]}
+/>
+
+### Bug #1: Raising `NotImplementedError` inside `__add__`
+When `BrokenMoneyAdd(50) + RightAdder()` runs, `RightAdder` **actually knows how to handle the addition** via `__radd__`! Yet because line 12 raises `NotImplementedError` instead of returning `NotImplemented`, Python aborts immediately with:
+
+```text frame="terminal"
+NotImplementedError: Cannot add this type!
+```
+
+**Fix:** Change `raise NotImplementedError(...)` to `return NotImplemented`. Now `BrokenMoneyAdd(50) + RightAdder()` cleanly calls `RightAdder.__radd__` and returns `150`!
+
+### Bug #2: Defining `__eq__` Without `__hash__`
+`UnhashableTag` defines `__eq__` (line 30) and omits `__hash__`. Attempting `{UnhashableTag("vip")}` crashes with:
+
+```text frame="terminal"
+TypeError: unhashable type: 'UnhashableTag'
+```
+
+**Fix:** Only implement `__hash__` if `label` is **immutable** (e.g., stored as a read-only `@property` backed by `_label`, or using `@dataclass(frozen=True)`). Then return `hash(self._label)`.
+
+---
+
+## 12.7 Engineering Judgment: Resist "Cute" Operator Overloading
+
+Just because Python lets you overload `<<`, `|`, `/`, or `+` doesn't mean you should.
+
+<Callout kind="engineering-note" title="The Principle of Least Astonishment">
+  <ul>
+    <li><strong>Great overloads:</strong> <code>Money + Money</code>, <code>3 * Money</code>, <code>Path("a") / "b"</code>, <code>set_a | set_b</code>—every reader immediately knows what the symbol means without opening the implementation.</li>
+    <li><strong>Misleading "cute" overloads:</strong> Overloading <code>guest + room</code> to book a reservation or <code>order &lt;&lt; item</code> to append an item. Explicit named methods (<code>hotel.book(guest, room)</code>, <code>order.add_item(item)</code>) are vastly clearer, self-documenting, and easier to refactor.</li>
+  </ul>
+</Callout>
+
+---
+
+## 12.8 Chapter Summary & Mastery Check
+
+Before building the Guided Project, verify these five core ideas:
+
+- **`__repr__` vs `__str__`:** Which one does `print([obj])` call, and why should `__repr__` always be implemented first?
+- **Hash contract:** What two invariants must every hashable class uphold, and why does mutating a dict key make it "vanish"?
+- **`NotImplemented`:** Why must `__add__`, `__mul__`, and `__eq__` *return* `NotImplemented` rather than *raising* `NotImplementedError` or `TypeError` for unknown operand types?
+- **Reflected dispatch:** Trace the exact two calls Python executes for `3 * Money("4.10", "USD")`.
+- **Taste:** Why is `Money("0.10", "USD") + Money("0.20", "USD")` good operator overloading while `hotel + guest` is bad?
+
+Open **2. Guided Project** next to engineer our **Exact-Arithmetic Money Library** backed by `decimal.Decimal`!

@@ -1,0 +1,99 @@
+---
+title: "Preface: Your Local Python Workshop"
+subtitle: "Set up your Windows split-screen study flow, uv, Python 3.14, and traceback reading before Chapter 1."
+bookId: "book-01"
+section: "preface"
+readingTime: "8 min read"
+pythonVersion: "Python 3.14"
+description: "Configure Python 3.14, uv, VS Code split-screen study ergonomics, and learn how to read Python tracebacks bottom-up."
+---
+
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import TracebackAnatomy from '@/components/diagrams/preface/TracebackAnatomy.astro';
+
+## How to Study This Book
+
+You will not find an embedded "Run Code" box anywhere in **The Art of Python**. That is intentional. Real software engineering happens in your own editor, inside your own terminal, where you organize files, read real tracebacks, and run real test suites.
+
+To get the maximum out of every chapter, set up a **Windows split-screen workspace**:
+
+1. **Left half of your screen (`Win + ←`):** Keep this website open. Below `1240px` width, both sidebars automatically tuck into a clean slide-over drawer (`Chapters` in the top-left), and every code listing stays under **78 characters** so you can read without sideways scrolling.
+2. **Right half of your screen (`Win + →`):** Open **VS Code** with an integrated PowerShell terminal (`Ctrl + \``).
+3. **Type—don't copy-paste.** Typing each milestone manually forces your brain to notice parameter order, colons, indentation, and type hints. When you hit a typo and see a traceback, you learn *twice* as fast.
+
+---
+
+## 1. Verify Your Local Toolchain (Windows PowerShell)
+
+Open PowerShell in VS Code and confirm that **Python 3.14** and **`uv`** are available on your `PATH`:
+
+```powershell title="PowerShell"
+python --version
+uv --version
+```
+
+You should see output similar to:
+
+```text frame="terminal"
+Python 3.14.0
+uv 0.13.8
+```
+
+<Callout kind="engineering-note" title="Why we use uv instead of raw pip + venv">
+  <strong>uv</strong> creates isolated virtual environments, installs packages, and runs tools like <code>pytest</code>, <code>ruff</code>, and <code>pyright</code> in milliseconds—using one consistent command (<code>uv run ...</code>) across Windows, macOS, and Linux. You never have to remember whether you activated <code>.venv\Scripts\Activate.ps1</code>.
+</Callout>
+
+### Create Your Personal Practice Folder
+
+Keep a dedicated folder on your machine where you build every chapter's code from scratch (separate from the book's reference solutions):
+
+```powershell title="PowerShell — Create your practice workspace"
+mkdir D:\python-practice
+cd D:\python-practice
+uv init --python 3.14
+uv add --dev pytest ruff pyright
+```
+
+From inside `D:\python-practice`, you can run any script or test file with:
+
+```powershell title="PowerShell"
+uv run python payroll.py
+uv run pytest
+```
+
+---
+
+## 2. How to Read a Python Traceback (Bottom-Up!)
+
+Every engineer hits errors constantly—the difference between a frustrated beginner and a calm senior engineer is **where their eyes look first**.
+
+Most beginners read a traceback from the top down and get overwhelmed by file paths. **Always read a Python traceback from the bottom up:**
+
+<Figure
+  number="0.1"
+  caption="Read Python 3.14 tracebacks from the bottom line upward: (1) the exception class and reason, (2) the caret-underlined expression that failed, and (3) the file and line number to jump to in VS Code."
+>
+  <TracebackAnatomy />
+</Figure>
+
+1. **Bottom line first:** Look at the **exception type** (`TypeError`, `ValueError`, `AttributeError`, `KeyError`) and the exact message beside it. That tells you *what* went wrong.
+2. **Caret markers (`~~~^^`):** Modern Python highlights the exact sub-expression on the failing line that triggered the error.
+3. **File and line number:** Hold `Ctrl` and click the file path in the VS Code terminal to jump straight to the exact line.
+
+---
+
+## 3. Five-Minute Prerequisites Check
+
+Book I starts from **zero prior OOP knowledge**, assuming only that you are comfortable with core Python building blocks:
+
+| Concept | Quick Mental Check |
+|---|---|
+| **Variables & Types** | `int`, `float`, `str`, `bool`, `None` |
+| **Collections** | `list` (ordered sequence), `dict` (key → value map), `set` (unique items) |
+| **Control Flow** | `if / elif / else`, `for` loops, `while` loops |
+| **Functions** | `def name(arg):`, default arguments, `return` values |
+| **Basic Exceptions** | Recognizing `ValueError`, `TypeError`, `KeyError`, and `raise ValueError(...)` |
+| **Assertions** | Using `assert actual == expected` to verify a calculation |
+
+If every row in that table feels familiar, you are completely ready. Let's open **Chapter 1: Thinking in Objects**.

@@ -1,0 +1,150 @@
+---
+title: "Chapter 7 Solutions"
+subtitle: "Annotated reference answers, verified code, and design explanations for all six Chapter 7 exercises."
+bookId: "book-01"
+chapterId: "B01-C07"
+chapterNumber: 7
+part: "Part II — Collaborating Objects & Design Seams"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions for Chapter 7: super() trace, @override and super() bug fix, Liskov audit, composition-based UndoStack, CappedPayPolicy wrapper, and reservation redesign."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Check contracts, not just syntax">
+  As you compare your code, verify that every subclass honors its base contract and every `@override` passes Pyright cleanly.
+</Callout>
+
+---
+
+### Solution 1 — Trace `super()` and Method Dispatch
+
+**Exact output:**
+
+```text frame="terminal"
+SuiteRate.__init__ start
+RoomRate.__init__(20000)
+SuiteRate.__init__ end
+Total: ¥24,500
+```
+
+**Why:** `SuiteRate.__init__` executes sequentially—printing `"start"`, pausing while `super().__init__(20000)` runs `RoomRate.__init__`, then resuming to set `self.lounge_fee` and print `"end"`. In `nightly_total()`, `super().nightly_total()` returns `20000`, plus `4500` equals `24500`.
+
+---
+
+### Solution 2 — Bug Hunt (`WeekendBooking`)
+
+The two bugs were:
+1. **Missing `super().__init__(guest, base_yen)`:** `self.guest` was never set, so `booking.receipt()` crashed with `AttributeError: 'WeekendBooking' object has no attribute 'guest'`.
+2. **Silent typo `calulate_total`:** Missed the `c`, so `BaseBooking.receipt()` called the base `calculate_total()` and silently dropped the weekend surcharge! Adding `@override` makes Pyright immediately flag the typo.
+
+**Repaired implementation:**
+
+```python title="fixed_rate.py"
+from typing import override
+
+
+class BaseBooking:
+    def __init__(self, guest: str, base_yen: int) -> None:
+        self.guest = guest
+        self.base_yen = base_yen
+
+    def calculate_total(self) -> int:
+        return self.base_yen
+
+    def receipt(self) -> str:
+        return f"{self.guest}: ¥{self.calculate_total():,}"
+
+
+class WeekendBooking(BaseBooking):
+    def __init__(self, guest: str, base_yen: int, surcharge: int) -> None:
+        super().__init__(guest, base_yen)
+        self.surcharge = surcharge
+
+    @override
+    def calculate_total(self) -> int:
+        return super().calculate_total() + self.surcharge
+```
+
+---
+
+### Solution 3 — Liskov Substitutability Audit
+
+1. **`SilentTestChannel` → Honors LSP.** Accepts any non-empty strings, returns `bool` (`True`), and raises no unexpected errors.
+2. **`StrictEmailChannel` → Violates LSP.** Tightens preconditions (rejecting valid messages longer than 140 chars) and raises an unexpected `PermissionError` callers did not sign up to catch.
+3. **`AuditSmsChannel` → Violates LSP.** Weakens/breaks the return type postcondition by returning `str` instead of `bool` (callers checking `result is True` or typing `ok: bool` break!).
+4. **`RateLimitedChannel` → Honors LSP.** Declining delivery by returning `False` is explicitly part of the base contract.
+
+---
+
+### Solution 4 — Composition-Based `UndoStack`
+
+```python title="undo_stack.py"
+class UndoStack:
+    """LIFO stack implemented via composition over a private list."""
+
+    def __init__(self) -> None:
+        self._items: list[str] = []
+
+    def push(self, action: str) -> None:
+        if not action.strip():
+            raise ValueError("action must not be empty.")
+        self._items.append(action.strip())
+
+    def pop(self) -> str:
+        if not self._items:
+            raise IndexError("Cannot pop from empty stack.")
+        return self._items.pop()
+
+    def peek(self) -> str:
+        if not self._items:
+            raise IndexError("Cannot peek an empty stack.")
+        return self._items[-1]
+
+    def size(self) -> int:
+        return len(self._items)
+```
+
+Because `UndoStack` does **not** inherit from `list`, `isinstance(UndoStack(), list)` is `False`, and callers can never call `.sort()`, `.reverse()`, or `.insert(0, ...)` to violate LIFO invariants.
+
+---
+
+### Solution 5 — `CappedPayPolicy` Wrapper
+
+```python title="capped_policy.py"
+from typing import override
+from payroll_policies import PayPolicy
+
+
+class CappedPayPolicy(PayPolicy):
+    def __init__(self, inner: PayPolicy, max_pay: int) -> None:
+        if max_pay < 0:
+            raise ValueError("max_pay must be non-negative.")
+        self.inner = inner
+        self.max_pay = max_pay
+
+    @override
+    def describe(self) -> str:
+        return f"{self.inner.describe()} (cap ¥{self.max_pay:,})"
+
+    @override
+    def calculate(self) -> int:
+        return min(self.inner.calculate(), self.max_pay)
+```
+
+For `HourlyPolicy(2000, 12)`: regular `8 * 2000 = 16000`, OT rate `2500 * 4 = 10000`, plus night bonus `3000` = `29000`; wrapping in `CappedPayPolicy(..., max_pay=25000)` cleanly returns `25000`.
+
+---
+
+### Solution 6 — Refactoring the Combinatorial Reservation Tree
+
+1. **Subclass explosion count:** Adding 2 independent boolean dimensions (Corporate Discount: yes/no × Free Cancellation: yes/no) multiplies the 4 existing leaf classes by `2 × 2 = 4`, ballooning to **16 leaf classes**! Add one more dimension (breakfast included) and you hit **32 classes**.
+2. **Composition redesign:** Make a single `Reservation` class composed of focused policy objects:
+   - `room_tier: RoomTier` (`StandardTier`, `SuiteTier`)
+   - `payment_policy: PaymentPolicy` (`PrepaidPolicy`, `PayAtDeskPolicy`)
+   - `cancellation_policy: CancellationPolicy` (`StrictCancellation`, `FreeCancellation`)
+   - `discount_policy: DiscountPolicy` (`NoDiscount`, `CorporateDiscount`)
+
+Adding a new rule (e.g., `SeasonalDiscount`) now requires writing **1 tiny policy class** instead of duplicating half the class hierarchy.

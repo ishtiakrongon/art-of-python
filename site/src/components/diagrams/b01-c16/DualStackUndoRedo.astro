@@ -1,0 +1,94 @@
+---
+---
+<svg viewBox="0 0 820 356" width="820" height="356" role="img" aria-labelledby="f16-3-title f16-3-desc">
+  <title id="f16-3-title">Dual-Stack Undo/Redo State Machine With Branch Invalidation</title>
+  <desc id="f16-3-desc">Four-step trace of TextEditor showing insert pushing onto undo stack, undo moving a command to redo stack, redo moving it back, and a new edit after undo clearing the redo stack to prevent timeline corruption.</desc>
+  <defs>
+    <marker id="arr-f16-3-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arr-f16-3-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- Step 1 -->
+  <rect x="14" y="16" width="184" height="270" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <rect x="26" y="28" width="160" height="24" rx="12" fill="var(--svg-accent-soft)" />
+  <text x="106" y="44" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-accent)">1. TWO INSERTS</text>
+  <text x="106" y="72" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">"Hello Tokyo"</text>
+
+  <text x="30" y="98" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-muted)">UNDO STACK</text>
+  <rect x="28" y="106" width="156" height="30" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" />
+  <text x="106" y="125" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">insert('Tokyo')  ←top</text>
+  <rect x="28" y="142" width="156" height="30" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" />
+  <text x="106" y="161" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">insert('Hello ')</text>
+
+  <text x="30" y="198" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-muted)">REDO STACK</text>
+  <rect x="28" y="206" width="156" height="58" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-dasharray="4 3" />
+  <text x="106" y="239" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">(empty)</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="200" y1="150" x2="216" y2="150" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f16-3-acc)" />
+
+  <!-- Step 2 -->
+  <rect x="220" y="16" width="184" height="270" rx="12" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <rect x="232" y="28" width="160" height="24" rx="12" fill="var(--svg-amber-soft)" />
+  <text x="312" y="44" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-amber)">2. CALL undo()</text>
+  <text x="312" y="72" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">"Hello "</text>
+
+  <text x="236" y="98" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-muted)">UNDO STACK</text>
+  <rect x="234" y="106" width="156" height="30" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-dasharray="4 3" />
+  <text x="312" y="125" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">popped ↑</text>
+  <rect x="234" y="142" width="156" height="30" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" />
+  <text x="312" y="161" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">insert('Hello ') ←top</text>
+
+  <text x="236" y="198" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-amber)">REDO STACK</text>
+  <rect x="234" y="206" width="156" height="34" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5" />
+  <text x="312" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-amber)">insert('Tokyo')  ←top</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="406" y1="150" x2="422" y2="150" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f16-3-acc)" />
+
+  <!-- Step 3 -->
+  <rect x="426" y="16" width="184" height="270" rx="12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <rect x="438" y="28" width="160" height="24" rx="12" fill="var(--svg-emerald-soft)" />
+  <text x="518" y="44" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-emerald)">3. insert("Kyoto")</text>
+  <text x="518" y="72" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-emerald)">"Hello Kyoto"</text>
+
+  <text x="442" y="98" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-muted)">UNDO STACK</text>
+  <rect x="440" y="106" width="156" height="30" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="518" y="125" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">insert('Kyoto')  ←top</text>
+  <rect x="440" y="142" width="156" height="30" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" />
+  <text x="518" y="161" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">insert('Hello ')</text>
+
+  <text x="442" y="198" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-rose)">REDO STACK CLEARED!</text>
+  <rect x="440" y="206" width="156" height="58" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5" stroke-dasharray="4 3" />
+  <text x="518" y="230" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-rose)" text-decoration="line-through">insert('Tokyo')</text>
+  <text x="518" y="249" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-rose)">_redo_stack.clear()</text>
+
+  <!-- Arrow 3 -> 4 -->
+  <line x1="612" y1="150" x2="628" y2="150" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-f16-3-rose)" />
+
+  <!-- Step 4: Guard -->
+  <rect x="632" y="16" width="174" height="270" rx="12" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <rect x="644" y="28" width="150" height="24" rx="12" fill="var(--svg-violet-soft)" />
+  <text x="719" y="44" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-violet)">4. CALL redo()</text>
+
+  <rect x="646" y="76" width="146" height="90" rx="8" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.3" />
+  <text x="719" y="100" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-violet)">IndexError</text>
+  <text x="719" y="122" text-anchor="middle" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">"Nothing to redo."</text>
+  <text x="719" y="148" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-emerald)">"Hello Kyoto" safe!</text>
+
+  <rect x="646" y="184" width="146" height="82" rx="8" fill="var(--svg-card-alt)" stroke="var(--svg-border)" />
+  <text x="719" y="204" text-anchor="middle" font-family="var(--font-display)" font-size="10.2" font-weight="800" fill="var(--svg-muted)">INVARIANT</text>
+  <text x="719" y="223" text-anchor="middle" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-ink)">A new edit starts</text>
+  <text x="719" y="239" text-anchor="middle" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-ink)">a new timeline;</text>
+  <text x="719" y="255" text-anchor="middle" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-ink)">old redo is dead.</text>
+
+  <!-- Footer summary -->
+  <rect x="14" y="302" width="792" height="40" rx="10" fill="var(--svg-card-alt)" stroke="var(--svg-border)" />
+  <text x="410" y="326" text-anchor="middle" font-family="var(--font-body)" font-size="11.8" font-weight="600" fill="var(--svg-ink)">
+    Every operation (insert, delete_last, undo, redo) performs O(1) stack push/pop — clearing redo on new edits protects linear history.
+  </text>
+</svg>

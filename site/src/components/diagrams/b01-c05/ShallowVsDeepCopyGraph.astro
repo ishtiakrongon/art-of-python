@@ -1,0 +1,81 @@
+---
+---
+<svg viewBox="0 0 820 356" width="820" height="356" role="img" aria-labelledby="f05-3-title f05-3-desc">
+  <title id="f05-3-title">Shallow Copy vs. Deep Copy Pointer Graph</title>
+  <desc id="f05-3-desc">Pointer graph comparing shallow copy (new outer list sharing the exact same nested CartItem object, so changing unit_price to 1500 leaks into the snapshot) against deep copy (new outer list pointing to a freshly cloned CartItem still holding 1200 yen).</desc>
+  <defs>
+    <marker id="arr-f05-3-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+    <marker id="arr-f05-3-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="arr-f05-3-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+  </defs>
+
+  <!-- LEFT PANEL: SHALLOW COPY -->
+  <rect x="14" y="14" width="386" height="328" rx="14" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.8" />
+  <rect x="28" y="28" width="278" height="26" rx="13" fill="var(--svg-rose-soft)" />
+  <text x="42" y="45" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-rose)">SHALLOW COPY: copy.copy / list()</text>
+
+  <!-- Original outer list -->
+  <rect x="30" y="72" width="162" height="62" rx="10" fill="var(--svg-bg)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="111" y="94" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-accent)">cart.items (list)</text>
+  <text x="111" y="118" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">[ ptr_0 ]</text>
+
+  <!-- Shallow outer list -->
+  <rect x="218" y="72" width="166" height="62" rx="10" fill="var(--svg-bg)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="301" y="94" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-amber)">shallow.items (new)</text>
+  <text x="301" y="118" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">[ ptr_0 ]</text>
+
+  <!-- Both arrows converge on ONE CartItem -->
+  <path d="M 111 134 L 182 184" fill="none" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-f05-3-rose)" />
+  <path d="M 301 134 L 230 184" fill="none" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-f05-3-rose)" />
+
+  <!-- Shared CartItem -->
+  <rect x="74" y="190" width="266" height="72" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="2" />
+  <text x="207" y="212" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-rose)">SHARED CartItem OBJECT</text>
+  <text x="207" y="234" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-ink)">sku="TEA-01", qty=2</text>
+  <text x="207" y="252" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="800" fill="var(--svg-rose)">unit_price = 1200 → 1500</text>
+
+  <!-- Left footer -->
+  <text x="207" y="294" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="700" fill="var(--svg-rose)">Price change mutates BOTH carts!</text>
+  <text x="207" y="314" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">shallow.items[0] is cart.items[0] == True</text>
+
+  <!-- RIGHT PANEL: DEEP COPY -->
+  <rect x="420" y="14" width="386" height="328" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="2" />
+  <rect x="434" y="28" width="278" height="26" rx="13" fill="var(--svg-emerald-soft)" />
+  <text x="448" y="45" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">DEEP COPY: copy.deepcopy(cart)</text>
+
+  <!-- Original outer list -->
+  <rect x="436" y="72" width="162" height="62" rx="10" fill="var(--svg-bg)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="517" y="94" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-accent)">cart.items (list)</text>
+  <text x="517" y="118" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">[ ptr_0 ]</text>
+
+  <!-- Deep outer list -->
+  <rect x="624" y="72" width="166" height="62" rx="10" fill="var(--svg-bg)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="707" y="94" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-emerald)">deep.items (new)</text>
+  <text x="707" y="118" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">[ ptr_clone ]</text>
+
+  <!-- Parallel arrows to TWO independent CartItems -->
+  <line x1="517" y1="134" x2="517" y2="184" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr-f05-3-acc)" />
+  <line x1="707" y1="134" x2="707" y2="184" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f05-3-em)" />
+
+  <!-- Original CartItem -->
+  <rect x="436" y="190" width="166" height="72" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="519" y="211" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-accent)">LIVE CartItem</text>
+  <text x="519" y="232" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">sku="TEA-01"</text>
+  <text x="519" y="251" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="800" fill="var(--svg-accent)">price = 1500</text>
+
+  <!-- Cloned CartItem -->
+  <rect x="622" y="190" width="168" height="72" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="2" />
+  <text x="706" y="211" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-emerald)">CLONED CartItem</text>
+  <text x="706" y="232" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">sku="TEA-01"</text>
+  <text x="706" y="251" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="800" fill="var(--svg-emerald)">price = 1200 ✓</text>
+
+  <!-- Right footer -->
+  <text x="613" y="294" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="700" fill="var(--svg-emerald)">Deep snapshot is 100% isolated!</text>
+  <text x="613" y="314" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">deep.items[0] is cart.items[0] == False</text>
+</svg>

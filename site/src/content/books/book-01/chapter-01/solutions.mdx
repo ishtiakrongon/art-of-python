@@ -1,0 +1,179 @@
+---
+title: "Chapter 1 Solutions"
+subtitle: "Annotated reference answers, verified code, and design trade-offs for all six exercises."
+bookId: "book-01"
+chapterId: "B01-C01"
+chapterNumber: 1
+part: "Part I — Foundations of Objects"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14"
+description: "Worked solutions and explanations for Chapter 1 exercises: method binding trace, bug fixes, LoyaltyMember class, integer rounding analysis, role aggregation, and function-vs-class trade-offs."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="How to use reference solutions">
+  Your solution does not need to match these character-for-character to be right. Focus on whether your code protects the same invariants, handles edge cases cleanly, passes your tests, and keeps responsibilities clear.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand
+
+**Exact output:**
+
+```text frame="terminal"
+Floor 2: 7
+Floor 3: 2
+Same object? False
+```
+
+**Why:**
+- `f2` starts with `cleaned = 3`; `f2.mark_cleaned(4)` adds `4`, updating `f2.cleaned` to `7`.
+- `f3` uses the default `cleaned = 0`; `RoomCounter.mark_cleaned(f3, 2)` explicitly passes `f3` as `self`, updating `f3.cleaned` to `2` without touching `f2`.
+- `f2 is f3` is `False` because each `RoomCounter(...)` call allocates a distinct object in memory.
+
+---
+
+### Solution 2 — Bug Hunt
+
+The three bugs in `buggy_shift.py` were:
+
+1. **Line 3 (`staff_name = staff_name`):** Rebound the local parameter to itself instead of storing `self.staff_name = staff_name`. Later reading `shift.staff_name` would raise `AttributeError`.
+2. **Line 5 (`return self`):** Python forbids returning anything other than `None` from `__init__`—constructing `Shift(...)` immediately crashes with `TypeError: __init__() should return None, not 'Shift'`.
+3. **Line 7 (`def is_overtime() -> bool:`):** Missing `self` parameter, which crashes with `TypeError: Shift.is_overtime() takes 0 positional arguments but 1 was given`.
+
+**Repaired implementation:**
+
+```python title="fixed_shift.py"
+class Shift:
+    def __init__(self, staff_name: str, hours: int) -> None:
+        self.staff_name = staff_name
+        self.hours = hours
+
+    def is_overtime(self) -> bool:
+        return self.hours > 8
+
+
+s = Shift("Hana Sato", 10)
+assert s.staff_name == "Hana Sato"
+assert s.is_overtime() is True
+```
+
+---
+
+### Solution 3 — Procedural to OOP Refactor (`LoyaltyMember`)
+
+```python title="loyalty.py"
+POINTS_PER_NIGHT = 250
+FREE_NIGHT_COST = 2000
+
+
+class LoyaltyMember:
+    def __init__(
+        self,
+        name: str,
+        member_id: str,
+        points: int = 0,
+    ) -> None:
+        if not name.strip():
+            raise ValueError("Member name must not be empty.")
+        if not member_id.strip():
+            raise ValueError("Member ID must not be empty.")
+        if points < 0:
+            raise ValueError("Starting points must be non-negative.")
+
+        self.name = name.strip()
+        self.member_id = member_id.strip()
+        self.points = points
+
+    def record_stay(self, nights: int) -> None:
+        if nights <= 0:
+            raise ValueError("nights must be positive.")
+        self.points += nights * POINTS_PER_NIGHT
+
+    def can_redeem_free_night(self) -> bool:
+        return self.points >= FREE_NIGHT_COST
+
+    def redeem_free_night(self) -> None:
+        if not self.can_redeem_free_night():
+            raise ValueError("Insufficient points.")
+        self.points -= FREE_NIGHT_COST
+```
+
+**Matching `pytest` checks:**
+
+```python title="test_loyalty.py"
+import pytest
+from loyalty import LoyaltyMember
+
+
+def test_accumulate_and_redeem_exact_threshold() -> None:
+    member = LoyaltyMember("Aoi Ito", "M-104")
+    member.record_stay(8)  # 8 * 250 = 2000
+    assert member.can_redeem_free_night() is True
+    member.redeem_free_night()
+    assert member.points == 0
+
+
+def test_failed_redemption_leaves_points_unchanged() -> None:
+    member = LoyaltyMember("Aoi Ito", "M-104", points=1500)
+    with pytest.raises(ValueError, match="Insufficient"):
+        member.redeem_free_night()
+    assert member.points == 1500
+
+
+def test_invalid_inputs_rejected() -> None:
+    with pytest.raises(ValueError):
+        LoyaltyMember("", "M-104")
+    with pytest.raises(ValueError):
+        LoyaltyMember("Aoi", "M-104", points=-10)
+    member = LoyaltyMember("Aoi", "M-104")
+    with pytest.raises(ValueError):
+        member.record_stay(0)
+```
+
+---
+
+### Solution 4 — Rounding & Boundary Audit
+
+1. **Per-hour truncation (our project's formula):**
+   - `overtime_rate = (1235 * 125) // 100 = 154375 // 100 = 1543` yen/hour (drops `0.75` yen per hour).
+   - `overtime_pay = 1543 * 2 = 3086` yen.
+   - `base_pay = 1235 * 8 = 9880` yen → **Total = `¥12,966`**.
+2. **End-of-shift truncation:**
+   - `(1235 * 2 * 125) // 100 = 308750 // 100 = 3087` yen (drops `0.50` yen once at the end).
+   - `9880 + 3087` → **Total = `¥12,967`**.
+3. **Why they differ by 1 yen:** Truncating `0.75` yen twice loses `1.50` yen, whereas truncating once after multiplying loses only `0.50` yen.
+4. **Engineering lesson:** Whenever money or percentages involve rounding, **the specification must explicitly declare when and how rounding happens** (floor, half-up, per-unit vs. per-line). Never leave rounding as an accidental side effect of operator order.
+
+---
+
+### Solution 5 — Payroll Aggregation by Role
+
+```python title="role_summary.py"
+from payroll import Employee
+
+
+def payroll_by_role(employees: list[Employee]) -> dict[str, int]:
+    totals: dict[str, int] = {}
+    for employee in employees:
+        totals[employee.role] = (
+            totals.get(employee.role, 0) + employee.calculate_pay()
+        )
+    return totals
+```
+
+**Complexity Analysis:**
+- **Time complexity:** **`O(n)`** average case for `n` employees—we iterate over the list once, compute each employee's pay in `O(1)`, and perform one hash-table lookup/update (expected `O(1)` in Python's `dict`, assuming reasonable string hashing without adversarial hash collisions).
+- **Auxiliary space complexity:** **`O(r)`**, where `r` is the number of distinct roles (`r <= n`).
+
+---
+
+### Solution 6 — Function or Class?
+
+1. **Celsius → Fahrenheit → Plain function.** Completely stateless mathematical conversion (`celsius_to_fahrenheit(c: float) -> float`). Wrapping it in a class adds boilerplate with zero benefit.
+2. **Hotel room reservation → Class.** Bundles multiple interdependent fields (dates, rate, guest count, status) with real invariants (check-out must follow check-in; cancelled reservations cannot be checked in) and domain behaviors (`total_cost()`, `cancel()`).
+3. **Formatting yen (`18000` → `"¥18,000"`) → Plain function.** Pure input-to-output string formatting with no state (`format_yen(amount: int) -> str`).
+4. **Housekeeping shift checklist → Class.** Holds evolving mutable state (which rooms are pending vs. inspected) plus cohesive behaviors (`mark_inspected(room)`, `completion_percent()`) that must stay consistent with that state.

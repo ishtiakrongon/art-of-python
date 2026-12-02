@@ -1,0 +1,76 @@
+---
+---
+<svg viewBox="0 0 800 348" width="800" height="348" role="img" aria-labelledby="f12-1-title f12-1-desc">
+  <title id="f12-1-title">Hash-Bucket Corruption When a Dictionary Key Mutates</title>
+  <desc id="f12-1-desc">Two-step diagram showing how inserting a MutableKey("USD") stores it in bucket 2, then mutating key.code to "JPY" changes its hash to bucket 5, causing lookups for key in vault to probe empty bucket 5 and return False even though the entry is still stranded in bucket 2.</desc>
+  <defs>
+    <marker id="arr-f12-1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="arr-f12-1-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- LEFT STEP: INSERTION -->
+  <rect x="14" y="14" width="372" height="320" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="28" y="28" width="248" height="26" rx="13" fill="var(--svg-emerald-soft)" />
+  <text x="42" y="45" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">STEP 1: INSERT key = MutableKey("USD")</text>
+
+  <!-- Key pill -->
+  <rect x="28" y="70" width="166" height="58" rx="10" fill="var(--svg-bg)" stroke="var(--svg-accent)" stroke-width="1.5" />
+  <text x="111" y="93" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-accent)">key.code = "USD"</text>
+  <text x="111" y="114" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">hash(key) % 6 → 2</text>
+
+  <!-- Arrow to bucket 2 -->
+  <line x1="194" y1="99" x2="232" y2="152" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#arr-f12-1-em)" />
+
+  <!-- Hash table left -->
+  <text x="304" y="80" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-muted)">DICT HASH TABLE</text>
+  <rect x="238" y="90" width="134" height="28" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" />
+  <text x="248" y="108" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">[0] empty</text>
+  <rect x="238" y="122" width="134" height="28" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" />
+  <text x="248" y="140" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">[1] empty</text>
+  <rect x="238" y="154" width="134" height="32" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="248" y="174" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-emerald)">[2] key → 500</text>
+  <rect x="238" y="190" width="134" height="28" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" />
+  <text x="248" y="208" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">[3..4] empty</text>
+  <rect x="238" y="222" width="134" height="28" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" />
+  <text x="248" y="240" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">[5] empty</text>
+
+  <!-- Result left -->
+  <rect x="28" y="264" width="344" height="54" rx="10" fill="var(--svg-emerald-soft)" />
+  <text x="42" y="286" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-emerald)">key in vault  →  True</text>
+  <text x="42" y="305" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">Lookup hashes "USD" → probes bucket [2] → hit!</text>
+
+  <!-- RIGHT STEP: AFTER MUTATION -->
+  <rect x="414" y="14" width="372" height="320" rx="14" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.8" stroke-dasharray="6 4" />
+  <rect x="428" y="28" width="266" height="26" rx="13" fill="var(--svg-rose-soft)" />
+  <text x="442" y="45" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-rose)">STEP 2: MUTATE key.code = "JPY"</text>
+
+  <!-- Mutated key pill -->
+  <rect x="428" y="70" width="166" height="58" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5" />
+  <text x="511" y="93" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-rose)">key.code = "JPY"</text>
+  <text x="511" y="114" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-rose)">hash(key) % 6 → 5!</text>
+
+  <!-- Arrow to bucket 5 -->
+  <line x1="594" y1="108" x2="632" y2="232" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-f12-1-rose)" />
+
+  <!-- Hash table right -->
+  <text x="704" y="80" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-muted)">DICT HASH TABLE</text>
+  <rect x="638" y="90" width="134" height="28" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" />
+  <text x="648" y="108" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">[0] empty</text>
+  <rect x="638" y="122" width="134" height="28" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" />
+  <text x="648" y="140" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">[1] empty</text>
+  <rect x="638" y="154" width="134" height="32" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5" />
+  <text x="648" y="174" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-amber)">[2] STRANDED!</text>
+  <rect x="638" y="190" width="134" height="28" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" />
+  <text x="648" y="208" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">[3..4] empty</text>
+  <rect x="638" y="222" width="134" height="28" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.6" />
+  <text x="648" y="240" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-rose)">[5] empty (MISS)</text>
+
+  <!-- Result right -->
+  <rect x="428" y="264" width="344" height="54" rx="10" fill="var(--svg-rose-soft)" />
+  <text x="442" y="286" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-rose)">key in vault  →  False  (VANISHED!)</text>
+  <text x="442" y="305" font-family="var(--font-body)" font-size="11.2" fill="var(--svg-ink)">Rule: hashable objects MUST keep hash fields immutable.</text>
+</svg>

@@ -1,0 +1,139 @@
+---
+title: "Chapter 13 Exercises"
+subtitle: "Six problems covering PEP 695 generics, variance diagnosis, typing.Self, @overload precision, TypedDict contracts, and runtime vs. static guarantees."
+bookId: "book-01"
+chapterId: "B01-C13"
+chapterNumber: 13
+part: "Part III — Modern Typed Python & The Data Model"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14"
+description: "Practice diagnosing variance errors, writing PEP 695 generic functions and classes, using Self and @overload, and understanding PEP 649 and runtime erasure."
+---
+
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Test every exercise locally with both `uv run pyright` and `uv run pytest` before viewing the Solutions.
+
+---
+
+### Exercise 1 — Static Type-Check Prediction (Basic · Variance)
+
+Given `class Animal: ...` and `class Dog(Animal): ...`, predict whether **Pyright** accepts or rejects each of the four calls below—and explain why in one sentence each:
+
+```python title="variance_quiz.py"
+from collections.abc import Callable, Sequence
+
+
+def f1(xs: list[Animal]) -> None: ...
+def f2(xs: Sequence[Animal]) -> None: ...
+def f3(cb: Callable[[Dog], str]) -> None: ...
+def f4(cb: Callable[[Animal], str]) -> None: ...
+
+
+dogs: list[Dog] = []
+def name_animal(a: Animal) -> str: return "animal"
+def name_dog(d: Dog) -> str: return "dog"
+
+# Predict: ACCEPT or REJECT for each line?
+f1(dogs)          # (1)
+f2(dogs)          # (2)
+f3(name_animal)   # (3)
+f4(name_dog)      # (4)
+```
+
+<Hint label="Hint — Check read-only vs. mutable & parameter contravariance">
+  Mutable <code>list</code> is invariant; read-only <code>Sequence</code> is covariant; callback parameter types are contravariant (a broader handler accepts narrower inputs, not vice versa).
+</Hint>
+
+---
+
+### Exercise 2 — Bug Hunt: Broken Fluent Subclass & Unbounded Generic (Basic · Debugging)
+
+Fix the two static typing bugs in this snippet so `uv run pyright` passes with zero errors:
+
+```python title="buggy_generic.py"
+class Filter:
+    def __init__(self) -> None:
+        self.rules: list[str] = []
+
+    def add_rule(self, rule: str) -> "Filter":
+        self.rules.append(rule)
+        return self
+
+
+class RoomFilter(Filter):
+    def clean_only(self) -> "RoomFilter":
+        return self.add_rule("clean == True")  # Pyright error!
+
+
+def extract_ids[T](items: list[T]) -> list[str]:
+    return [item.id for item in items]  # Pyright error!
+```
+
+<Hint label="Hint — Use typing.Self and a HasId bound">
+  <code>Filter.add_rule</code> returned hardcoded <code>Filter</code> instead of <code>Self</code>. And <code>extract_ids[T]</code> needs an upper bound guaranteeing <code>.id</code> exists!
+</Hint>
+
+---
+
+### Exercise 3 — Generic `Result[T, E]` Wrapper (Intermediate · PEP 695)
+
+Write two small frozen, slotted generic dataclasses using PEP 695:
+- `Ok[T]` holding `value: T`
+- `Err[E]` holding `error: E`
+- Type alias `type Result[T, E] = Ok[T] | Err[E]`
+
+Then write a typed function `parse_positive_int(raw: str) -> Result[int, str]` that returns `Ok(n)` for positive integers and `Err("...")` for non-numeric or non-positive strings. Demonstrate narrowing with `isinstance(res, Ok)` (zero Pyright errors!).
+
+<Hint label="Hint — Narrow on the unsubscripted class">
+  Remember runtime erasure: write <code>if isinstance(res, Ok):</code> (never <code>isinstance(res, Ok[int])</code>). Pyright automatically narrows <code>res.value</code> to <code>int</code>!
+</Hint>
+
+---
+
+### Exercise 4 — Generic `group_by` Method (Intermediate · Higher-Order Generics)
+
+Write a standalone PEP 695 generic function:
+
+```python
+def group_by[T, K](
+    items: Iterable[T],
+    key_fn: Callable[[T], K],
+) -> dict[K, list[T]]:
+    ...
+```
+
+Test it on `list[Room]` grouping by `floor` (`dict[int, list[Room]]`) and grouping by `room_type` (`dict[str, list[Room]]`), and verify Pyright infers both return types automatically without manual annotations.
+
+<Hint label="Hint — dict.setdefault">
+  <code>groups.setdefault(key_fn(item), []).append(item)</code> builds the grouped dictionary in one clean <code>O(n)</code> pass!
+</Hint>
+
+---
+
+### Exercise 5 — Precise `@overload` for `first_or_default` (Challenging · Overloads)
+
+Write a generic function `first_or_default` using `@overload` so that:
+1. Calling `first_or_default(items)` (with no default) has static return type `T | None`.
+2. Calling `first_or_default(items, default=fallback)` where `fallback: D` has static return type `T | D` (so if `items: list[int]` and `default=0`, the static return type is strictly `int`, NOT `int | None`!).
+
+<Hint label="Hint — Use a sentinel object">
+  Define a private sentinel <code>_MISSING = object()</code> so callers can even pass <code>default=None</code> cleanly without ambiguity.
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: `TypedDict` vs. `@dataclass` vs. `Protocol` (Challenging · Design)
+
+For each scenario below, pick the single best Python 3.14 modeling tool (**`TypedDict`**, **`@dataclass(frozen=True, slots=True)`**, or **`Protocol`**) and justify your choice in 2 sentences:
+1. Typing a parsed JSON webhook payload dictionary arriving from a third-party payment gateway that you immediately inspect and pass to a logger.
+2. Defining the behavioral contract for any object that can be persisted by a generic `InMemoryRepository[T]` regardless of inheritance hierarchy.
+3. Modeling a core domain `Reservation` value with date-range validation, cost computation methods, and immutability.
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare?">
+  Open <a href="/book-01/chapter-13/solutions/"><strong>4. Solutions</strong></a> to verify your types and reasoning.
+</Callout>
