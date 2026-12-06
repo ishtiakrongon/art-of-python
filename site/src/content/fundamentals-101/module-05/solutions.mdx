@@ -1,0 +1,99 @@
+---
+title: "Module 5 Solutions — Functions, Scope & Recursion"
+subtitle: "Verified Python 3.14+ answers, exact trace outputs, and reasoning for all six Module 5 exercises."
+moduleId: "F101-M05"
+moduleNumber: 5
+section: "solutions"
+readingTime: "10 min review"
+pythonVersion: "Python 3.14+"
+description: "Annotated reference solutions for Fundamentals 101 Module 5 covering scope tracing, safe defaults, *args parcel billing, nested recursion, and Fibonacci."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Check Behavior & Invariants First">
+  Variable names can differ—focus on whether your functions reject bad inputs cleanly, avoid mutable defaults and globals, and match the edge-case behavior below.
+</Callout>
+
+---
+
+### Solution 1 — Trace Scope, Defaults & Keyword Binding
+
+**Exact output:**
+
+```text frame="terminal"
+base=300, total=300
+rush_total=600
+RATE=999
+```
+
+**Why:**
+- When `def quote(...)` executes on line 4, `rate: int = RATE` captures the integer **`100`** immediately.
+- Reassigning `RATE = 999` later rebinds the module-level name `RATE`, **not** the already-captured default inside `quote`.
+- Therefore `quote(3)` computes `3 * 100 = 300` with `fee = 0`.
+- `quote(2, rate=200, rush=True)` overrides `rate` with `200`: `subtotal = 400`, `fee = 200`, `rush_total = 600`.
+
+---
+
+### Solution 2 — Conceptual Check: LEGB, Wildcard Imports & Stack Limits
+
+1. **Local scope shadows Built-in scope:** Assigning `sum = 0` binds `sum` in the **Local (L)** scope, which Python checks before **Built-in (B)**. Calling `sum([1, 2, 3])` then attempts to call the integer `0` and raises `TypeError: 'int' object is not callable`.
+2. **Wildcard imports (`from math import *`) hide provenance:** Readers and linters cannot tell which module provided a name, and two wildcard imports can silently overwrite each other's names (for example, `math.pow` replacing built-in `pow`).
+3. **Call-stack frame limit:** Even with a correct base case, `countdown(2_000)` pushes 2,000 live stack frames simultaneously because Python has **no tail-call optimization**. Crossing `sys.getrecursionlimit()` (default `1000`) raises `RecursionError`.
+
+---
+
+### Solution 3 — Bug Hunt: Mutable Default & `UnboundLocalError`
+
+**The two bugs:**
+1. **`tags: list[str] = []` (mutable default):** Every call that omits `tags` appends `"confirmed"` to the **same** list object, so the second guest gets `["confirmed", "confirmed"]`, the third gets three copies, and so on.
+2. **`booking_count += 1` (`UnboundLocalError`):** Assigning to `booking_count` makes Python treat it as a **local** variable throughout `record_booking`, so reading its current value on the first call crashes immediately with `UnboundLocalError: cannot access local variable 'booking_count' where it is not associated with a value`.
+
+**Clean rewrite without mutable globals:**
+
+<CodeFile
+  src="fundamentals-101/m05/solutions.py"
+  region="ex3_fixed_bookings"
+  title="m05/solutions.py — safe default & pure counter return"
+/>
+
+---
+
+### Solution 4 — Variadic Parcel Fee Calculator
+
+<CodeFile
+  src="fundamentals-101/m05/solutions.py"
+  region="ex4_parcel_summary"
+  title="m05/solutions.py — summarize_parcels"
+/>
+
+**Sample verification:**
+- `summarize_parcels()` → `{"count": 0, "total_g": 0, "billed_kg": 0, "fee_yen": 0}`
+- `summarize_parcels(400, 600)` → `total_g=1000`, `billed_kg=1`, `fee_yen=700`
+- `summarize_parcels(1_001, express=True)` → `billed_kg=2`, `fee_yen=1800`
+
+---
+
+### Solution 5 — Recursive Nested Weight Sum & Depth
+
+<CodeFile
+  src="fundamentals-101/m05/solutions.py"
+  region="ex5_nested_recursion"
+  title="m05/solutions.py — nested list recursion with PEP 695 type alias"
+/>
+
+**Why recursion shines here:** Arbitrary nesting depth is awkward to express with fixed `for` loops, whereas recursion mirrors the tree structure directly in ~8 lines per function.
+
+---
+
+### Solution 6 — Iterative vs. Memoized Recursive Fibonacci
+
+<CodeFile
+  src="fundamentals-101/m05/solutions.py"
+  region="ex6_fibonacci"
+  title="m05/solutions.py — iterative vs. @cache recursive Fibonacci"
+/>
+
+**Why `fibonacci_iter` still wins for large `n`:**
+Even with `@cache` eliminating redundant work, calling `fibonacci_recursive(2_000)` on a cold cache still recurses 2,000 stack frames deep and hits `RecursionError`, and it keeps `O(n)` integers in memory. `fibonacci_iter` uses **`O(1)` memory** and **zero recursive stack frames**, handling `n = 2_000` (or `n = 50_000`) safely.

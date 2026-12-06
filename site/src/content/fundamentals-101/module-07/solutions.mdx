@@ -1,0 +1,117 @@
+---
+title: "Module 7 Solutions — Testing Basics (pytest) & Tracebacks"
+subtitle: "Verified Python 3.14+ implementations, pytest suites, and traceback explanations for all six Module 7 exercises."
+moduleId: "F101-M07"
+moduleNumber: 7
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14+"
+description: "Annotated reference solutions for Fundamentals 101 Module 7 covering traceback diagnosis, pytest hygiene, parametrized boundaries, weighted average regression tests, and tmp_path."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Tests Are Executable Documentation">
+  When your tests cover happy paths, every threshold boundary, and every error message with `match=`, refactoring becomes calm and mechanical instead of guesswork.
+</Callout>
+
+---
+
+### Solution 1 — Read a Python 3.14 Traceback Bottom-Up
+
+1. **Exception type & message:** `TypeError: can't multiply sequence by non-int of type 'str'`.
+2. **Highlighted expression:** The multiplication operator `*` between `line["price_yen"]` and `line["cups"]` on line 11 of `cafe_cli.py`.
+3. **Likely operand types:** **Both** values are `str` (for example, `"450"` and `"2"` parsed straight from CSV or `input()` without `int(...)`). Note the subtle trap: if only *one* had been a `str` (like `"450" * 2`), Python would have silently produced `"450450"` instead of raising `TypeError`!
+4. **Minimal fix:** Convert `"price_yen"` and `"cups"` to `int` at the input boundary (when building `items` from CSV/text) rather than silently converting inside every math helper, so invalid strings fail early with `ValueError`.
+
+---
+
+### Solution 2 — Conceptual Check: `match=`, `tmp_path` & Discovery
+
+1. **`match=` pins down the exact validation branch:** Without `match=`, a bug that triggers an unrelated `ValueError` (for example, a bad `int()` parse earlier in the function) would still make the test pass falsely. Matching a distinctive phrase proves the intended guard fired.
+2. **Hardcoded paths cause dirty, flaky tests:** Writing `Path("sample_out.json")` leaves junk files in Git working trees, breaks parallel test runs that touch the same filename, and can leak state from one test into the next. `tmp_path` gives every test a fresh, isolated directory that pytest cleans up automatically.
+3. **Missing `test_` prefix:** `pytest` only discovers functions starting with `test_`. `check_ticket_discount()` was completely ignored, creating a dangerous false-green run.
+
+---
+
+### Solution 3 — Bug Hunt: Spot Three Broken Tests
+
+**The three bugs:**
+1. **`def check_senior_discount()`:** Missing the `test_` prefix—`pytest` silently skips it.
+2. **Calling `compute_ticket_price(1_200, -5)` outside `with pytest.raises(...)`:** The exception raises on line 10 *before* entering the `with` block, causing the test to error out instead of passing.
+3. **`test_youth_price()` has no `assert`:** Calling a function without asserting its return value only checks that it didn't crash—it would still pass if `compute_ticket_price` returned `-9999` or `None`.
+
+**Repaired tests:**
+
+```python title="test_fixed_tickets.py"
+import pytest
+from examples import compute_ticket_price
+
+
+def test_senior_discount() -> None:
+    assert compute_ticket_price(1_200, 65) == 600
+
+
+def test_invalid_age_rejected() -> None:
+    with pytest.raises(ValueError, match="between 0 and 130"):
+        compute_ticket_price(1_200, -5)
+
+
+def test_youth_price() -> None:
+    assert compute_ticket_price(1_200, 10) == 600
+```
+
+---
+
+### Solution 4 — Parametrized Grade Boundary Suite
+
+<CodeFile
+  src="fundamentals-101/m07/solutions.py"
+  region="ex4_classify_score"
+  title="m07/solutions.py — classify_score"
+/>
+
+<CodeFile
+  src="fundamentals-101/m07/tests/test_f101_m07.py"
+  region="ex4_tests"
+  title="m07/tests/test_f101_m07.py — parametrized boundary & invalid tests"
+/>
+
+---
+
+### Solution 5 — Debug & Regression-Test Weighted Average
+
+<CodeFile
+  src="fundamentals-101/m07/solutions.py"
+  region="ex5_weighted_average"
+  title="m07/solutions.py — weighted average_unit_price"
+/>
+
+<CodeFile
+  src="fundamentals-101/m07/tests/test_f101_m07.py"
+  region="ex5_tests"
+  title="m07/tests/test_f101_m07.py — weighted average regression tests"
+/>
+
+---
+
+### Solution 6 — End-to-End `tmp_path` Bookmark Persistence Suite
+
+<CodeFile
+  src="fundamentals-101/m07/solutions.py"
+  region="ex6_bookmarks"
+  title="m07/solutions.py — save_bookmarks & load_bookmarks"
+/>
+
+<CodeFile
+  src="fundamentals-101/m07/tests/test_f101_m07.py"
+  region="ex6_tests"
+  title="m07/tests/test_f101_m07.py — isolated tmp_path persistence tests"
+/>
+
+---
+
+<Callout kind="checkpoint" title="Fundamentals 101 Complete — Ready for Book I!">
+  Congratulations on completing all seven modules of <strong>Python Fundamentals 101</strong>! You now have the modern Python 3.14 syntax, file I/O, exception handling, and <code>pytest</code> habits needed to build real software. Take the next step into <a href="/book-01/"><strong>Book I: The Art of Python OOP</strong></a> and start <a href="/book-01/chapter-01/"><strong>Chapter 1: From Procedural Scripts to Objects</strong></a>.
+</Callout>

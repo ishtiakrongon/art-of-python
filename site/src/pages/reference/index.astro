@@ -1,0 +1,165 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="Python 3.14+ Desk Reference"
+  description="Fast, zero-fluff Python 3.14+ desk reference: core types, operator precedence, f-string & pathlib idioms, Big-O table, and Windows uv/pytest/ruff commands."
+>
+  <main id="main-content" class="hub-container" data-pagefind-body>
+    <header class="hub-header">
+      <div class="chapter-kicker">Quick Desk Reference · Python 3.14+</div>
+      <h1 class="chapter-title">Reference Hub</h1>
+      <p class="chapter-subtitle" style="margin-bottom: 0;">
+        Keep this open on the left half of your monitor when you need an instant reminder—types,
+        f-string formatters, <code>pathlib</code>, Big-O costs, or local Windows commands.
+      </p>
+    </header>
+
+    <div class="ref-tabs" role="tablist" aria-label="Reference sections" data-pagefind-ignore>
+      <button type="button" class="ref-tab-btn" role="tab" id="tab-syntax" aria-controls="panel-syntax" aria-selected="true">
+        1. Syntax, Types &amp; Precedence
+      </button>
+      <button type="button" class="ref-tab-btn" role="tab" id="tab-strings" aria-controls="panel-strings" aria-selected="false">
+        2. f-strings &amp; pathlib
+      </button>
+      <button type="button" class="ref-tab-btn" role="tab" id="tab-bigo" aria-controls="panel-bigo" aria-selected="false">
+        3. Big-O Cheat Sheet
+      </button>
+      <button type="button" class="ref-tab-btn" role="tab" id="tab-commands" aria-controls="panel-commands" aria-selected="false">
+        4. Windows uv / pytest / ruff
+      </button>
+    </div>
+
+    <!-- PANEL 1: Syntax & Types -->
+    <section id="panel-syntax" class="ref-panel prose" role="tabpanel" aria-labelledby="tab-syntax">
+      <h2>Core Built-In Types &amp; Truthiness</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Type</th>
+            <th>Example</th>
+            <th>Mutable?</th>
+            <th>Falsy Value</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>int</code></td><td><code>42</code>, <code>1_000_000</code></td><td>No</td><td><code>0</code></td></tr>
+          <tr><td><code>float</code></td><td><code>3.14</code></td><td>No</td><td><code>0.0</code></td></tr>
+          <tr><td><code>bool</code></td><td><code>True</code>, <code>False</code> (subclass of <code>int</code>!)</td><td>No</td><td><code>False</code></td></tr>
+          <tr><td><code>str</code></td><td><code>"Tokyo"</code></td><td>No</td><td><code>""</code></td></tr>
+          <tr><td><code>list[T]</code></td><td><code>[1, 2, 3]</code></td><td><strong>Yes</strong></td><td><code>[]</code></td></tr>
+          <tr><td><code>tuple[T, ...]</code></td><td><code>(10, 20)</code>, <code>(1,)</code></td><td>No</td><td><code>()</code></td></tr>
+          <tr><td><code>dict[K, V]</code></td><td><code>&#123;"room": 101&#125;</code></td><td><strong>Yes</strong></td><td><code>&#123;&#125;</code></td></tr>
+          <tr><td><code>set[T]</code></td><td><code>&#123;"a", "b"&#125;</code>, <code>set()</code></td><td><strong>Yes</strong></td><td><code>set()</code></td></tr>
+          <tr><td><code>NoneType</code></td><td><code>None</code> (check with <code>is None</code>)</td><td>No</td><td><code>None</code></td></tr>
+        </tbody>
+      </table>
+
+      <h3>Operator Precedence (Highest → Lowest)</h3>
+      <table>
+        <thead>
+          <tr><th>Level</th><th>Operators</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1</td><td><code>(...)</code>, <code>x[i]</code>, <code>x.attr</code>, <code>f(...)</code></td><td>Grouping, indexing, attribute access, calls</td></tr>
+          <tr><td>2</td><td><code>**</code></td><td>Exponentiation (right-associative: <code>2 ** 3 ** 2 == 512</code>)</td></tr>
+          <tr><td>3</td><td><code>+x</code>, <code>-x</code>, <code>~x</code></td><td>Unary sign &amp; bitwise NOT</td></tr>
+          <tr><td>4</td><td><code>*</code>, <code>/</code>, <code>//</code>, <code>%</code></td><td>Multiplication, true division, floor division, modulo</td></tr>
+          <tr><td>5</td><td><code>+</code>, <code>-</code></td><td>Addition and subtraction</td></tr>
+          <tr><td>6</td><td><code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>in</code>, <code>is</code></td><td>Chainable comparisons (<code>0 &lt;= x &lt; 10</code>)</td></tr>
+          <tr><td>7</td><td><code>not</code> → <code>and</code> → <code>or</code></td><td>Short-circuit Boolean operators</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- PANEL 2: f-strings & pathlib -->
+    <section id="panel-strings" class="ref-panel prose" role="tabpanel" aria-labelledby="tab-strings" hidden>
+      <h2>Essential <code>f-string</code> Format Specifiers</h2>
+      <table>
+        <thead>
+          <tr><th>Expression</th><th>Output</th><th>Meaning</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>f"&#123;18000:,&#125;"</code></td><td><code>"18,000"</code></td><td>Thousands comma separator</td></tr>
+          <tr><td><code>f"&#123;3.14159:.2f&#125;"</code></td><td><code>"3.14"</code></td><td>Fixed 2 decimal places</td></tr>
+          <tr><td><code>f"&#123;0.875:.1%&#125;"</code></td><td><code>"87.5%"</code></td><td>Percentage with 1 decimal</td></tr>
+          <tr><td><code>f"&#123;'Hana':&lt;10&#125;|"</code></td><td><code>"Hana      |"</code></td><td>Left-align width 10</td></tr>
+          <tr><td><code>f"&#123;42:&gt;5&#125;"</code></td><td><code>"   42"</code></td><td>Right-align width 5</td></tr>
+          <tr><td><code>f"&#123;7:03d&#125;"</code></td><td><code>"007"</code></td><td>Zero-pad integer to width 3</td></tr>
+          <tr><td><code>f"&#123;total=&#125;"</code></td><td><code>"total=27800"</code></td><td>Quick debug print (name + value)</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Modern File I/O With <code>pathlib.Path</code></h2>
+      <table>
+        <thead>
+          <tr><th>Task</th><th>Modern Python 3.14 Idiom</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Build cross-platform path</td><td><code>p = Path("data") / "tasks.json"</code></td></tr>
+          <tr><td>Read UTF-8 text safely</td><td><code>text = p.read_text(encoding="utf-8")</code></td></tr>
+          <tr><td>Write UTF-8 text safely</td><td><code>p.write_text(content, encoding="utf-8")</code></td></tr>
+          <tr><td>Stream lines lazily</td><td><code>with p.open(encoding="utf-8") as f: ...</code></td></tr>
+          <tr><td>Create parent folders</td><td><code>p.parent.mkdir(parents=True, exist_ok=True)</code></td></tr>
+          <tr><td>Check file exists</td><td><code>p.is_file()</code></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- PANEL 3: Big-O -->
+    <section id="panel-bigo" class="ref-panel prose" role="tabpanel" aria-labelledby="tab-bigo" hidden>
+      <h2>Python Built-In Collection Complexities (CPython)</h2>
+      <table>
+        <thead>
+          <tr><th>Container</th><th>Operation</th><th>Typical Cost</th><th>Caveat</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>list</code></td><td>Index <code>a[i]</code>, <code>append()</code>, <code>pop()</code></td><td><code>O(1)</code></td><td><code>append</code> is amortized O(1) due to resizing</td></tr>
+          <tr><td><code>list</code></td><td><code>insert(0, x)</code>, <code>pop(0)</code>, <code>x in a</code></td><td><code>O(n)</code></td><td>Shifts every remaining element</td></tr>
+          <tr><td><code>list</code></td><td><code>sort()</code> / <code>sorted()</code></td><td><code>O(n log n)</code></td><td>Timsort; nearly O(n) on already-sorted runs</td></tr>
+          <tr><td><code>collections.deque</code></td><td><code>append</code>, <code>appendleft</code>, <code>pop</code>, <code>popleft</code></td><td><code>O(1)</code></td><td>Middle indexing <code>d[k]</code> is O(n)</td></tr>
+          <tr><td><code>dict</code> / <code>set</code></td><td>Lookup, insert, delete, <code>k in d</code></td><td>Expected <code>O(1)</code></td><td>Requires stable hashable keys; worst-case O(n) on collisions</td></tr>
+          <tr><td><code>heapq</code></td><td><code>heappush</code>, <code>heappop</code></td><td><code>O(log n)</code></td><td>Peek min <code>heap[0]</code> is O(1); use tie-breaker tuples!</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- PANEL 4: Windows Commands -->
+    <section id="panel-commands" class="ref-panel prose" role="tabpanel" aria-labelledby="tab-commands" hidden>
+      <h2>Windows PowerShell Local Workflow (<code>uv</code>)</h2>
+      <table>
+        <thead>
+          <tr><th>Goal</th><th>PowerShell Command</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Initialize a new Python 3.14 project</td><td><code>uv init --python 3.14</code></td></tr>
+          <tr><td>Install dev tools (pytest, ruff, pyright)</td><td><code>uv add --dev pytest ruff pyright</code></td></tr>
+          <tr><td>Run any script cleanly</td><td><code>uv run python app.py</code></td></tr>
+          <tr><td>Run tests quietly / verbosely</td><td><code>uv run pytest</code> / <code>uv run pytest -v</code></td></tr>
+          <tr><td>Run one specific test file or filter</td><td><code>uv run pytest -k "overtime"</code></td></tr>
+          <tr><td>Lint &amp; auto-format (≤78 chars)</td><td><code>uv run ruff check .</code> &amp; <code>uv run ruff format .</code></td></tr>
+          <tr><td>Static type check</td><td><code>uv run pyright</code></td></tr>
+          <tr><td>Full library verification</td><td><code>uv run python scripts/verify.py</code></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <script is:inline>
+    (() => {
+      const tabs = document.querySelectorAll('.ref-tab-btn[role="tab"]');
+      const panels = document.querySelectorAll('.ref-panel[role="tabpanel"]');
+
+      tabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const targetId = tab.getAttribute('aria-controls');
+          tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+          panels.forEach((p) => {
+            p.hidden = p.id !== targetId;
+          });
+        });
+      });
+    })();
+  </script>
+</BaseLayout>

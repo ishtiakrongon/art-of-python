@@ -1,0 +1,106 @@
+---
+title: "Module 3: Lists, Tuples, Slicing & Comprehensions"
+subtitle: "Indexing, negative steps, mutating .sort() vs pure sorted(), tuple unpacking, list comprehensions, and safe shallow copies."
+moduleId: "F101-M03"
+moduleNumber: 3
+section: "guide"
+readingTime: "10 min read"
+pythonVersion: "Python 3.14+"
+description: "Crisp refresher on Python 3.14+ lists vs tuples, [start:stop:step] slicing, sort() vs sorted(), starred unpacking, list comprehensions, and aliasing traps."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## 1. Lists vs. Tuples — Mutability & Intent
+
+Both `list` and `tuple` store ordered sequences, but they communicate different engineering intent:
+- **`list` (`list[int]`)**: **Mutable**, resizable, typically **homogeneous** (all items share one kind, such as room prices or log lines).
+- **`tuple` (`tuple[str, int]`)**: **Immutable** fixed-structure record (such as `(name, score)` or `(lat, lon)`), safe to pass around without defensive copying and usable as dictionary keys when its items are immutable.
+
+---
+
+## 2. Indexing & Slicing (`[start:stop:step]`)
+
+Python indexes from **`0`** at the left and **`-1`** at the right. Slices use a **half-open** interval `[start, stop)`: `start` is included, `stop` is excluded, so `len(seq[a:b]) == b - a` (for valid non-negative bounds).
+
+<CodeFile
+  src="fundamentals-101/m03/examples.py"
+  region="indexing-slicing"
+  title="indexing_slicing.py"
+/>
+
+- **Slicing never raises `IndexError`:** `floors[2:99]` safely stops at the end of the list, whereas direct indexing `floors[99]` crashes.
+- **Slicing always returns a new shallow list** (or tuple/string of the same type).
+- **Negative step:** `floors[::-1]` walks backward from the last item to the first. When `step < 0`, `start` must lie to the *right* of `stop` (e.g., `floors[4:1:-1]`).
+
+---
+
+## 3. Mutating `.sort()` vs. Pure `sorted()` & Copying
+
+Knowing whether an operation **mutates in place** or **returns a new sequence** prevents some of Python's most common bugs:
+
+<CodeFile
+  src="fundamentals-101/m03/examples.py"
+  region="sort-vs-sorted"
+  title="sort_vs_sorted.py"
+/>
+
+- **`.sort()` mutates the list and returns `None`.** It works only on lists.
+- **`sorted(iterable)` returns a brand-new `list`** without touching the input—and works on *any* iterable (tuples, sets, strings, dicts).
+- **Custom sort keys:** Pass `key=lambda item: (-item[1], item[0])` to sort by secondary criteria cleanly. Python's **Timsort** is **stable**, meaning equal keys preserve their original relative order.
+- **Aliasing vs. Shallow Copy:** Writing `b = a` creates an *alias* pointing to the exact same list; mutating `b` mutates `a`. Use **`a.copy()`** (or `list(a)`) to copy the outer list. Remember that `.copy()` is *shallow*—nested mutable objects inside are still shared (use `copy.deepcopy()` if you need independent nested copies).
+
+<Callout kind="mistake" title="Never Write result = items.sort()">
+  Because <code>list.sort()</code> returns <code>None</code> to signal in-place mutation, writing <code>ordered = prices.sort()</code> binds <code>ordered</code> to <code>None</code>! Use <code>ordered = sorted(prices)</code> whenever you want a sorted copy.
+</Callout>
+
+---
+
+## 4. Tuple Unpacking, Starred Targets & List Comprehensions
+
+Unpacking turns positional tuples into readable named variables in a single line—and the starred target (`*rest`) captures zero or more middle/trailing elements into a `list`.
+
+<CodeFile
+  src="fundamentals-101/m03/examples.py"
+  region="unpacking-tuples"
+  title="unpacking_tuples.py"
+/>
+
+- **Swap without a temp variable:** `left, right = right, left`.
+- **Single-element tuple syntax:** The **comma**, not the parentheses, makes a tuple: `(42,)` is a `tuple[int]`, while `(42)` is just the integer `42`.
+
+List comprehensions express **map + filter** pipelines compactly and run faster than manual `.append()` loops:
+
+<CodeFile
+  src="fundamentals-101/m03/examples.py"
+  region="comprehensions-copies"
+  title="comprehensions_and_grids.py"
+/>
+
+<Callout kind="mistake" title="The Shared-Row Grid Trap: [[0] * 3] * 2">
+  Writing <code>bad = [[0] * 3] * 2</code> duplicates the <em>reference</em> to the same inner list twice—setting <code>bad[0][1] = 9</code> silently turns <code>bad[1][1]</code> into <code>9</code> too! Always build nested lists with a comprehension: <code>[[0] * 3 for _ in range(2)]</code>.
+</Callout>
+
+<Callout kind="engineering-note" title="Readability Rule for Comprehensions">
+  If a comprehension needs more than two clauses, complex branching, or side effects (like printing or logging), replace it with a plain <code>for</code> loop. Clarity always outranks clever one-liners.
+</Callout>
+
+---
+
+## Quick-Reference Summary
+
+| Operation | Example | Returns / Effect | Watch Out |
+| :--- | :--- | :--- | :--- |
+| Negative index | `xs[-1]` | Last element | Raises `IndexError` on empty list |
+| Slice | `xs[1:4]` | New shallow list (`stop` excluded) | Never raises `IndexError` out of bounds |
+| Reverse copy | `xs[::-1]` | New reversed list | Original `xs` is untouched |
+| In-place sort | `xs.sort()` | Mutates `xs`, returns **`None`** | Never assign `y = xs.sort()` |
+| Pure sort | `sorted(xs)` | New sorted `list` | Works on tuples, sets, any iterable |
+| 1-tuple | `(42,)` | `tuple[int]` | `(42)` without comma is `int` |
+| Starred unpack | `a, *mid, z = seq` | `mid` is always a `list` | Only one `*` target allowed per unpack |
+| Safe copy | `xs.copy()` | New outer list (shallow) | Inner mutable lists are still shared |
+
+<Callout kind="checkpoint" title="Ready to Drill Sequences & Comprehensions?">
+  Continue to <a href="/fundamentals-101/module-03/exercises/"><strong>Module 3 Exercises</strong></a> to trace negative slices, fix list-mutation bugs, and implement sliding-window and top-K algorithms.
+</Callout>

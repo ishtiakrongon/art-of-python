@@ -1,0 +1,154 @@
+---
+title: "Module 2 Exercises"
+subtitle: "Six problems covering control-flow tracing, truthiness traps, loop debugging, match/case routing, and bounded while loops."
+moduleId: "F101-M02"
+moduleNumber: 2
+section: "exercises"
+readingTime: "25–35 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice tracing chained comparisons and loop-else, diagnosing infinite while loops, building a match/case command evaluator, run-length encoding, and bounded Collatz iteration."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Trace and write your answers locally **before** opening the Solutions page.
+
+---
+
+### Exercise 1 — Predict Output: Chained Comparisons, `continue` & Loop-`else` <DifficultyBadge level="easy" />
+
+Without running Python, predict the **exact output** of this script:
+
+```python title="trace_m02_ex1.py"
+readings = [5, 12, 0, 18, 25]
+total = 0
+
+for idx, value in enumerate(readings, start=1):
+    if value == 0:
+        continue
+    if 10 <= value <= 20:
+        total += value
+        print(f"#{idx}: added {value}")
+    if value > 20:
+        print(f"#{idx}: stop")
+        break
+else:
+    print("completed")
+
+print(f"total={total}")
+```
+
+<Hint label="Hint — Does the else block run?">
+  Track whether <code>value &gt; 20</code> triggers <code>break</code>. Remember: a loop's <code>else:</code> clause only runs when the loop finishes <em>without</em> breaking.
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Truthiness Traps & `zip(..., strict=True)` <DifficultyBadge level="easy" />
+
+Answer each question briefly and concretely:
+
+1. Why does `if role == "admin" or "staff":` grant access to `"guest"`? Write the corrected check.
+2. Suppose `discount: int | None` can be `None` (no discount configured) or `0` (explicitly `0%` discount). Why is `if discount:` buggy, and how should you write the check instead?
+3. What happens if you call `zip(["A", "B", "C"], [101, 102])` without `strict=True`, and why is `strict=True` safer in backend scripts?
+
+<Hint label="Hint — Check operator precedence on #1">
+  <code>==</code> binds tighter than <code>or</code>, so Python evaluates <code>(role == "admin") or "staff"</code>. What is the truthiness of a non-empty string?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: The Infinite `while` Loop & Unreachable `elif` <DifficultyBadge level="medium" />
+
+Both functions below contain classic control-flow bugs:
+- `count_valid_retries` is supposed to count how many positive entries in `attempts` are `<= max_allowed`, but it **hangs forever** on `[0, 3, -1, 5, 6]` and miscounts boundary values equal to `max_allowed`.
+- `classify_latency_ms` is supposed to return `"fast"` (`< 50`), `"normal"` (`50` to `199`), or `"slow"` (`>= 200`), but `"fast"` is **never** returned.
+
+Spot every bug and write the repaired versions:
+
+```python title="buggy_control_flow.py"
+def count_valid_retries(attempts: list[int], max_allowed: int) -> int:
+    idx = 0
+    counted = 0
+    while idx < len(attempts):
+        value = attempts[idx]
+        if value <= 0:
+            continue
+        if value < max_allowed:
+            counted += 1
+        idx += 1
+    return counted
+
+
+def classify_latency_ms(ms: int) -> str:
+    if ms < 200:
+        return "normal"
+    elif ms < 50:
+        return "fast"
+    else:
+        return "slow"
+```
+
+<Hint label="Hint 1 — Trace idx when value == 0">
+  When <code>attempts[0]</code> is <code>0</code>, <code>continue</code> jumps straight back to <code>while idx &lt; len(attempts)</code> without ever executing <code>idx += 1</code>!
+</Hint>
+
+<Hint label="Hint 2 — Check branch order">
+  If <code>ms = 20</code>, is <code>20 &lt; 200</code> already <code>True</code>? Order overlapping thresholds from narrowest to broadest.
+</Hint>
+
+---
+
+### Exercise 4 — Programming Challenge: Command Router with `match`/`case` (`evaluate_command`) <DifficultyBadge level="medium" />
+
+Write a typed function `evaluate_command(tokens: list[str]) -> str` using Python's structural **`match`/`case`** statement:
+
+- `["ping"]` → `"PONG"`
+- `["echo", *words]` → `" ".join(words)` if at least one word is provided, otherwise `"EMPTY"`
+- `["add", raw_a, raw_b]` → return `str(a + b)` when both tokens are valid base-10 integers (supporting optional leading `+` or `-`, like `"-5"`), otherwise `"INVALID_ARGS"`
+- `["quit"]` or `["exit"]` → `"BYE"`
+- Anything else → `"UNKNOWN"`
+
+<Hint label="Hint — Write a tiny integer-parsing helper">
+  Check whether a stripped string (minus an optional leading <code>"+"</code> or <code>"-"</code>) satisfies <code>body.isdigit()</code> before calling <code>int(...)</code>. Combine <code>case ["quit"] | ["exit"]:</code> with an OR-pattern.
+</Hint>
+
+---
+
+### Exercise 5 — Programming Challenge: Run-Length Encoding (`run_length_encode`) <DifficultyBadge level="hard" />
+
+Write a typed function `run_length_encode(text: str) -> list[tuple[str, int]]` that compresses consecutive identical characters into `(char, count)` tuples using a single `for` loop:
+
+- `""` → `[]`
+- `"x"` → `[("x", 1)]`
+- `"aaabbc"` → `[("a", 3), ("b", 2), ("c", 1)]`
+- `"abba"` → `[("a", 1), ("b", 2), ("a", 1)]` (runs are **adjacent** only—do not merge separated `'a'`s!)
+
+<Hint label="Hint — Don't forget the final run">
+  Initialize <code>current_char = text[0]</code> and <code>run_length = 1</code> after guarding the empty string. Inside the loop over <code>text[1:]</code>, flush <code>(current_char, run_length)</code> whenever the character changes—and remember to append the final run after the loop finishes!
+</Hint>
+
+---
+
+### Exercise 6 — Programming Challenge: Bounded Collatz Steps (`collatz_steps`) <DifficultyBadge level="hard" />
+
+The Collatz sequence repeatedly transforms a positive integer `n`:
+- If `n` is even: `n = n // 2`
+- If `n` is odd: `n = 3 * n + 1`
+
+Write a typed function `collatz_steps(n: int, max_steps: int = 1000) -> int | None`:
+1. Raise `ValueError` if `n <= 0` or `max_steps < 0`.
+2. Return the exact number of steps needed to reach `1` (`collatz_steps(1) == 0`, `collatz_steps(6) == 8`).
+3. To guard against runaway loops, if `1` is not reached within `max_steps`, stop and return **`None`** (for example, `collatz_steps(27, max_steps=10)` returns `None`, while `collatz_steps(27, max_steps=200)` returns `111`).
+
+<Hint label="Hint — Check the step cap inside the while loop">
+  Loop <code>while current != 1:</code>. At the top of each iteration, check <code>if steps &gt;= max_steps: return None</code> before applying the Collatz update and incrementing <code>steps</code>.
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Verify Your Solutions">
+  Review the annotated solutions and edge-case tests in <a href="/fundamentals-101/module-02/solutions/"><strong>Module 2 Solutions</strong></a>.
+</Callout>

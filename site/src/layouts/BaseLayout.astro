@@ -1,7 +1,5 @@
 ---
-import '@fontsource-variable/plus-jakarta-sans';
-import '@fontsource-variable/inter';
-import '@fontsource-variable/jetbrains-mono';
+import { Font } from 'astro:assets';
 import '@/styles/tokens.css';
 import '@/styles/typography.css';
 import '@/styles/layout.css';
@@ -18,13 +16,33 @@ interface Props {
 
 const {
   title,
-  description = 'The Art of Python — A quiet, publication-grade digital textbook library for Python backend engineers.',
+  description = 'The Art of Python — From Rookie Python Explorer to Mastering Python Backend Engineering. Pure-reading digital textbooks for local VS Code mastery.',
   bookLabel,
   bookHref,
   hasSidebar = false,
 } = Astro.props;
 
 const fullTitle = title.includes('The Art of Python') ? title : `${title} — The Art of Python`;
+const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
+
+const NAV_ITEMS = [
+  { label: 'Home', href: '/', match: (p: string) => p === '/' },
+  {
+    label: 'Fundamentals 101',
+    href: '/fundamentals-101/',
+    match: (p: string) => p.startsWith('/fundamentals-101'),
+  },
+  {
+    label: 'Exercises',
+    href: '/exercises/',
+    match: (p: string) => p.startsWith('/exercises'),
+  },
+  {
+    label: 'Reference',
+    href: '/reference/',
+    match: (p: string) => p.startsWith('/reference'),
+  },
+];
 ---
 
 <!doctype html>
@@ -33,6 +51,9 @@ const fullTitle = title.includes('The Art of Python') ? title : `${title} — Th
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <Font cssVariable="--font-jakarta" preload />
+    <Font cssVariable="--font-inter" preload />
+    <Font cssVariable="--font-jbmono" />
     <script is:inline>
       (() => {
         const meta = document.querySelector('meta[name="color-scheme"]');
@@ -78,14 +99,27 @@ const fullTitle = title.includes('The Art of Python') ? title : `${title} — Th
                 <line x1="3" y1="12" x2="21" y2="12" />
                 <line x1="3" y1="18" x2="21" y2="18" />
               </svg>
-              <span class="btn-label">Chapters</span>
+              <span class="btn-label">Menu</span>
             </button>
           )}
           <a class="brand-link" href="/">
             <span class="brand-mark" aria-hidden="true">Py</span>
             <span>The Art of Python</span>
           </a>
-          {bookLabel && bookHref && (
+
+          <nav class="primary-nav" aria-label="Primary navigation">
+            {NAV_ITEMS.map((item) => (
+              <a
+                class="primary-nav-link"
+                href={item.href}
+                aria-current={item.match(path) ? 'page' : undefined}
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
+
+          {bookLabel && bookHref && path.startsWith('/book-') && (
             <>
               <span class="header-sep" aria-hidden="true">/</span>
               <a class="header-nav-link header-book-crumb" href={bookHref}>
@@ -144,6 +178,19 @@ const fullTitle = title.includes('The Art of Python') ? title : `${title} — Th
           </button>
         </div>
       </div>
+
+      <!-- Compact sub-nav strip for narrow mobile/split viewports -->
+      <nav class="mobile-primary-strip" aria-label="Quick navigation">
+        {NAV_ITEMS.map((item) => (
+          <a
+            class="mobile-strip-link"
+            href={item.href}
+            aria-current={item.match(path) ? 'page' : undefined}
+          >
+            {item.label}
+          </a>
+        ))}
+      </nav>
     </header>
 
     <slot />
@@ -207,7 +254,6 @@ const fullTitle = title.includes('The Art of Python') ? title : `${title} — Th
           }
         });
 
-        // Focus mode toggle
         const focusBtn = document.getElementById('focus-toggle-btn');
         focusBtn?.addEventListener('click', () => {
           const next = document.documentElement.dataset.focus !== 'true';
@@ -217,7 +263,6 @@ const fullTitle = title.includes('The Art of Python') ? title : `${title} — Th
           } catch {}
         });
 
-        // Pagefind Search Dialog
         const searchDialog = document.getElementById('search-dialog');
         const searchOpen = document.getElementById('search-open-btn');
         const searchClose = document.getElementById('search-close-btn');

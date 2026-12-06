@@ -1,0 +1,161 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import { FUNDAMENTALS_MODULES } from '@/data/fundamentals';
+import { getBook } from '@/data/books';
+
+const book1 = getBook('book-01');
+
+interface ExerciseCard {
+  track: 'fundamentals-101' | 'book-01';
+  trackLabel: string;
+  code: string;
+  title: string;
+  summary: string;
+  difficulties: ('easy' | 'medium' | 'hard')[];
+  exercisesHref: string;
+  solutionsHref: string;
+}
+
+const cards: ExerciseCard[] = [
+  ...FUNDAMENTALS_MODULES.map((m) => ({
+    track: 'fundamentals-101' as const,
+    trackLabel: 'Fundamentals 101',
+    code: m.id,
+    title: `Module ${m.number}: ${m.title}`,
+    summary: `6 Malik-style exercises (2 Easy, 2 Medium, 2 Hard) covering ${m.topics.join(', ')}.`,
+    difficulties: ['easy', 'medium', 'hard'] as ('easy' | 'medium' | 'hard')[],
+    exercisesHref: `/fundamentals-101/${m.slug}/exercises/`,
+    solutionsHref: `/fundamentals-101/${m.slug}/solutions/`,
+  })),
+  ...book1.chapters
+    .filter((c) => c.status === 'published')
+    .map((c) => {
+      const diffs: ('easy' | 'medium' | 'hard')[] =
+        c.number <= 5
+          ? ['easy', 'medium', 'hard']
+          : c.number <= 15
+            ? ['medium', 'hard']
+            : ['hard'];
+      return {
+        track: 'book-01' as const,
+        trackLabel: 'Book I · OOP',
+        code: c.id,
+        title: `Chapter ${c.number}: ${c.title}`,
+        summary: `Tracing, bug hunts, implementation & design challenges tied to "${c.project}".`,
+        difficulties: diffs,
+        exercisesHref: `/book-01/${c.slug}/exercises/`,
+        solutionsHref: `/book-01/${c.slug}/solutions/`,
+      };
+    }),
+];
+---
+
+<BaseLayout
+  title="Exercises Hub"
+  description="Browse all Python 3.14+ practice exercises across Fundamentals 101 and Book I, filterable by track and difficulty level."
+>
+  <main id="main-content" class="hub-container" data-pagefind-body>
+    <header class="hub-header">
+      <div class="chapter-kicker">Practice Directory · {cards.length} Exercise Sets</div>
+      <h1 class="chapter-title">Exercises Hub</h1>
+      <p class="chapter-subtitle" style="margin-bottom: 0;">
+        Every exercise is designed to be solved manually in VS Code with <code>pytest</code>.
+        Filter by track or difficulty below—solutions always stay on a separate page until you are ready.
+      </p>
+    </header>
+
+    <div class="filter-bar" role="region" aria-label="Filter exercise sets" data-pagefind-ignore>
+      <div class="filter-group" data-filter-group="track">
+        <span class="filter-label">Track:</span>
+        <button type="button" class="filter-pill" data-filter="track" data-value="all" aria-pressed="true">
+          All ({cards.length})
+        </button>
+        <button type="button" class="filter-pill" data-filter="track" data-value="fundamentals-101" aria-pressed="false">
+          Fundamentals 101 ({FUNDAMENTALS_MODULES.length})
+        </button>
+        <button type="button" class="filter-pill" data-filter="track" data-value="book-01" aria-pressed="false">
+          Book I: OOP ({book1.chapters.length})
+        </button>
+      </div>
+
+      <div class="filter-group" data-filter-group="difficulty">
+        <span class="filter-label">Difficulty:</span>
+        <button type="button" class="filter-pill" data-filter="difficulty" data-value="all" aria-pressed="true">
+          Any
+        </button>
+        <button type="button" class="filter-pill" data-filter="difficulty" data-value="easy" aria-pressed="false">
+          Easy
+        </button>
+        <button type="button" class="filter-pill" data-filter="difficulty" data-value="medium" aria-pressed="false">
+          Medium
+        </button>
+        <button type="button" class="filter-pill" data-filter="difficulty" data-value="hard" aria-pressed="false">
+          Hard
+        </button>
+      </div>
+    </div>
+
+    <div class="exercise-hub-grid" id="exercise-hub-grid">
+      {cards.map((card) => (
+        <article
+          class="exercise-hub-card"
+          data-track={card.track}
+          data-difficulties={card.difficulties.join(',')}
+        >
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem;">
+            <span class="syllabus-ch-badge">{card.code}</span>
+            <span style="font-family:var(--font-display); font-size:0.75rem; font-weight:750; color:var(--ink-subtle);">
+              {card.trackLabel}
+            </span>
+          </div>
+          <h3>{card.title}</h3>
+          <p>{card.summary}</p>
+          <div style="display:flex; flex-wrap:wrap; gap:0.3rem; margin-top:0.15rem;">
+            {card.difficulties.map((lvl) => (
+              <span style="margin-left:-0.5rem;">
+                <DifficultyBadge level={lvl} />
+              </span>
+            ))}
+          </div>
+          <div class="exercise-card-links">
+            <a href={card.exercisesHref}>Open Exercises →</a>
+            <a href={card.solutionsHref} style="color:var(--ink-muted); font-weight:650;">
+              Solutions
+            </a>
+          </div>
+        </article>
+      ))}
+    </div>
+  </main>
+
+  <script is:inline>
+    (() => {
+      const state = { track: 'all', difficulty: 'all' };
+      const buttons = document.querySelectorAll('.filter-pill[data-filter]');
+      const cards = document.querySelectorAll('#exercise-hub-grid .exercise-hub-card');
+
+      function applyFilters() {
+        cards.forEach((card) => {
+          const trackOk = state.track === 'all' || card.dataset.track === state.track;
+          const diffs = (card.dataset.difficulties || '').split(',');
+          const diffOk = state.difficulty === 'all' || diffs.includes(state.difficulty);
+          card.hidden = !(trackOk && diffOk);
+        });
+      }
+
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const group = btn.dataset.filter;
+          const value = btn.dataset.value;
+          if (!group || !value) return;
+          state[group] = value;
+          document
+            .querySelectorAll(`.filter-pill[data-filter="${group}"]`)
+            .forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+          applyFilters();
+        });
+      });
+    })();
+  </script>
+</BaseLayout>

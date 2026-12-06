@@ -1,0 +1,133 @@
+---
+title: "Module 3 Exercises"
+subtitle: "Six exercises covering slicing traces, mutability traps, in-loop deletion bugs, deduplication, sliding windows, and tie-broken sorting."
+moduleId: "F101-M03"
+moduleNumber: 3
+section: "exercises"
+readingTime: "25–35 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice Python 3.14+ slicing steps, sort() vs sorted(), tuple immutability nuances, safe grid construction, stable deduplication, moving averages, and top-K ranking."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Solve each problem locally in VS Code **before** checking the Solutions page.
+
+---
+
+### Exercise 1 — Predict Output: Slicing, Negative Steps & Starred Unpacking <DifficultyBadge level="easy" />
+
+Without running Python, predict the **exact output** of the four `print()` statements:
+
+```python title="trace_m03_ex1.py"
+letters = ["a", "b", "c", "d", "e", "f"]
+
+print(letters[1:4], letters[-2:])
+print(letters[4:100])
+print(letters[::-2])
+
+head, *middle, tail = letters
+print(head, middle, tail)
+```
+
+<Hint label="Hint — Trace negative step from the right end">
+  <code>letters[::-2]</code> starts at the last element (<code>"f"</code>) and steps backward by <code>2</code> indices each time: <code>-1</code>, <code>-3</code>, <code>-5</code>.
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: `.sort()` vs. `sorted()` & Tuple Immutability <DifficultyBadge level="easy" />
+
+Answer all three questions concisely:
+
+1. Why does `ranked = scores.sort(); print(ranked[0])` crash with `TypeError: 'NoneType' object is not subscriptable`?
+2. What is the difference between `x = (99)` and `y = (99,)`?
+3. A tuple is immutable, yet the snippet below runs **without raising `TypeError`**. Why?
+   ```python
+   record = (["Tokyo"], 2026)
+   record[0].append("Kyoto")
+   ```
+
+<Hint label="Hint — Think about references inside tuples">
+  In #3, did we rebind slot <code>record[0]</code> to a different object, or did we mutate the <code>list</code> object that slot <code>0</code> already points to?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Mutating While Iterating & Shared Grid Rows <DifficultyBadge level="medium" />
+
+Both functions below contain infamous Python list bugs:
+- `keep_odd_numbers([2, 4, 5, 6, 8, 9])` returns `[4, 5, 8, 9]` instead of `[5, 9]` (and mutates the caller's list!).
+- `make_zero_grid(3, 2)` creates a grid where setting `grid[0][0] = 7` changes **all three rows** to `[7, 0]`.
+
+Explain both failures and write clean, non-mutating fixes:
+
+```python title="buggy_lists.py"
+def keep_odd_numbers(nums: list[int]) -> list[int]:
+    for n in nums:
+        if n % 2 == 0:
+            nums.remove(n)
+    return nums
+
+
+def make_zero_grid(rows: int, cols: int) -> list[list[int]]:
+    return [[0] * cols] * rows
+```
+
+<Hint label="Hint — Watch what happens to indices during remove()">
+  When <code>nums.remove(2)</code> deletes index <code>0</code>, the list shifts left so <code>4</code> moves into index <code>0</code>—and the <code>for</code> iterator immediately advances to index <code>1</code>, skipping <code>4</code> completely! A list comprehension avoids mutating while iterating.
+</Hint>
+
+---
+
+### Exercise 4 — Programming Challenge: Stable Deduplication (`deduplicate_preserve_order`) <DifficultyBadge level="medium" />
+
+Write a typed function `deduplicate_preserve_order(items: list[str]) -> list[str]`:
+- Return a **new** list containing only the **first** occurrence of each string in original order.
+- Do **not** mutate `items`.
+- Example: `["py", "sql", "py", "http", "sql", "json"]` → `["py", "sql", "http", "json"]`.
+- Empty input `[]` → `[]`.
+
+<Hint label="Hint — Keep a companion set of seen items">
+  Track already-emitted strings in a <code>seen: set[str] = set()</code> while appending new items to <code>unique</code>. (Why is checking <code>item not in seen</code> much faster than <code>item not in unique</code>? You will explore hash-table complexity further in Module 4!)
+</Hint>
+
+---
+
+### Exercise 5 — Programming Challenge: Sliding Window Averages (`moving_averages`) <DifficultyBadge level="hard" />
+
+Write a typed function `moving_averages(readings: list[float], window: int) -> list[float]`:
+1. Raise `ValueError` if `window <= 0`.
+2. Return `[]` if `window > len(readings)`.
+3. For each contiguous slice of length `window`, compute its average rounded to 2 decimal places (`round(avg, 2)`).
+4. Examples:
+   - `moving_averages([10.0, 20.0, 30.0, 40.0], 2)` → `[15.0, 25.0, 35.0]`
+   - `moving_averages([1.0, 2.0, 4.0], 3)` → `[2.33]`
+   - `moving_averages([5.0, 6.0], 4)` → `[]`
+
+<Hint label="Hint — Bonus: aim for O(n) time">
+  A slice comprehension like <code>[round(sum(readings[i : i + window]) / window, 2) ...]</code> works in <code>O(n * window)</code>. For <code>O(n)</code>, compute the initial <code>window_sum = sum(readings[:window])</code>, then slide by adding <code>readings[idx]</code> and subtracting <code>readings[idx - window]</code>!
+</Hint>
+
+---
+
+### Exercise 6 — Programming Challenge: Leaderboard Top-K Tie-Break (`top_k_scores`) <DifficultyBadge level="hard" />
+
+Write a typed function `top_k_scores(entries: list[tuple[str, int]], k: int) -> list[tuple[str, int]]`:
+1. Each tuple is `(player_name, score)`.
+2. Raise `ValueError` if `k < 0`. Return `[]` if `k == 0`.
+3. Do **not** mutate `entries`.
+4. Return the top `k` entries sorted by **score descending**, breaking ties by **player name ascending** (alphabetical A → Z). If `k > len(entries)`, return all entries in ranked order.
+5. Example: `[("Kenji", 80), ("Aoi", 95), ("Hana", 80), ("Ren", 95)]` with `k = 3` → `[("Aoi", 95), ("Ren", 95), ("Hana", 80)]`.
+
+<Hint label="Hint — Negate the numeric score in the sort key">
+  You cannot pass <code>reverse=True</code> for both criteria when score goes descending and name goes ascending. Instead, sort ascending with <code>key=lambda item: (-item[1], item[0])</code> and slice <code>[:k]</code>!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Check the Reference Solutions">
+  Compare your answers, complexity choices, and edge cases in <a href="/fundamentals-101/module-03/solutions/"><strong>Module 3 Solutions</strong></a>.
+</Callout>

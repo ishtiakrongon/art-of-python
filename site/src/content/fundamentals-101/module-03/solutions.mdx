@@ -1,0 +1,93 @@
+---
+title: "Module 3 Solutions"
+subtitle: "Verified outputs, bug explanations, and annotated Python 3.14+ code for all six Module 3 exercises."
+moduleId: "F101-M03"
+moduleNumber: 3
+section: "solutions"
+readingTime: "9 min review"
+pythonVersion: "Python 3.14+"
+description: "Annotated Python 3.14+ solutions for Module 3: slicing trace, sort vs sorted concepts, list mutation bug fixes, stable deduplication, O(n) moving averages, and top-K tie-break ranking."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Check Immutability of Caller Inputs">
+  A great habit in Python functions: unless a function's contract explicitly promises in-place mutation, never modify a list passed in by the caller.
+</Callout>
+
+---
+
+### Solution 1 — Slicing, Negative Steps & Starred Unpacking
+
+**Exact output:**
+
+```text frame="terminal"
+['b', 'c', 'd'] ['e', 'f']
+['e', 'f']
+['f', 'd', 'b']
+a ['b', 'c', 'd', 'e'] f
+```
+
+**Why:**
+- `letters[1:4]` includes indices `1, 2, 3` (`stop = 4` is excluded); `letters[-2:]` starts 2 from the end and runs to the end.
+- `letters[4:100]` clamps cleanly to the end of the list without raising `IndexError`.
+- `letters[::-2]` starts at `"f"` and steps backward by 2 (`"f"`, `"d"`, `"b"`).
+- Starred unpacking binds `head = "a"`, `tail = "f"`, and collects all middle items into a `list` (`["b", "c", "d", "e"]`).
+
+---
+
+### Solution 2 — `.sort()` vs. `sorted()` & Tuple Immutability
+
+1. **`scores.sort()` returns `None`:** It sorts `scores` in place, so `ranked` becomes `None`, and indexing `None[0]` raises `TypeError`. Use `ranked = sorted(scores)` instead.
+2. **`(99)` vs `(99,)`:** `(99)` is simply the `int` `99` wrapped in grouping parentheses. The trailing comma in `(99,)` constructs a 1-element `tuple[int]`.
+3. **Tuple holding a mutable list:** A tuple's immutability means its **references (slots) cannot be reassigned** (`record[0] = ...` raises `TypeError`). However, mutating a mutable object *referenced* by slot `0` (`record[0].append("Kyoto")`) mutates that inner list without changing which object slot `0` points to.
+
+---
+
+### Solution 3 — Fixed List Filtering & Zero Grid
+
+- Building a new list with a comprehension avoids shifting indices underneath an active `for` iterator and keeps the caller's list untouched.
+- Building each row inside a list comprehension (`[[0] * cols for _ in range(rows)]`) allocates a distinct inner list per row.
+
+<CodeFile
+  src="fundamentals-101/m03/solutions.py"
+  region="ex3-fixed-bugs"
+  title="fixed_lists.py"
+/>
+
+---
+
+### Solution 4 — Stable Deduplication (`deduplicate_preserve_order`)
+
+Pairing a `seen` set (`O(1)` average lookup) with an output `list` gives **`O(n)`** time complexity while preserving first-seen order and leaving `items` unchanged.
+
+<CodeFile
+  src="fundamentals-101/m03/solutions.py"
+  region="ex4-deduplicate"
+  title="deduplicate.py"
+/>
+
+---
+
+### Solution 5 — Sliding Window Averages (`moving_averages`)
+
+Instead of re-summing the entire slice on every step (`O(n * window)`), maintaining a running `window_sum` adds the entering reading and subtracts the leaving reading in **`O(1)`** per step—giving **`O(n)`** overall time!
+
+<CodeFile
+  src="fundamentals-101/m03/solutions.py"
+  region="ex5-moving-averages"
+  title="moving_averages.py"
+/>
+
+---
+
+### Solution 6 — Leaderboard Top-K Tie-Break (`top_k_scores`)
+
+Using `sorted()` keeps `entries` untouched. Because Python compares tuples lexicographically, `key=lambda item: (-item[1], item[0])` orders higher scores first (more negative `-score` sorts earlier) and breaks ties alphabetically by `name` ascending.
+
+<CodeFile
+  src="fundamentals-101/m03/solutions.py"
+  region="ex6-top-k"
+  title="top_k_scores.py"
+/>

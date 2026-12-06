@@ -16,3 +16,10 @@ __pycache__/
 Thumbs.db
 .env
 .env.*
+
+# Local-only reference books & extracted TOC outlines (never push to GitHub)
+references/
+
+# Reference book PDFs (keep local; never commit copyrighted binaries)
+references/*.pdf
+references/*.PDF

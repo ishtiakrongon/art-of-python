@@ -1,0 +1,120 @@
+---
+title: "Files (pathlib), JSON & Exceptions"
+subtitle: "Read and write UTF-8 files safely across platforms with pathlib, round-trip structured JSON, handle specific failures cleanly, and separate ValueError from assert."
+moduleId: "F101-M06"
+moduleNumber: 6
+section: "guide"
+readingTime: "10 min guide"
+pythonVersion: "Python 3.14+"
+description: "Quick refresher on pathlib.Path, UTF-8 text streaming with with-blocks, json load/dump/loads/dumps, try/except/else/finally, ValueError, and assert."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+Real Python services read configuration files, parse JSON payloads, write logs, and recover gracefully when disks or callers misbehave. Modern Python solves filesystem paths with **`pathlib.Path`** and resource cleanup with **`with` context managers**.
+
+---
+
+## 1. Cross-Platform Paths with `pathlib.Path`
+
+Forget `os.path.join` and manual string concatenation (`"data\\" + name`). With `pathlib.Path`, the `/` operator joins path segments cleanly on Windows, macOS, and Linux alike:
+
+<CodeFile
+  src="fundamentals-101/m06/examples.py"
+  region="pathlib_basics"
+  title="m06/examples.py — pathlib.Path & read_text / write_text"
+/>
+
+Handy `Path` properties and methods you will use daily:
+- **Inspection:** `p.name` (`"shift.txt"`), `p.stem` (`"shift"`), `p.suffix` (`".txt"`), `p.parent` (containing folder), `p.exists()`, `p.is_file()`.
+- **Creation:** `p.parent.mkdir(parents=True, exist_ok=True)` creates missing parent folders without crashing if they already exist.
+- **Whole-file I/O:** `p.write_text(..., encoding="utf-8")` and `p.read_text(encoding="utf-8")` open, read/write, and close the file in one line.
+
+<Callout kind="mistake" title="Always Pass encoding='utf-8' Explicitly on Windows">
+  Omitting <code>encoding="utf-8"</code> falls back to the OS locale encoding (such as <code>cp932</code> or <code>cp1252</code> on Windows), causing sudden <code>UnicodeDecodeError</code> or <code>UnicodeEncodeError</code> crashes on characters like <code>¥</code>, emoji, or Japanese text.
+</Callout>
+
+---
+
+## 2. Streaming Large Files Line-by-Line with `with`
+
+`read_text()` loads the entire file into memory at once. For logs or large datasets, **stream line-by-line** inside a `with` block—Python guarantees the file handle closes automatically even if an exception occurs mid-loop:
+
+<CodeFile
+  src="fundamentals-101/m06/examples.py"
+  region="streaming_lines"
+  title="m06/examples.py — streaming with a context manager"
+/>
+
+---
+
+## 3. JSON Round-Trips (`loads`/`dumps` vs. `load`/`dump`)
+
+Remember the **`s`** rule:
+- **`json.dumps(obj)` / `json.loads(text)`** convert to and from a **`str`** in memory.
+- **`json.dump(obj, handle)` / `json.load(handle)`** write to and read from an **open file handle**.
+
+<CodeFile
+  src="fundamentals-101/m06/examples.py"
+  region="json_roundtrip"
+  title="m06/examples.py — UTF-8 JSON persistence"
+/>
+
+Pass `indent=2, ensure_ascii=False` for human-readable UTF-8 files (otherwise `"抹茶ラテ"` gets escaped into `\u62b9\u8336...`).
+
+**Key JSON type caveats:**
+- JSON objects only support **`str` keys**—`{101: "Standard"}` becomes `{"101": "Standard"}` after a round-trip.
+- JSON has no `tuple` or `set`—tuples serialize as JSON arrays and reload as Python `list`s, and `set` raises `TypeError` unless converted first.
+
+---
+
+## 4. Structured Error Handling (`try` / `except` / `else` / `finally`)
+
+Each clause has a distinct job:
+- **`try:`** Keep as small as possible—wrap only the lines expected to fail.
+- **`except SpecificError as exc:`** Catch **only** the exceptions you know how to handle. Chain re-raised errors with `raise ValueError(...) from exc` to preserve the original root cause.
+- **`else:`** Runs **only if `try:` succeeded without raising** (keeps success-path bugs from being accidentally caught).
+- **`finally:`** **Always runs**—whether `try` succeeded, returned early, or raised—making it ideal for cleanup or post-condition checks.
+
+<CodeFile
+  src="fundamentals-101/m06/examples.py"
+  region="exception_clauses"
+  title="m06/examples.py — try / except / else / finally"
+/>
+
+<Callout kind="mistake" title="Never Write a Bare except:">
+  A bare <code>except:</code> catches <strong>everything</strong>, including <code>KeyboardInterrupt</code> (Ctrl+C), <code>SystemExit</code>, and your own typos (<code>NameError</code>). Always name the exact exception type or a tuple such as <code>except (FileNotFoundError, json.JSONDecodeError):</code>.
+</Callout>
+
+---
+
+## 5. Raising `ValueError` vs. Using `assert`
+
+Both stop execution when a condition fails, but they serve **completely different purposes**:
+
+<CodeFile
+  src="fundamentals-101/m06/examples.py"
+  region="valueerror_vs_assert"
+  title="m06/examples.py — ValueError for callers, assert for invariants"
+/>
+
+- **Use `if ...: raise ValueError(...)`** for **all external or caller inputs** (arguments, files, JSON payloads, CLI flags). It always runs and gives callers a clean exception contract they can catch and test.
+- **Use `assert`** **only for internal invariants and sanity checks** (conditions that can only fail if *your own code* has a bug). Running Python with optimization (`python -O`) **strips every `assert` statement completely**—so never rely on `assert` for validation or security!
+
+---
+
+## Quick-Reference Summary
+
+| Task | Idiomatic Pattern | Gotcha to Avoid |
+| --- | --- | --- |
+| Build paths | `base / "reports" / "2026.txt"` | Manual `"\\"` strings break cross-platform |
+| Quick text I/O | `p.read_text(encoding="utf-8")` | Missing `encoding="utf-8"` breaks on Windows |
+| Stream large file | `with p.open("r", encoding="utf-8") as f:` | Calling `open()` without `with` leaks handles |
+| JSON file vs string | `load`/`dump` (file), `loads`/`dumps` (`str`) | JSON turns `int` dict keys into `str` |
+| Catch errors | `except ValueError as exc:` | Bare `except:` hides bugs & blocks Ctrl+C |
+| Validate vs sanity | `raise ValueError(...)` vs `assert` | `python -O` disables all `assert` checks |
+
+<Callout kind="checkpoint" title="Ready to Practice?">
+  Test your file I/O, JSON, and exception instincts on <a href="/fundamentals-101/module-06/exercises/"><strong>Module 6 Exercises</strong></a> (2 Easy, 2 Medium, 2 Hard).
+</Callout>

@@ -1,0 +1,149 @@
+---
+title: "Module 4 Exercises"
+subtitle: "Six exercises spanning set algebra tracing, hashing & complexity concepts, dict-iteration bug hunting, frequency counting, grouping, and inventory diffs."
+moduleId: "F101-M04"
+moduleNumber: 4
+section: "exercises"
+readingTime: "25–35 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice Python 3.14+ set operators, dict merge |, hashability rules, safe dict filtering, word frequencies, record grouping, and set-driven inventory diffs."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Work through every problem locally in VS Code **before** opening the Solutions page.
+
+---
+
+### Exercise 1 — Predict Output: Set Algebra & Dict Merge `|` <DifficultyBadge level="easy" />
+
+Without running Python, predict the **exact output** of the snippet below (for sets, list the exact elements they contain—remember printed set order can vary, so focus on exact membership):
+
+```python title="trace_m04_ex1.py"
+a = {"py", "sql", "git"}
+b = {"sql", "docker", "linux"}
+
+print(sorted(a & b))
+print(sorted(a - b))
+print(sorted(a ^ b))
+
+defaults = {"timeout": 30, "retries": 3}
+overrides = {"retries": 5, "debug": True}
+merged = defaults | overrides
+
+print(merged)
+print(defaults["retries"])
+```
+
+<Hint label="Hint — Check ^ and merge precedence">
+  <code>a ^ b</code> (symmetric difference) keeps items in <em>either</em> set, but <strong>not both</strong>. In <code>defaults | overrides</code>, which dict wins when both share the key <code>"retries"</code>—and does <code>defaults</code> change?
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Why `{}` Is Not a Set, Hashable Keys & `O(1)` Lookup <DifficultyBadge level="easy" />
+
+Answer all three questions in 2–3 clear sentences each:
+
+1. Why does `type({})` return `dict` instead of `set`, and how do you create an empty set?
+2. Why can `("2026-05", 402)` be used as a dictionary key, whereas `["2026-05", 402]` raises `TypeError: unhashable type: 'list'`?
+3. Suppose `blocked_ids` contains `50,000` user IDs and you need to check `10,000` incoming requests against it. Why is converting `blocked_ids` to a `set` once before the loop dramatically faster than keeping it as a `list`?
+
+<Hint label="Hint — Think about hash stability">
+  What would happen to a hash table if a key's contents changed <em>after</em> it was placed into a bucket?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Mutating During Iteration & `KeyError` Trap <DifficultyBadge level="medium" />
+
+The function below is meant to return a **new** dictionary mapping each SKU whose stock is `>= min_qty` to `"{qty} ({note})"` (defaulting `note` to `"standard"` if missing from `notes`), **without mutating `stock`**. Currently it crashes in **two** separate ways (`RuntimeError` and `KeyError`) and mutates the caller's input. Spot every bug and rewrite it cleanly:
+
+```python title="buggy_inventory.py"
+def prune_and_label(
+    stock: dict[str, int],
+    notes: dict[str, str],
+    min_qty: int,
+) -> dict[str, str]:
+    for sku, qty in stock.items():
+        if qty < min_qty:
+            del stock[sku]
+    return {sku: f"{qty} ({notes[sku]})" for sku, qty in stock.items()}
+```
+
+<Hint label="Hint — Replace in-place deletion with filtering and .get()">
+  Build a filtered dict comprehension for items where <code>qty &gt;= min_qty</code> (leaving <code>stock</code> untouched), and replace <code>notes[sku]</code> with <code>notes.get(sku, "standard")</code>.
+</Hint>
+
+---
+
+### Exercise 4 — Programming Challenge: Word Frequency Map (`word_frequencies`) <DifficultyBadge level="medium" />
+
+Write a typed function `word_frequencies(text: str) -> dict[str, int]`:
+- Split `text` on whitespace using `.split()`.
+- Strip edge punctuation `.,!?;:"'()` from each token and convert to lowercase.
+- Skip tokens that become empty after stripping (e.g., `"..."` or `"!!!"`).
+- Return a dictionary mapping each word to its occurrence count.
+- Example: `"Clean code, clean mind! Code clean; test often."` → `{"clean": 3, "code": 2, "mind": 1, "test": 1, "often": 1}`.
+
+<Hint label="Hint — Clean accumulation with .get()">
+  Inside the loop, <code>word = raw_token.strip(punctuation).lower()</code>. If <code>not word</code>, <code>continue</code>; otherwise update <code>counts[word] = counts.get(word, 0) + 1</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Programming Challenge: Group Records by Department (`group_by_department`) <DifficultyBadge level="hard" />
+
+Given a list of staff records `records: list[dict[str, str]]` where every dict contains `"name"` and `"department"` keys, write `group_by_department(records: list[dict[str, str]]) -> dict[str, list[str]]`:
+- Group staff names by department into a `dict[str, list[str]]`.
+- Sort each department's list of names alphabetically ascending.
+- Return `{}` for an empty input list and do **not** mutate `records`.
+- Example:
+  ```python
+  [
+      {"name": "Kenji", "department": "Ops"},
+      {"name": "Hana", "department": "Front Desk"},
+      {"name": "Aoi", "department": "Ops"},
+  ]
+  ```
+  → `{"Ops": ["Aoi", "Kenji"], "Front Desk": ["Hana"]}`.
+
+<Hint label="Hint — Combine .setdefault() with a final sorted dict comprehension">
+  Populate <code>grouped.setdefault(dept, []).append(record["name"])</code> in one pass, then return <code>&#123;dept: sorted(names) for dept, names in grouped.items()&#125;</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Programming Challenge: Inventory Diff & Restock Plan (`diff_inventories`) <DifficultyBadge level="hard" />
+
+Write a typed function:
+
+```python
+def diff_inventories(
+    current: dict[str, int],
+    target: dict[str, int],
+) -> tuple[dict[str, int], dict[str, int], list[str]]:
+    ...
+```
+
+Compare `current` stock quantities against `target` stock quantities and return a 3-tuple `(to_order, surplus, discontinued)`:
+1. **`to_order` (`dict[str, int]`):** Every SKU in `target` where `target[sku] > current.get(sku, 0)`, mapped to the exact shortage `target[sku] - current.get(sku, 0)` (this includes brand-new SKUs missing from `current`).
+2. **`surplus` (`dict[str, int]`):** Every SKU present in **both** `current` and `target` where `current[sku] > target[sku]`, mapped to the excess `current[sku] - target[sku]`.
+3. **`discontinued` (`list[str]`):** A **sorted** list of SKUs present in `current` but absent from `target`.
+
+Example:
+- `current = {"towels": 40, "robes": 12, "old_keycards": 50}`
+- `target = {"towels": 60, "robes": 10, "slippers": 25}`
+- Returns: `({"towels": 20, "slippers": 25}, {"robes": 2}, ["old_keycards"])`.
+
+<Hint label="Hint — Use dict.keys() set algebra directly">
+  <code>shared_skus = current.keys() &amp; target.keys()</code> gives SKUs in both dicts, and <code>sorted(current.keys() - target.keys())</code> gives discontinued SKUs in one clean expression!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Solutions">
+  Inspect the verified reference implementations and edge-case notes in <a href="/fundamentals-101/module-04/solutions/"><strong>Module 4 Solutions</strong></a>.
+</Callout>

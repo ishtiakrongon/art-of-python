@@ -1,0 +1,152 @@
+---
+title: "Module 5 Exercises — Functions, Scope & Recursion"
+subtitle: "Six targeted exercises spanning tracing, conceptual checks, classic function bug hunts, *args design, and recursion vs. iteration."
+moduleId: "F101-M05"
+moduleNumber: 5
+section: "exercises"
+readingTime: "25–35 min practice"
+pythonVersion: "Python 3.14+"
+description: "Six exercises (2 Easy, 2 Medium, 2 Hard) practicing Python 3.14+ functions, safe defaults, LEGB scope, *args, nested recursion, and iterative Fibonacci."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Solve each exercise in your local VS Code workspace **before** opening the Solutions tab. Expand hints one at a time only if you hit a wall.
+
+---
+
+### Exercise 1 — Trace Scope, Defaults & Keyword Binding <DifficultyBadge level="easy" />
+
+Without running Python, predict the **exact three lines** printed by the script below, then run it locally to verify:
+
+```python title="trace_scope.py"
+RATE = 100
+
+
+def quote(hours: int, *, rate: int = RATE, rush: bool = False) -> tuple[int, int]:
+    subtotal = hours * rate
+    fee = subtotal // 2 if rush else 0
+    return subtotal, subtotal + fee
+
+
+RATE = 999
+base, total = quote(3)
+_, rush_total = quote(2, rate=200, rush=True)
+
+print(f"base={base}, total={total}")
+print(f"rush_total={rush_total}")
+print(f"RATE={RATE}")
+```
+
+<Hint label="Hint — When is rate: int = RATE evaluated?">
+  Default argument values are bound <strong>at function definition time</strong>, not when <code>quote(3)</code> is called later. Does reassigning <code>RATE = 999</code> change <code>quote</code>'s default?
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: LEGB, Wildcard Imports & Stack Limits <DifficultyBadge level="easy" />
+
+Answer each question concisely in 2–3 sentences:
+
+1. Inside a function, you accidentally write `sum = 0` and later try to call `sum([1, 2, 3])`. Which LEGB scope causes the crash, and what exception do you get?
+2. Why is `from math import *` discouraged even in small backend scripts?
+3. Why can a recursive `countdown(n)` function crash for `n = 2_000` even when its base case (`if n == 0: return`) is 100% correct?
+
+<Hint label="Hint — Recall LEGB order and stack frames">
+  Local names always win over Built-in names, and Python allocates one call-stack frame per nested recursive invocation without tail-call optimization.
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Mutable Default & `UnboundLocalError` <DifficultyBadge level="medium" />
+
+The hotel booking helper below contains **two classic Python function bugs**:
+
+```python title="buggy_bookings.py"
+booking_count = 0
+
+
+def record_booking(guest: str, tags: list[str] = []) -> dict[str, str | list[str]]:
+    tags.append("confirmed")
+    booking_count += 1
+    return {"guest": guest, "tags": tags}
+```
+
+1. Identify **both** bugs and explain the exact runtime failure or silent data corruption each causes.
+2. Rewrite `record_booking(guest: str, tags: list[str] | None = None, *, current_count: int = 0) -> tuple[dict[str, str | list[str]], int]` so it uses a safe default, does **not** mutate a caller's passed-in list, and eliminates mutable `global` state completely.
+
+<Hint label="Hint 1 — Why does booking_count += 1 crash?">
+  Because <code>booking_count += 1</code> assigns to <code>booking_count</code>, Python treats it as a <strong>local variable</strong> and tries to read it before it has a value.
+</Hint>
+
+<Hint label="Hint 2 — Protecting the caller's list too">
+  Using <code>clean_tags = list(tags) if tags is not None else []</code> both avoids the shared default list and prevents surprising the caller by mutating their input list.
+</Hint>
+
+---
+
+### Exercise 4 — Programming Challenge: Variadic Parcel Fee Calculator <DifficultyBadge level="medium" />
+
+Write a typed function with the exact signature:
+
+```python
+def summarize_parcels(
+    *weights_g: int,
+    base_yen: int = 500,
+    per_kg_yen: int = 200,
+    express: bool = False,
+) -> dict[str, int]:
+    ...
+```
+
+Requirements:
+1. Every weight in `weights_g` must be a positive `int` (reject `<= 0` and `bool` values like `True` with `ValueError`).
+2. If called with **no parcels** (`summarize_parcels()`), return `{"count": 0, "total_g": 0, "billed_kg": 0, "fee_yen": 0}`.
+3. Otherwise compute `total_g = sum(weights_g)` and round **up** to whole kilograms using exact integer math: `billed_kg = (total_g + 999) // 1000`.
+4. Compute `fee_yen = base_yen + billed_kg * per_kg_yen`, doubled when `express=True`.
+5. Return `{"count": ..., "total_g": ..., "billed_kg": ..., "fee_yen": ...}`.
+
+<Hint label="Hint — Watch out for isinstance(True, int)">
+  In Python, <code>bool</code> is a subclass of <code>int</code> (<code>True == 1</code>), so check <code>isinstance(weight, bool) or weight &lt;= 0</code> explicitly.
+</Hint>
+
+---
+
+### Exercise 5 — Programming Challenge: Recursive Nested Weight Sum & Depth <DifficultyBadge level="hard" />
+
+Using Python 3.14's recursive type alias `type NestedInts = int | list[NestedInts]`, write two recursive functions:
+
+1. `sum_nested_ints(data: NestedInts) -> int`: returns the sum of all integers nested at any depth (for example, `[100, [250, [50, 50]], [], 300]` returns `750`). Reject `bool` values or unsupported element types with `TypeError`.
+2. `max_nesting_depth(data: NestedInts) -> int`: returns the maximum list nesting depth (`42` → `0`, `[]` → `1`, `[100, [250, [50, 50]], [], 300]` → `3`). Reject `bool` with `TypeError`.
+
+<Hint label="Hint 1 — Identify the base cases">
+  For <code>sum_nested_ints</code>, an <code>int</code> returns itself and an empty list naturally sums to <code>0</code>. For <code>max_nesting_depth</code>, an <code>int</code> has depth <code>0</code> and an empty list <code>[]</code> has depth <code>1</code> (guard against calling <code>max()</code> on an empty iterable!).
+</Hint>
+
+<Hint label="Hint 2 — Check bool before int">
+  Always test <code>if isinstance(data, bool): raise TypeError(...)</code> <strong>before</strong> <code>if isinstance(data, int):</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Programming Challenge: Iterative vs. Memoized Recursive Fibonacci <DifficultyBadge level="hard" />
+
+The textbook naive recursive Fibonacci (`fib(n - 1) + fib(n - 2)`) recomputes the same subproblems exponentially (`O(2^n)` time) and stalls around `n = 35`.
+
+Implement two fast versions with strict validation (`n < 0` or `bool` raises `ValueError`):
+
+1. `fibonacci_iter(n: int) -> int`: runs in **`O(n)` time and `O(1)` auxiliary space** using a simple loop (`prev, curr = curr, prev + curr`). Verify it computes `fibonacci_iter(200)` instantaneously without hitting `RecursionError`.
+2. `fibonacci_recursive(n: int) -> int`: uses `@functools.cache` on a recursive helper so each `F(k)` is computed at most once (`O(n)` time, `O(n)` cache + stack space).
+3. In 2 sentences, explain when `fibonacci_iter` is still strictly superior to `fibonacci_recursive` even with `@cache`.
+
+<Hint label="Hint — Keep validation outside the cached helper">
+  Put <code>@cache</code> on a small private helper <code>_fib_cached(n: int) -&gt; int</code> and validate <code>n &lt; 0</code> / <code>bool</code> inside the public <code>fibonacci_recursive(n)</code> wrapper so invalid values are never cached.
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Finished Practicing? Check Your Answers">
+  Compare your traces, bug fixes, and implementations against verified Python 3.14 code on <a href="/fundamentals-101/module-05/solutions/"><strong>Module 5 Solutions</strong></a>.
+</Callout>

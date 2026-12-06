@@ -9,6 +9,7 @@ Checks:
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -21,10 +22,13 @@ CODE_DIR = ROOT / "code"
 CODE_FILE_RE = re.compile(r'<CodeFile\b[^>]*\bsrc=["\']([^"\']+)["\']')
 
 
-def run_step(label: str, cmd: list[str]) -> bool:
+def run_step(
+    label: str, cmd: list[str], extra_env: dict[str, str] | None = None
+) -> bool:
     print(f"\n==> {label}")
     print(f"    $ {' '.join(cmd)}")
-    result = subprocess.run(cmd, cwd=ROOT)
+    env = {**os.environ, **extra_env} if extra_env else None
+    result = subprocess.run(cmd, cwd=ROOT, env=env)
     if result.returncode != 0:
         print(f"[FAIL] {label} exited with code {result.returncode}")
         return False
@@ -70,7 +74,11 @@ def main() -> int:
         ["uv", "run", "ruff", "format", "--check", "code", "scripts"],
     )
     steps_ok &= run_step("Pyright type check", ["uv", "run", "pyright"])
-    steps_ok &= run_step("Pytest test suite", ["uv", "run", "pytest"])
+    steps_ok &= run_step(
+        "Pytest test suite",
+        ["uv", "run", "pytest"],
+        extra_env={"PYTHONHASHSEED": "0"},
+    )
 
     if not steps_ok:
         print(

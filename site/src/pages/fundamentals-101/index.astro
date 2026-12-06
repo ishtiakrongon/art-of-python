@@ -1,0 +1,53 @@
+---
+import FundamentalsLayout from '@/layouts/FundamentalsLayout.astro';
+import { FUNDAMENTALS_MODULES } from '@/data/fundamentals';
+---
+
+<FundamentalsLayout
+  title="Python Fundamentals 101"
+  subtitle="Crisp, non-OOP Python 3.14+ revision paired with 42 Easy, Medium & Hard exercises and separate annotated solutions."
+  description="Revise core non-OOP Python 3.14+ fundamentals across 7 focused modules with verified code, progressive hints, and separate solutions."
+  kicker="Track 0 · 7 Concise Modules · 42 Exercises"
+  next={{ label: 'Module 1: Variables, Types, Strings & Math', href: '/fundamentals-101/module-01/' }}
+>
+  <p class="lead">
+    Need to sharpen your core Python instincts before diving into <strong>Book I (OOP)</strong>—or
+    quickly revise slicing, dictionaries, <code>match/case</code>, <code>pathlib</code>, or
+    <code>pytest</code>? This track skips the fluff and focuses on <strong>clean mental models and
+    high-signal practice</strong>.
+  </p>
+
+  <p>
+    Every module stays strictly <strong>non-OOP</strong> (classes and objects begin fresh in
+    <a href="/book-01/"><strong>Book I: The Art of Python OOP</strong></a>) and gives you three
+    focused tabs: a <strong>Quick Guide</strong>, <strong>6 tiered exercises</strong> marked
+    <code>Easy</code>, <code>Medium</code>, and <code>Hard</code>, and a separate
+    <strong>Solutions</strong> page.
+  </p>
+
+  <div class="v2-hero-actions" style="margin: 1.4rem 0 2.4rem;">
+    <a class="btn-mint" href="/fundamentals-101/module-01/">
+      Start Module 1 →
+    </a>
+    <a class="btn-pill-outline" href="/book-01/">
+      Already solid? Jump to Book I (OOP)
+    </a>
+  </div>
+
+  <h2>All 7 Fundamentals Modules</h2>
+
+  <div class="syllabus-list">
+    {FUNDAMENTALS_MODULES.map((mod) => (
+      <a class="syllabus-row" href={`/fundamentals-101/${mod.slug}/`}>
+        <div class="syllabus-row-left">
+          <span class="syllabus-ch-badge">M0{mod.number}</span>
+          <div>
+            <p class="syllabus-ch-title">{mod.title}</p>
+            <p class="syllabus-ch-project">{mod.summary}</p>
+          </div>
+        </div>
+        <span class="syllabus-status-pill live">6 Exercises →</span>
+      </a>
+    ))}
+  </div>
+</FundamentalsLayout>

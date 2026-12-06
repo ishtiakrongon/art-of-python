@@ -1,0 +1,88 @@
+---
+import { getCollection, render } from 'astro:content';
+import FundamentalsLayout from '@/layouts/FundamentalsLayout.astro';
+import { FUNDAMENTALS_MODULES } from '@/data/fundamentals';
+
+export async function getStaticPaths() {
+  const entries = await getCollection('fundamentals');
+
+  return entries.map((entry) => {
+    // entry.id looks like "module-01/index" or "module-01/exercises"
+    const parts = entry.id.split('/');
+    const moduleSlug = parts[0];
+    const leaf = parts[1] ?? 'index';
+    const section = leaf === 'index' ? undefined : leaf;
+
+    return {
+      params: { module: moduleSlug, section },
+      props: { entry, moduleSlug, leaf },
+    };
+  });
+}
+
+const { entry, moduleSlug, leaf } = Astro.props;
+const { Content, headings } = await render(entry);
+const modMeta = FUNDAMENTALS_MODULES.find((m) => m.slug === moduleSlug);
+const modNum = modMeta?.number ?? entry.data.moduleNumber;
+const modBase = `/fundamentals-101/${moduleSlug}`;
+
+const SECTION_ORDER = [
+  { key: 'index', label: `M0${modNum}: Quick Guide`, href: `${modBase}/` },
+  { key: 'exercises', label: `M0${modNum}: Exercises`, href: `${modBase}/exercises/` },
+  { key: 'solutions', label: `M0${modNum}: Solutions`, href: `${modBase}/solutions/` },
+];
+
+const currentIdx = SECTION_ORDER.findIndex((s) => s.key === leaf);
+let prev = currentIdx > 0 ? SECTION_ORDER[currentIdx - 1] : undefined;
+let next = currentIdx < SECTION_ORDER.length - 1 ? SECTION_ORDER[currentIdx + 1] : undefined;
+
+if (!prev) {
+  if (modNum === 1) {
+    prev = { key: 'overview', label: 'Fundamentals 101 Overview', href: '/fundamentals-101/' };
+  } else {
+    const prevMod = FUNDAMENTALS_MODULES.find((m) => m.number === modNum - 1);
+    if (prevMod) {
+      prev = {
+        key: 'prev-mod',
+        label: `Module ${prevMod.number}: ${prevMod.title}`,
+        href: `/fundamentals-101/${prevMod.slug}/`,
+      };
+    }
+  }
+}
+
+if (!next) {
+  const nextMod = FUNDAMENTALS_MODULES.find((m) => m.number === modNum + 1);
+  if (nextMod) {
+    next = {
+      key: 'next-mod',
+      label: `Module ${nextMod.number}: ${nextMod.title}`,
+      href: `/fundamentals-101/${nextMod.slug}/`,
+    };
+  } else {
+    next = {
+      key: 'book-01',
+      label: 'Next Track: Book I — The Art of Python OOP',
+      href: '/book-01/',
+    };
+  }
+}
+
+const kicker = `Fundamentals 101 · Module ${modNum} of ${FUNDAMENTALS_MODULES.length}`;
+---
+
+<FundamentalsLayout
+  title={entry.data.title}
+  subtitle={entry.data.subtitle}
+  description={entry.data.description}
+  kicker={kicker}
+  readingTime={entry.data.readingTime}
+  pythonVersion={entry.data.pythonVersion}
+  moduleBase={modBase}
+  activeSection={entry.data.section}
+  headings={headings}
+  prev={prev ? { label: prev.label, href: prev.href } : undefined}
+  next={next ? { label: next.label, href: next.href } : undefined}
+>
+  <Content />
+</FundamentalsLayout>

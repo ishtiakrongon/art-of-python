@@ -1,0 +1,93 @@
+---
+title: "Module 4 Solutions"
+subtitle: "Verified outputs, complexity reasoning, and annotated Python 3.14+ code for all six Module 4 exercises."
+moduleId: "F101-M04"
+moduleNumber: 4
+section: "solutions"
+readingTime: "9 min review"
+pythonVersion: "Python 3.14+"
+description: "Annotated Python 3.14+ solutions for Module 4: set algebra trace, hashability & O(1) lookups, safe dict pruning, word frequencies, department grouping, and inventory diffing."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Pick the Right Container Up Front">
+  Choosing between a `list`, `set`, and `dict` is often the highest-leverage performance and clarity decision in Python—long before you ever reach for micro-optimizations.
+</Callout>
+
+---
+
+### Solution 1 — Set Algebra & Dict Merge `|`
+
+**Exact output:**
+
+```text frame="terminal"
+['sql']
+['git', 'py']
+['docker', 'git', 'linux', 'py']
+{'timeout': 30, 'retries': 5, 'debug': True}
+3
+```
+
+**Why:**
+- `a & b` keeps only shared items (`{"sql"}`).
+- `a - b` keeps items in `a` that are not in `b` (`{"git", "py"}`).
+- `a ^ b` keeps items present in exactly one set (`{"docker", "git", "linux", "py"}`).
+- `defaults | overrides` creates a **new** dict where `overrides["retries"] = 5` wins over `defaults["retries"] = 3`, while leaving `defaults["retries"]` unchanged at `3`.
+
+---
+
+### Solution 2 — Empty Sets, Hashability & `O(1)` Membership
+
+1. **`{}` vs `set()`:** Dictionaries existed in Python before set literals were added, so `{}` remains an empty **`dict`** for backwards compatibility. Always create an empty set with **`set()`**.
+2. **Hashable keys:** A hash table places a key into a bucket computed from `hash(key)`. Because a `list` can be mutated in place, its hash could change after insertion, breaking lookups—so lists are **unhashable**. A `tuple` containing only immutable values (`str`, `int`) has a fixed hash and is a valid key.
+3. **`O(1)` vs `O(n)` membership:** Checking `10,000` IDs against a `50,000`-element `list` takes up to `500,000,000` comparisons (`O(m * n)`). Converting to a `set` once costs `O(n)` (`50,000` inserts), and then all `10,000` membership checks run in `O(1)` average time—`O(n + m)` total!
+
+---
+
+### Solution 3 — Safe Pruning & Labeling (`prune_and_label`)
+
+Filtering into a new dictionary comprehension avoids mutating `stock` during iteration (eliminating `RuntimeError` and protecting the caller's dict), while `notes.get(sku, "standard")` handles missing notes without `KeyError`.
+
+<CodeFile
+  src="fundamentals-101/m04/solutions.py"
+  region="ex3-fixed-prune"
+  title="prune_and_label.py"
+/>
+
+---
+
+### Solution 4 — Word Frequency Map (`word_frequencies`)
+
+Stripping punctuation edges and skipping empty tokens guarantees punctuation-only strings like `"..."` never pollute the frequency map with an empty `""` key.
+
+<CodeFile
+  src="fundamentals-101/m04/solutions.py"
+  region="ex4-word-frequencies"
+  title="word_frequencies.py"
+/>
+
+---
+
+### Solution 5 — Group Records by Department (`group_by_department`)
+
+Using `.setdefault(dept, []).append(...)` builds the `dict[str, list[str]]` in a single `O(n)` pass, and a clean dictionary comprehension sorts each department's roster afterward.
+
+<CodeFile
+  src="fundamentals-101/m04/solutions.py"
+  region="ex5-group-by-dept"
+  title="group_by_department.py"
+/>
+
+---
+
+### Solution 6 — Inventory Diff & Restock Plan (`diff_inventories`)
+
+Python's `dict.keys()` views behave like sets directly, so `current.keys() & target.keys()` and `current.keys() - target.keys()` compute shared and discontinued SKUs cleanly in `O(len(current) + len(target))` average time (plus sorting the discontinued list).
+
+<CodeFile
+  src="fundamentals-101/m04/solutions.py"
+  region="ex6-inventory-diff"
+  title="diff_inventories.py"
+/>

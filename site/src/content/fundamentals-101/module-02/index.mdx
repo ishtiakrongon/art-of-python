@@ -1,0 +1,102 @@
+---
+title: "Module 2: Control Flow & Loops"
+subtitle: "Truthiness traps, chained comparisons, structural match/case, range/enumerate/zip, while guards, and break/continue."
+moduleId: "F101-M02"
+moduleNumber: 2
+section: "guide"
+readingTime: "11 min read"
+pythonVersion: "Python 3.14+"
+description: "Crisp refresher on Python 3.14+ branching, truthiness, chained comparisons, match/case pattern matching, for/enumerate/zip(strict=True), while termination, and loop-else."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## 1. Branching, Truthiness & Chained Comparisons
+
+Every Python object has a boolean truth value when tested in an `if` or `while` header. Exactly **eight** built-in empty/zero values are **falsy**: `False`, `None`, `0`, `0.0`, `""`, `[]`, `()`, `{}` (and `set()`). Everything else is **truthy**.
+
+<CodeFile
+  src="fundamentals-101/m02/examples.py"
+  region="truthiness-chained"
+  title="grade_band.py"
+/>
+
+- **Chained comparisons:** Write `0 <= effective <= 100` directly—Python evaluates `effective` once and chains `0 <= effective and effective <= 100` cleanly.
+- **Short-circuiting:** `a and b` skips evaluating `b` if `a` is falsy; `a or b` skips `b` if `a` is truthy. That makes guard checks like `if items and items[0] > 0:` safe from `IndexError`.
+- **Order matters in `if`/`elif` chains:** Place the narrowest or highest-priority condition first, because Python stops at the first matching branch.
+
+<Callout kind="mistake" title="Two Famous Boolean Traps">
+  <strong>1. The <code>0</code> vs <code>None</code> trap:</strong> Writing <code>if bonus:</code> skips a legitimate <code>bonus = 0</code>! Always write <code>if bonus is not None:</code> when zero is a valid value.<br />
+  <strong>2. The <code>or</code> membership trap:</strong> Writing <code>if status == "ok" or "retry":</code> parses as <code>(status == "ok") or ("retry")</code>—which is <em>always truthy</em> because <code>"retry"</code> is a non-empty string! Write <code>if status in &#123;"ok", "retry"&#125;:</code> instead.
+</Callout>
+
+---
+
+## 2. Structural Pattern Matching (`match` / `case`)
+
+Python's `match`/`case` matches values, OR-alternatives (`|`), sequence shapes (`["move", dx, dy]`), and optional `if` guards—making command routers and status handlers far clearer than sprawling `if`/`elif` ladders.
+
+<CodeFile
+  src="fundamentals-101/m02/examples.py"
+  region="match-case"
+  title="match_status.py"
+/>
+
+- Unlike C or Java `switch`, Python `case` blocks **never fall through**—no `break` is needed.
+- `case _:` is the wildcard fallback and must appear last.
+- **When NOT to use `match`/`case`:** For a simple key-to-value mapping with no patterns or guards, a plain dictionary lookup is shorter and faster.
+
+---
+
+## 3. `for` Loops, `range()`, `enumerate()`, and `zip()`
+
+Python's `for` loop iterates **directly over elements** rather than manual index counters. Reach for `range()`, `enumerate()`, and `zip()` only when you need numeric steps, positions, or parallel sequences.
+
+<CodeFile
+  src="fundamentals-101/m02/examples.py"
+  region="for-enumerate-zip"
+  title="format_roster.py"
+/>
+
+- **`range(start, stop, step)`** stops *before* `stop` (`range(1, 5)` yields `1, 2, 3, 4`; `range(5, 0, -1)` counts down `5, 4, 3, 2, 1`).
+- **`enumerate(items, start=1)`** pairs each element with its index—prefer it over `for i in range(len(items)):`.
+- **`zip(a, b, strict=True)`** walks sequences side-by-side and raises `ValueError` if their lengths disagree.
+
+<Callout kind="engineering-note" title="Default to zip(..., strict=True)">
+  Without <code>strict=True</code>, <code>zip()</code> silently truncates to the shortest iterable—hiding off-by-one data bugs until production. Pass <code>strict=True</code> whenever input sequences are supposed to match in length.
+</Callout>
+
+---
+
+## 4. `while` Loops, `break`, `continue`, and Loop-`else`
+
+Use `while` when you do **not** know the iteration count ahead of time (such as retrying until convergence or reading until a sentinel). Every `while` loop must make guaranteed progress toward termination on **every** execution path—especially before a `continue`!
+
+<CodeFile
+  src="fundamentals-101/m02/examples.py"
+  region="while-break-else"
+  title="while_break_else.py"
+/>
+
+- **`break`** exits the innermost loop immediately.
+- **`continue`** skips the remainder of the current iteration and jumps straight back to the loop header.
+- **Loop-`else`:** The `else:` block attached to a `for` or `while` loop runs **only if the loop finished normally without hitting `break`**—read it as *"if no break occurred."*
+
+---
+
+## Quick-Reference Summary
+
+| Construct | Example | Behavior | Watch Out |
+| :--- | :--- | :--- | :--- |
+| Chained comparison | `0 <= x < 10` | Evaluates `x` once | Cleaner than `0 <= x and x < 10` |
+| `is not None` | `if x is not None:` | Distinguishes `None` from `0` / `""` | `if x:` treats `0` as missing |
+| `match` / `case` | `case 401 \| 403:` | No fall-through; supports guards | Put `case _:` last |
+| `enumerate()` | `enumerate(xs, start=1)` | Yields `(index, item)` | Prefer over `range(len(xs))` |
+| `zip(..., strict=True)` | `zip(a, b, strict=True)` | Fails fast on mismatched lengths | Default `zip()` silently truncates |
+| `continue` in `while` | Increment *before* `continue` | Jumps to condition check | Skipping counter update = infinite loop |
+| Loop-`else` | `for ...: ... else:` | Runs only when loop never hit `break` | Skipped if loop exits via `break` |
+
+<Callout kind="checkpoint" title="Ready to Practice Control Flow?">
+  Head to <a href="/fundamentals-101/module-02/exercises/"><strong>Module 2 Exercises</strong></a> to trace loops, spot an infinite `while` trap, and build a `match`/`case` command router.
+</Callout>

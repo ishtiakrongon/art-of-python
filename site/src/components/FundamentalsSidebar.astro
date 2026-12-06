@@ -1,0 +1,101 @@
+---
+import { FUNDAMENTALS_MODULES } from '@/data/fundamentals';
+
+interface Props {
+  currentPath: string;
+}
+
+const { currentPath } = Astro.props;
+const norm = (p: string) => p.replace(/\/+$/, '') || '/';
+const active = norm(currentPath);
+---
+
+<nav aria-label="Python Fundamentals 101 modules">
+  <a class="sidebar-book-title" href="/fundamentals-101/">
+    Python Fundamentals 101
+  </a>
+  <p class="sidebar-book-sub">Concise Non-OOP Python 3.14+ Refresher</p>
+
+  <div class="sidebar-group">
+    <p class="sidebar-group-label">Overview</p>
+    <ul class="sidebar-list">
+      <li>
+        <a
+          class="sidebar-link"
+          href="/fundamentals-101/"
+          aria-current={active === '/fundamentals-101' ? 'page' : undefined}
+        >
+          <span class="ch-num">00</span>
+          <span>Track Overview</span>
+        </a>
+      </li>
+    </ul>
+  </div>
+
+  <div class="sidebar-group">
+    <p class="sidebar-group-label">Core Modules (Non-OOP)</p>
+    <ul class="sidebar-list">
+      {FUNDAMENTALS_MODULES.map((mod) => {
+        const modBase = `/fundamentals-101/${mod.slug}`;
+        const isCurrent = active === modBase || active.startsWith(`${modBase}/`);
+        const numStr = `0${mod.number}`;
+
+        return (
+          <li>
+            <a
+              class="sidebar-link"
+              href={`${modBase}/`}
+              aria-current={active === modBase ? 'page' : undefined}
+            >
+              <span class="ch-num">{numStr}</span>
+              <span>{mod.title}</span>
+            </a>
+            {isCurrent && (
+              <ul class="sidebar-sublist">
+                <li>
+                  <a
+                    class="sidebar-sublink"
+                    href={`${modBase}/`}
+                    aria-current={active === modBase ? 'page' : undefined}
+                  >
+                    1. Quick Guide
+                  </a>
+                </li>
+                <li>
+                  <a
+                    class="sidebar-sublink"
+                    href={`${modBase}/exercises/`}
+                    aria-current={active === `${modBase}/exercises` ? 'page' : undefined}
+                  >
+                    2. Exercises
+                  </a>
+                </li>
+                <li>
+                  <a
+                    class="sidebar-sublink"
+                    href={`${modBase}/solutions/`}
+                    aria-current={active === `${modBase}/solutions` ? 'page' : undefined}
+                  >
+                    3. Solutions
+                  </a>
+                </li>
+              </ul>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  </div>
+
+  <div class="sidebar-group">
+    <p class="sidebar-group-label">Next Step</p>
+    <ul class="sidebar-list">
+      <li>
+        <a class="sidebar-link" href="/book-01/">
+          <span class="ch-num">→</span>
+          <span>Book I: Python OOP</span>
+        </a>
+      </li>
+    </ul>
+  </div>
+</nav>

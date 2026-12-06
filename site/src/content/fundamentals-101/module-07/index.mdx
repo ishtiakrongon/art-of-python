@@ -1,0 +1,137 @@
+---
+title: "Testing Basics (pytest) & Tracebacks"
+subtitle: "Replace fragile print-debugging with repeatable pytest suites, verify error contracts and file I/O safely, and diagnose Python 3.14 tracebacks bottom-up."
+moduleId: "F101-M07"
+moduleNumber: 7
+section: "guide"
+readingTime: "10 min guide"
+pythonVersion: "Python 3.14+"
+description: "Quick refresher on pytest test discovery, Arrange-Act-Assert, pytest.raises(match=...), @pytest.mark.parametrize, tmp_path, and reading Python 3.14 tracebacks."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+Printing values by hand works for a 10-line script, then collapses the moment you refactor. **`pytest`** turns your expectations into fast, repeatable checks that run in milliseconds—and knowing how to read **Python 3.14 tracebacks** turns crashes from panic into pinpoint diagnosis.
+
+---
+
+## 1. Writing Focused `test_*.py` Functions & the AAA Pattern
+
+`pytest` automatically discovers files named `test_*.py` (or `*_test.py`) and runs every function whose name starts with **`test_`**. You write plain Python `assert` statements—`pytest` rewrites them on failure to display the exact left and right values.
+
+Consider this small pure function we want to lock down:
+
+<CodeFile
+  src="fundamentals-101/m07/examples.py"
+  region="discount_under_test"
+  title="m07/examples.py — function under test"
+/>
+
+Structure each test with **AAA (Arrange → Act → Assert)** and verify failure contracts with **`pytest.raises(..., match=...)`**:
+
+<CodeFile
+  src="fundamentals-101/m07/tests/test_f101_m07.py"
+  region="aaa_and_raises_demo"
+  title="m07/tests/test_f101_m07.py — AAA & pytest.raises"
+/>
+
+- **Always pass `match="..."`:** Bare `pytest.raises(ValueError)` passes even if the *wrong* line raised an unrelated `ValueError`. A `match=` substring pins down the exact validation branch.
+- **Run locally with `uv`:** `uv run pytest -v` shows every test name; `uv run pytest -k ticket` filters by substring.
+
+---
+
+## 2. Boundary Tables with `@pytest.mark.parametrize`
+
+Most real bugs hide on **boundaries** (`5` vs. `6`, `17` vs. `18`, `64` vs. `65`). Instead of copy-pasting seven near-identical functions, feed a table of `(input, expected)` tuples into **`@pytest.mark.parametrize`**:
+
+<CodeFile
+  src="fundamentals-101/m07/tests/test_f101_m07.py"
+  region="parametrize_demo"
+  title="m07/tests/test_f101_m07.py — parametrized boundary tests"
+/>
+
+`pytest` executes each row as an **independent test case**—if age `18` fails, the other six cases still run and report accurately.
+
+---
+
+## 3. Isolated File I/O Tests with `tmp_path`
+
+Never write tests that mutate real files in your repository (`Path("output.txt")`). Declaring **`tmp_path: Path`** as a test parameter tells `pytest` to inject a brand-new, isolated temporary directory for that single test:
+
+<CodeFile
+  src="fundamentals-101/m07/examples.py"
+  region="notes_under_test"
+  title="m07/examples.py — file writer under test"
+/>
+
+<CodeFile
+  src="fundamentals-101/m07/tests/test_f101_m07.py"
+  region="tmp_path_demo"
+  title="m07/tests/test_f101_m07.py — testing files safely with tmp_path"
+/>
+
+Notice the second test also checks `assert not note_file.exists()`—proving that a rejected input never creates a half-baked file on disk.
+
+---
+
+## 4. Reading Python 3.14 Tracebacks Bottom-Up
+
+When a program crashes, **do not read the traceback from the top**. Read it **bottom-up** in three fast steps:
+
+1. **Bottom line:** Read the exact exception type and message (`KeyError: 'qty'`).
+2. **Bottom-most frame in *your* code:** Read the file name, line number, function name, and Python 3.14's **`~~~^~~~` caret pointers**, which highlight the **exact sub-expression** that failed.
+3. **Walk upward:** Inspect the caller frames to see *which bad data* flowed into that line.
+
+Look at this small crashing script and its real Python 3.14 output:
+
+<CodeFile
+  src="fundamentals-101/m07/errors/receipt_crash.py"
+  title="m07/errors/receipt_crash.py — deliberate key typo"
+/>
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File ".../code/fundamentals-101/m07/errors/receipt_crash.py", line 26, in <module>
+    print(run_demo())
+          ~~~~~~~~^^
+  File ".../code/fundamentals-101/m07/errors/receipt_crash.py", line 22, in run_demo
+    return receipt_subtotal(order)
+  File ".../code/fundamentals-101/m07/errors/receipt_crash.py", line 11, in receipt_subtotal
+    return sum(line_item_total(entry) for entry in items)
+  File ".../code/fundamentals-101/m07/errors/receipt_crash.py", line 11, in <genexpr>
+    return sum(line_item_total(entry) for entry in items)
+               ~~~~~~~~~~~~~~~^^^^^^^
+  File ".../code/fundamentals-101/m07/errors/receipt_crash.py", line 7, in line_item_total
+    return item["unit_price"] * item["qty"]
+                                ~~~~^^^^^^^
+KeyError: 'qty'
+```
+
+<Callout kind="debugging" title="Spot the Precision of Python 3.14 Carets">
+  Line 7 performs <strong>two</strong> dictionary lookups on one line, yet <code>~~~~^^^^^^^</code> points directly at <code>item["qty"]</code>—ruling out <code>item["unit_price"]</code> instantly. Walking two frames up to <code>run_demo()</code> immediately reveals the typo: the second dict used <code>"quantity"</code> instead of <code>"qty"</code>.
+</Callout>
+
+---
+
+## Quick-Reference Summary
+
+| Tool / Signal | Purpose | Best Practice |
+| --- | --- | --- |
+| `def test_*() -> None:` | Auto-discovered `pytest` test | Follow **Arrange → Act → Assert** |
+| `pytest.raises(Err, match=...)` | Assert failure contract | Always include `match=` substring |
+| `@pytest.mark.parametrize` | Table-driven boundary checks | Cover both sides of every threshold |
+| `tmp_path: Path` fixture | Isolated per-test temp folder | Never write test artifacts into repo root |
+| Bottom-up traceback reading | Fast root-cause diagnosis | Error line → caret span → caller frame |
+
+---
+
+## Your Next Step: Entering Book I — The Art of Python OOP
+
+Look back at `receipt_crash.py` above. Why did a single typo (`"quantity"` vs. `"qty"`) slip silently all the way into `line_item_total` at runtime? Because **plain dictionaries do not enforce a schema or invariants**—any caller can misspell a key, pass a negative price, or forget a required field.
+
+You now have every non-OOP Python 3.14 foundation sharp: variables, control flow, collections, dictionaries, functions, scope, recursion, `pathlib`, JSON, exceptions, and `pytest`. When your programs grow beyond small scripts into real domain models—hotels, ledgers, reservations, services—you need a way to **bundle state, behavior, and strict invariants into cohesive objects**.
+
+<Callout kind="checkpoint" title="Finish Module 7, Then Launch Into Book I">
+  Complete <a href="/fundamentals-101/module-07/exercises/"><strong>Module 7 Exercises</strong></a> to cement your testing and debugging workflow. When you are ready for the next leap, begin <a href="/book-01/"><strong>Book I: The Art of Python OOP</strong></a>—starting directly with <a href="/book-01/chapter-01/"><strong>Chapter 1: From Procedural Scripts to Objects</strong></a>.
+</Callout>

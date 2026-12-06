@@ -1,0 +1,100 @@
+---
+title: "Module 4: Dictionaries, Sets & Nested Data"
+subtitle: "Safe .get() lookups, .setdefault(), live dict views, dict/set comprehensions, set algebra, O(1) membership, and nested records."
+moduleId: "F101-M04"
+moduleNumber: 4
+section: "guide"
+readingTime: "11 min read"
+pythonVersion: "Python 3.14+"
+description: "Crisp refresher on Python 3.14+ dictionaries, .get()/.setdefault(), .items() views, comprehensions, set algebra (|, &, -, ^), hash-table O(1) lookup, and nested dicts/lists."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## 1. Dictionaries as Ordered Hash Maps
+
+A Python **`dict`** maps unique **hashable** keys (`str`, `int`, `float`, `tuple` of immutables—never `list`, `dict`, or `set`) to values, while preserving **insertion order** (guaranteed since Python 3.7).
+
+<CodeFile
+  src="fundamentals-101/m04/examples.py"
+  region="dict-access"
+  title="dict_access.py"
+/>
+
+- **`mapping[key]`** raises **`KeyError`** if `key` is missing—use it when absence is a real bug.
+- **`mapping.get(key, default)`** returns `default` (or `None` if omitted) without raising or inserting anything into `mapping`.
+- **`mapping.setdefault(key, default)`** returns the existing value if present, or **inserts `default` and returns it**—handy for grouping items into lists (`grouped.setdefault(dept, []).append(name)`).
+- **`a | b` (dict merge)** creates a **new** dictionary combining `a` and `b`, with right-hand keys winning on conflict.
+
+---
+
+## 2. Iterating Views & Dict Comprehensions
+
+Iterating directly over a `dict` (`for k in stock:`) yields **keys only**. Use **`.items()`**, **`.keys()`**, and **`.values()`** to inspect keys, values, or `(key, value)` pairs cleanly—and remember that these return **live views** reflecting updates to the dictionary.
+
+<CodeFile
+  src="fundamentals-101/m04/examples.py"
+  region="dict-comprehensions"
+  title="dict_comprehensions.py"
+/>
+
+<Callout kind="mistake" title="Never Add or Delete Keys While Iterating a Dict">
+  Deleting keys inside <code>for k in stock: del stock[k]</code> crashes immediately with <code>RuntimeError: dictionary changed size during iteration</code>. Either build a new filtered dict with a comprehension or iterate over a snapshot <code>list(stock.keys())</code>.
+</Callout>
+
+---
+
+## 3. Sets & Set Algebra (`|`, `&`, `-`, `^`)
+
+A **`set`** stores **unique, hashable** elements with no guaranteed order—ideal for deduplication, membership checks, and comparing collections with mathematical set operators.
+
+<CodeFile
+  src="fundamentals-101/m04/examples.py"
+  region="set-algebra"
+  title="set_algebra.py"
+/>
+
+- **Empty set trap:** Always write **`set()`** for an empty set—`{}` creates an empty **`dict`**, not a `set`!
+- **`.discard(x)` vs. `.remove(x)`:** `.discard(x)` does nothing if `x` is absent; `.remove(x)` raises `KeyError`.
+- **Set comprehensions:** `{word.lower() for word in tokens}` builds a deduplicated set in one expression.
+- **Bonus power:** `dict.keys()` views support set algebra directly (`current.keys() - target.keys()`, `current.keys() & target.keys()`) without even converting to `set` first!
+
+---
+
+## 4. `O(1)` Membership & Nested Data Structures
+
+In real backend scripts, you constantly combine lists and dicts into **lists of dicts** (tabular rows) and **dicts of lists** (grouped indices):
+
+<CodeFile
+  src="fundamentals-101/m04/examples.py"
+  region="nested-data"
+  title="nested_data.py"
+/>
+
+<Callout kind="under-the-hood" title="Why x in a_set Beats x in a_list">
+  Checking <code>x in a_list</code> scans elements one by one from left to right—<strong><code>O(n)</code></strong> time. Checking <code>x in a_set</code> or <code>x in a_dict</code> hashes <code>x</code> and jumps straight to its bucket—<strong><code>O(1)</code> average time</strong>. Inside a loop over 50,000 items, switching a lookup list to a <code>set</code> turns a sluggish <code>O(n^2)</code> loop into a crisp <code>O(n)</code> pass.
+</Callout>
+
+<Callout kind="engineering-note" title="When Nested Dicts Start Fighting Back">
+  Nested <code>list[dict[str, str]]</code> structures are awesome for quick scripts and JSON payloads. Once your records acquire strict invariants, computed properties, or domain rules, you have outgrown loose dictionaries—that is the exact threshold where <strong>Book I: The Art of Python OOP</strong> begins!
+</Callout>
+
+---
+
+## Quick-Reference Summary
+
+| Operation | Example | Complexity / Result | Watch Out |
+| :--- | :--- | :--- | :--- |
+| Safe lookup | `d.get("k", 0)` | `O(1)` avg; no `KeyError` | Does not insert missing keys |
+| Group/init | `d.setdefault(k, []).append(v)` | `O(1)` avg | Evaluates default `[]` on every call |
+| Merge dicts | `a \| b` | New `dict` (right wins) | Shallow copy; originals untouched |
+| Empty set | `set()` | Empty `set` | `{}` is an empty **`dict`**! |
+| Union / Intersect | `a \| b`, `a & b` | New `set` | Both operands must be sets (or dict key views) |
+| Diff / Sym-diff | `a - b`, `a ^ b` | `a` only / in exactly one | `a - b` is asymmetric (`a - b != b - a`) |
+| Safe removal | `s.discard(x)` | `O(1)` avg; no error | `s.remove(x)` raises `KeyError` if absent |
+| Membership | `x in seen_set` | `O(1)` avg vs `O(n)` list | Element `x` must be hashable |
+
+<Callout kind="checkpoint" title="Ready to Put Hash Maps & Sets to Work?">
+  Continue to <a href="/fundamentals-101/module-04/exercises/"><strong>Module 4 Exercises</strong></a> to trace set algebra, squash dict-mutation bugs, and build an inventory diff engine.
+</Callout>

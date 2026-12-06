@@ -1,0 +1,141 @@
+---
+title: "Functions, Scope, Modules & Recursion"
+subtitle: "Write predictable, typed functions, avoid mutable-default and scope traps, organize imports cleanly, and choose wisely between recursion and iteration."
+moduleId: "F101-M05"
+moduleNumber: 5
+section: "guide"
+readingTime: "10 min guide"
+pythonVersion: "Python 3.14+"
+description: "Quick refresher on Python 3.14+ function parameters, safe default arguments, *args/**kwargs, LEGB scope, clean module imports, and recursion vs. iteration."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+Clean backend code is built out of **small, focused functions** whose inputs and outputs are obvious from their signatures alone. This guide refreshes how Python binds arguments, resolves variable names, imports modules, and executes recursive calls.
+
+---
+
+## 1. Parameters, Keyword-Only Options & Return Values
+
+Always annotate parameter types and return types, **return values rather than calling `print()` inside calculations**, and use a bare `*` separator to make optional flags **keyword-only** so call sites stay self-documenting.
+
+<CodeFile
+  src="fundamentals-101/m05/examples.py"
+  region="params_and_returns"
+  title="m05/examples.py — parameters & keyword-only arguments"
+/>
+
+Calling `calculate_stay_total(3, 12_000, breakfast_yen=1_500)` returns `44550`. Attempting to pass `1_500` positionally raises `TypeError` because everything after `*` must be named explicitly.
+
+- **Implicit `None`:** Any function that reaches its end without hitting `return` returns `None`. Annotate side-effect functions with `-> None`.
+- **Positional-only (`/`):** Rarely needed in application code, `/` before a parameter prevents callers from passing it by name (common in built-ins like `len(obj, /)`).
+
+---
+
+## 2. Safe Default Arguments (Never Mutable `=[]` or `={}`)
+
+<Callout kind="mistake" title="Python's #1 Classic Function Trap: Mutable Defaults">
+  Default argument expressions are evaluated <strong>once when <code>def</code> executes</strong>, not each time the function is called. Writing <code>def add_amenity(amenity: str, amenities: list[str] = [])</code> silently shares the <strong>same list object across every call</strong>!
+</Callout>
+
+Use `None` as the sentinel default and create a fresh container inside the function body:
+
+<CodeFile
+  src="fundamentals-101/m05/examples.py"
+  region="safe_defaults"
+  title="m05/examples.py — safe None default sentinel"
+/>
+
+Now `add_amenity("Wi-Fi")` returns `['Wi-Fi']` and a second call `add_amenity("Late Checkout")` returns `['Late Checkout']`—completely isolated.
+
+---
+
+## 3. Flexible Arity with `*args` and `**kwargs`
+
+- **`*args`** collects extra positional arguments into a **`tuple`**.
+- **`**kwargs`** collects extra keyword arguments into a **`dict[str, ...]`**.
+- At a **call site**, `*items` unpacks a sequence into positional arguments and `**mapping` unpacks a dict into keyword arguments.
+
+<CodeFile
+  src="fundamentals-101/m05/examples.py"
+  region="variadic_args"
+  title="m05/examples.py — *args and **kwargs"
+/>
+
+<Callout kind="engineering-note" title="Prefer Explicit Parameters by Default">
+  Reach for <code>*args</code> and <code>**kwargs</code> only for genuine variadic aggregators (like <code>sum_charges</code>) or thin wrapper functions. Explicit named parameters give you IDE autocomplete, static type checking, and clearer tracebacks.
+</Callout>
+
+---
+
+## 4. LEGB Scope & Avoiding Mutable Globals
+
+When Python reads a name inside a function, it searches four scopes in strict **LEGB** order:
+
+1. **L — Local:** Parameters and variables assigned inside the current function.
+2. **E — Enclosing:** Variables in any outer function (for nested functions / closures).
+3. **G — Global:** Module-level names (ideal for `ALL_CAPS` constants).
+4. **B — Built-in:** Python's built-in namespace (`len`, `sum`, `int`, `ValueError`).
+
+<CodeFile
+  src="fundamentals-101/m05/examples.py"
+  region="legb_scope"
+  title="m05/examples.py — LEGB scope lookup"
+/>
+
+Two scope rules prevent subtle bugs:
+
+- **Assignment makes a name local:** If a function body assigns to `count` anywhere (even `count += 1`), Python treats `count` as **local** for the entire function. Reading it before assigning raises `UnboundLocalError`.
+- **Avoid `global`:** Module-level **constants** (`TAX_RATE_PERCENT = 10`) are great; mutating global variables makes functions order-dependent and hard to test. Pass inputs in and return updated values instead. Also never shadow built-ins with local names like `list`, `dict`, `sum`, or `id`.
+
+---
+
+## 5. Clean Module Imports & `__main__` Guard
+
+Import only what you need at the top of the file—standard library first, third-party second, local modules third (sorted alphabetically, enforced automatically by `ruff`):
+
+<CodeFile
+  src="fundamentals-101/m05/examples.py"
+  region="module_imports"
+  title="m05/examples.py — explicit stdlib imports"
+/>
+
+- **Never use `from module import *`:** Wildcard imports pollute your namespace, hide where names came from, and break static analyzers.
+- **Guard script entry points:** Wrap runnable demo code inside `if __name__ == "__main__":` so importing your functions in tests or other scripts never triggers side effects.
+
+---
+
+## 6. Recursion vs. Iteration
+
+A **recursive function** solves a problem by calling itself on a strictly smaller input. Every valid recursive function has two mandatory parts:
+
+1. **Base case:** A terminating condition that returns directly without recursing.
+2. **Recursive step:** A call that moves strictly closer to the base case.
+
+<CodeFile
+  src="fundamentals-101/m05/examples.py"
+  region="recursion_vs_iteration"
+  title="m05/examples.py — recursive vs. iterative factorial"
+/>
+
+<Callout kind="under-the-hood" title="Call Stack Frames & Python's Recursion Limit">
+  Each recursive call pushes a new <strong>stack frame</strong> onto Python's call stack. Python does <strong>not</strong> perform tail-call optimization and defaults to <code>sys.getrecursionlimit() == 1000</code>—exceeding it raises <code>RecursionError</code>. Use <strong>loops</strong> for linear sequences and accumulation; reserve <strong>recursion</strong> for naturally nested or tree-shaped data (nested lists, directory trees, JSON trees) or divide-and-conquer algorithms.
+</Callout>
+
+---
+
+## Quick-Reference Summary
+
+| Concept | Idiomatic Pattern | Watch Out For |
+| --- | --- | --- |
+| Keyword-only options | `def fn(a: int, *, flag: bool = False)` | Positional calls fail with `TypeError` |
+| Safe mutable default | `items: list[str] \| None = None` | `items: list[str] = []` shares one list |
+| Variadic arguments | `*amounts: int`, `**fields: str` | Overusing hides real function contracts |
+| LEGB scope | Read `ALL_CAPS` constants; return new state | `x += 1` on a global raises `UnboundLocalError` |
+| Imports | `import math` / `from statistics import mean` | `from math import *` obscures origins |
+| Recursion vs. loops | Recurse on trees; loop on linear counts | Missing base case or depth `>= 1000` hits `RecursionError` |
+
+<Callout kind="checkpoint" title="Ready to Practice?">
+  Put these mental models to the test on <a href="/fundamentals-101/module-05/exercises/"><strong>Module 5 Exercises</strong></a> (2 Easy, 2 Medium, 2 Hard).
+</Callout>

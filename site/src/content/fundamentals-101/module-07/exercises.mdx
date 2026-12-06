@@ -1,0 +1,163 @@
+---
+title: "Module 7 Exercises — Testing Basics (pytest) & Tracebacks"
+subtitle: "Six practical exercises covering bottom-up traceback diagnosis, pytest hygiene, broken-test bug hunts, parametrized boundaries, regression tests, and tmp_path persistence."
+moduleId: "F101-M07"
+moduleNumber: 7
+section: "exercises"
+readingTime: "25–35 min practice"
+pythonVersion: "Python 3.14+"
+description: "Six exercises (2 Easy, 2 Medium, 2 Hard) practicing Python 3.14 traceback analysis, pytest AAA, pytest.raises, @pytest.mark.parametrize, and tmp_path."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Write and run every test with `uv run pytest -v` in your local editor **before** checking the Solutions tab.
+
+---
+
+### Exercise 1 — Read a Python 3.14 Traceback Bottom-Up <DifficultyBadge level="easy" />
+
+Inspect the real Python 3.14 traceback below from a cafe receipt script:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "cafe_cli.py", line 24, in <module>
+    print(format_bill(items))
+          ~~~~~~~~~~~^^^^^^^
+  File "cafe_cli.py", line 18, in format_bill
+    total = sum(item_cost(line) for line in lines)
+  File "cafe_cli.py", line 18, in <genexpr>
+    total = sum(item_cost(line) for line in lines)
+                ~~~~~~~~~^^^^^^
+  File "cafe_cli.py", line 11, in item_cost
+    return line["price_yen"] * line["cups"]
+           ~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~
+TypeError: can't multiply sequence by non-int of type 'str'
+```
+
+Answer four short questions:
+1. What is the **exact exception type and message**?
+2. Which exact sub-expression is highlighted by `~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~`?
+3. What data types did `line["price_yen"]` and `line["cups"]` most likely have (for example, after reading strings from a CSV or `input()`)?
+4. What is the minimal fix, and where should conversion happen?
+
+<Hint label="Hint — Recall what Python allows multiplying with *">
+  In Python, <code>"450" * 2</code> returns <code>"450450"</code> (string repetition!), whereas <code>"450" * "2"</code> raises <code>TypeError: can't multiply sequence by non-int of type 'str'</code>.
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: `match=`, `tmp_path` & Discovery <DifficultyBadge level="easy" />
+
+Answer each question concisely in 2–3 sentences:
+
+1. Why is `with pytest.raises(ValueError, match="negative"):` stronger than bare `with pytest.raises(ValueError):`?
+2. Why is writing test files to a hardcoded `Path("sample_out.json")` in your project root an anti-pattern compared to using pytest's `tmp_path` fixture?
+3. You add `def check_ticket_discount() -> None:` inside `test_tickets.py`, run `uv run pytest`, and see everything pass—even when you deliberately put `assert 1 == 2` inside it! Why?
+
+<Hint label="Hint — Check pytest's discovery prefix rule">
+  By default, <code>pytest</code> only collects top-level functions whose names begin with <code>test_</code>.
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Spot Three Broken Tests <DifficultyBadge level="medium" />
+
+The test file below has **three subtle testing bugs**—two cause false-green tests and one crashes before `pytest.raises` even activates:
+
+```python title="test_broken_tickets.py"
+import pytest
+from examples import compute_ticket_price
+
+
+def check_senior_discount() -> None:
+    assert compute_ticket_price(1_200, 65) == 600
+
+
+def test_invalid_age_rejected() -> None:
+    result = compute_ticket_price(1_200, -5)
+    with pytest.raises(ValueError):
+        assert result == 0
+
+
+def test_youth_price() -> None:
+    compute_ticket_price(1_200, 10)
+```
+
+1. Identify all **three bugs** and explain why each undermines confidence in your test suite.
+2. Rewrite all three tests cleanly using AAA and `pytest.raises(..., match=...)`.
+
+<Hint label="Hint — Trace when the exception actually fires in test #2">
+  In <code>test_invalid_age_rejected</code>, <code>compute_ticket_price(1_200, -5)</code> runs <strong>before</strong> entering the <code>with pytest.raises(...)</code> block! And look closely at whether <code>test_youth_price</code> asserts anything at all.
+</Hint>
+
+---
+
+### Exercise 4 — Programming Challenge: Parametrized Grade Boundary Suite <DifficultyBadge level="medium" />
+
+1. Implement `classify_score(score: int) -> str` returning:
+   - `"A"` for `90..100`, `"B"` for `80..89`, `"C"` for `70..79`, `"D"` for `60..69`, `"F"` for `0..59`.
+   - Raise `ValueError` for scores `< 0`, `> 100`, or `bool` inputs (`True`/`False`).
+2. Write **two `@pytest.mark.parametrize` test functions**:
+   - One covering all **10 grade boundaries**: `0, 59, 60, 69, 70, 79, 80, 89, 90, 100`.
+   - One covering invalid inputs: `-1, 101, True, False`, verified with `pytest.raises(ValueError)`.
+
+<Hint label="Hint — Keep the boundary table readable">
+  Pass <code>("score", "expected")</code> and a list of 10 tuples like <code>(59, "F"), (60, "D"), ...</code> to <code>@pytest.mark.parametrize</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Programming Challenge: Debug & Regression-Test Weighted Average <DifficultyBadge level="hard" />
+
+A teammate wrote this buggy helper to compute the average whole-yen unit price across purchase orders:
+
+```python title="buggy_orders.py"
+def average_unit_price(orders: list[dict[str, int]]) -> int:
+    # Buggy: averages unit prices directly and crashes on empty orders!
+    return sum(o["unit_yen"] for o in orders) // len(orders)
+```
+
+For `[{"qty": 1, "unit_yen": 1_000}, {"qty": 3, "unit_yen": 200}]`, the real weighted average is `(1*1000 + 3*200) // 4 = 400`, **not** `(1000 + 200) // 2 = 600`!
+
+1. Implement the corrected `average_unit_price(orders: list[dict[str, int]]) -> int`:
+   - Reject an empty list (`ValueError`, match `"empty"`).
+   - Reject any order with `qty < 0` or `unit_yen < 0` (`ValueError`, match `"non-negative"`).
+   - Reject orders whose total quantity is `0` (`ValueError`, match `"total quantity"`).
+   - Return `total_yen // total_qty`.
+2. Write focused `pytest` regression tests covering the weighted average case and all three `ValueError` error contracts with `match=`.
+
+<Hint label="Hint — Accumulate numerator and denominator in one pass">
+  Loop once over <code>orders</code>, validate <code>qty &lt; 0 or unit_yen &lt; 0</code>, accumulate <code>total_yen += qty * unit_yen</code> and <code>total_qty += qty</code>, then check <code>if total_qty == 0: raise ValueError(...)</code> before dividing.
+</Hint>
+
+---
+
+### Exercise 6 — Programming Challenge: End-to-End `tmp_path` Bookmark Persistence Suite <DifficultyBadge level="hard" />
+
+Implement two small UTF-8 file helpers (zero classes!):
+
+1. `save_bookmarks(path: Path, urls: list[str]) -> int`:
+   - Reject an empty `urls` list with `ValueError`.
+   - Strip whitespace from each URL; reject any URL that does not start with `"https://"` (or has nothing after `"https://"`) with `ValueError`.
+   - **Validate every URL before writing** so an invalid entry never creates or overwrites `path`.
+   - Deduplicate URLs **preserving first-seen order**, create missing parent folders if needed, write one URL per line in UTF-8, and return the count saved.
+2. `load_bookmarks(path: Path) -> list[str]`:
+   - Read UTF-8 lines from `path`, strip whitespace, drop blank lines, and return the list (letting `FileNotFoundError` propagate if missing).
+3. Write at least **four `pytest` tests using `tmp_path`** verifying:
+   - Round-trip deduplication preserving order.
+   - Invalid URL rejection **and** `assert not target.exists()`.
+   - Missing file raises `FileNotFoundError`.
+   - Calling `save_bookmarks` a second time cleanly overwrites old bookmarks.
+
+<Hint label="Hint — Order-preserving deduplication">
+  Maintain a <code>seen: set[str] = set()</code> alongside a <code>cleaned: list[str] = []</code>: append only when <code>url not in seen</code>.
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Finished Practicing? Check Your Answers">
+  Compare your implementations and `pytest` suites against verified code on <a href="/fundamentals-101/module-07/solutions/"><strong>Module 7 Solutions</strong></a>.
+</Callout>

@@ -1,0 +1,97 @@
+---
+title: "Module 6 Solutions — Files, JSON & Exceptions"
+subtitle: "Verified Python 3.14+ answers, exact trace outputs, and rationale for all six Module 6 exercises."
+moduleId: "F101-M06"
+moduleNumber: 6
+section: "solutions"
+readingTime: "10 min review"
+pythonVersion: "Python 3.14+"
+description: "Annotated reference solutions for Fundamentals 101 Module 6 covering try/except/else/finally tracing, UTF-8 pathlib I/O, log streaming, JSON validation, and atomic writes."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Verify Every Error Path">
+  Good file and JSON code is judged by how cleanly it behaves when files are missing, malformed, or contain unexpected types—not just on the happy path.
+</Callout>
+
+---
+
+### Solution 1 — Trace `try` / `except` / `else` / `finally`
+
+**Exact output:**
+
+```text frame="terminal"
+O: parsed 9000
+F: cleanup
+-> 9000
+E: bad number
+F: cleanup
+-> 8080
+```
+
+**Why:**
+- On `"9000"`, `int(raw)` succeeds → `except` is skipped → `else` prints `O: parsed 9000` and prepares to return `9000` → **`finally` runs first**, printing `F: cleanup` → caller receives `9000` and prints `-> 9000`.
+- On `"abc"`, `int(raw)` raises `ValueError` → `except` prints `E: bad number` and prepares to return `8080` → `else` is skipped → **`finally` runs**, printing `F: cleanup` → caller receives `8080`.
+
+---
+
+### Solution 2 — Conceptual Check: Encoding, Bare `except:` & `assert`
+
+1. **OS locale fallback on Windows:** Without `encoding="utf-8"`, Python defaults to the system locale (`UTF-8` on most Linux distros, but often `cp1252` or `cp932` on Windows). Non-ASCII UTF-8 bytes in `menu.json` fail to decode under `cp1252`, raising `UnicodeDecodeError`.
+2. **Bare `except:` swallows fatal signals and bugs:** It catches `BaseException` subclasses like `KeyboardInterrupt` and `SystemExit`, plus unexpected programming errors like `NameError` or `AttributeError`. Naming `(FileNotFoundError, json.JSONDecodeError)` handles only expected I/O/parse failures while letting real bugs surface loudly.
+3. **`assert` is stripped under `python -O`:** Python's `-O` (optimize) flag completely removes every `assert` statement from compiled bytecode. Validating external JSON data with `assert` silently turns off validation in optimized runs—always use `if price_yen <= 0: raise ValueError(...)`.
+
+---
+
+### Solution 3 — Bug Hunt: Three I/O & JSON Traps
+
+**The three bugs:**
+1. **Unprotected `open()` & missing UTF-8:** Calling `open(path, "w")` without `with` leaks the file descriptor if an error occurs before `handle.close()`, and omits `encoding="utf-8"` on both write and `read_text()`.
+2. **`json.dumps(rates, handle)` instead of `json.dump(rates, handle)`:** `dumps` serializes to a `str` (its second argument is not a file handle—this crashes with `TypeError`).
+3. **Integer dict keys become strings in JSON:** Saving `{101: 12_000}` writes `{"101": 12000}`. Reading it back and indexing `loaded[101]` raises `KeyError: 101`.
+
+**Repaired `pathlib` + UTF-8 implementation:**
+
+<CodeFile
+  src="fundamentals-101/m06/solutions.py"
+  region="ex3_fixed_config"
+  title="m06/solutions.py — save_room_rates & load_room_rates"
+/>
+
+---
+
+### Solution 4 — Streaming Log Level Counter
+
+<CodeFile
+  src="fundamentals-101/m06/solutions.py"
+  region="ex4_log_counter"
+  title="m06/solutions.py — count_log_levels"
+/>
+
+**Why `maxsplit=1` matters:** Log messages frequently contain extra colons (timestamps like `12:34:56` or URLs like `https://...`). Splitting only once cleanly separates `level` from the rest of the message.
+
+---
+
+### Solution 5 — Validated Cafeteria Menu JSON Loader
+
+<CodeFile
+  src="fundamentals-101/m06/solutions.py"
+  region="ex5_cafeteria_menu"
+  title="m06/solutions.py — load_cafeteria_menu"
+/>
+
+Notice **`raise ValueError(...) from exc`**: callers get a consistent domain error (`ValueError`), while engineers inspecting the traceback still see the exact line/column from the underlying `json.JSONDecodeError`.
+
+---
+
+### Solution 6 — Atomic-Style JSON Expense Ledger
+
+<CodeFile
+  src="fundamentals-101/m06/solutions.py"
+  region="ex6_atomic_ledger"
+  title="m06/solutions.py — append_expense"
+/>
+
+Because validation happens **first** and writing goes to a `.tmp` sibling before `tmp_path.replace(ledger_path)`, bad arguments never touch disk and an interrupted write never corrupts the existing ledger.

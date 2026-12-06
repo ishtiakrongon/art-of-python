@@ -1,0 +1,96 @@
+---
+title: "Module 2 Solutions"
+subtitle: "Verified outputs, bug fixes, and annotated Python 3.14+ solutions for all six Module 2 exercises."
+moduleId: "F101-M02"
+moduleNumber: 2
+section: "solutions"
+readingTime: "9 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Module 2: loop-else tracing, truthiness checks, infinite while loop repair, match/case command router, run-length encoding, and bounded Collatz steps."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Check Edge Cases, Not Just Happy Paths">
+  Pay special attention to empty inputs (`""`, `[]`), boundary values (`value == max_allowed`, `n == 1`), and termination caps (`max_steps = 0`)—those are where real control-flow bugs hide.
+</Callout>
+
+---
+
+### Solution 1 — Chained Comparisons, `continue` & Loop-`else`
+
+**Exact output:**
+
+```text frame="terminal"
+#2: added 12
+#4: added 18
+#5: stop
+total=30
+```
+
+**Why:**
+- `#1` (`5`): not `0`, fails `10 <= 5 <= 20`, not `> 20` → nothing printed.
+- `#2` (`12`): matches `10 <= 12 <= 20` → `total` becomes `12`, prints `#2: added 12`.
+- `#3` (`0`): hits `continue`, skipping the rest of iteration 3.
+- `#4` (`18`): matches `10 <= 18 <= 20` → `total` becomes `30`, prints `#4: added 18`.
+- `#5` (`25`): hits `value > 20`, prints `#5: stop`, and executes **`break`**. Because the loop exited via `break`, the `else:` block (`"completed"`) does **not** run.
+
+---
+
+### Solution 2 — Truthiness Traps & `zip(..., strict=True)`
+
+1. **`or` precedence:** `role == "admin" or "staff"` evaluates as `(role == "admin") or "staff"`. For `"guest"`, the left side is `False`, so Python evaluates the right side `"staff"`, which is a non-empty string (truthy!). Fix: `if role in {"admin", "staff"}:`.
+2. **`0` vs `None`:** Because `0` is falsy, `if discount:` treats a configured `0%` discount as missing. Fix: `if discount is not None:`.
+3. **`zip(..., strict=True)`:** Without `strict=True`, `zip(["A", "B", "C"], [101, 102])` silently drops `"C"`. Passing `strict=True` raises `ValueError` immediately if the two iterables differ in length, catching misaligned records fast.
+
+---
+
+### Solution 3 — Fixed Retry Counter & Latency Classifier
+
+Three bugs repaired:
+1. Advance `idx += 1` **before** checking `if value <= 0: continue` so `while` never stalls on non-positive values.
+2. Use `<=` instead of `<` so values equal to `max_allowed` are counted.
+3. Check `ms < 50` **before** `ms < 200` so the narrower `"fast"` branch is actually reachable.
+
+<CodeFile
+  src="fundamentals-101/m02/solutions.py"
+  region="ex3-fixed-retry"
+  title="fixed_control_flow.py"
+/>
+
+---
+
+### Solution 4 — Command Router (`evaluate_command`)
+
+Structural `match`/`case` unpacks sequence length and starred tokens (`["echo", *words]`) declaratively in one pass without manual `len(tokens)` indexing.
+
+<CodeFile
+  src="fundamentals-101/m02/solutions.py"
+  region="ex4-match-command"
+  title="evaluate_command.py"
+/>
+
+---
+
+### Solution 5 — Run-Length Encoding (`run_length_encode`)
+
+Guarding `if not text: return []` up front lets us safely seed `current_char = text[0]` and process every remaining character in a single `O(n)` pass. Appending the final `(current_char, run_length)` right after the loop ensures the trailing run is never lost.
+
+<CodeFile
+  src="fundamentals-101/m02/solutions.py"
+  region="ex5-rle"
+  title="run_length_encode.py"
+/>
+
+---
+
+### Solution 6 — Bounded Collatz Steps (`collatz_steps`)
+
+Checking `if steps >= max_steps: return None` at the top of the `while` loop guarantees that even `collatz_steps(1, max_steps=0)` returns `0` immediately (since `current == 1` skips the loop), while `collatz_steps(6, max_steps=0)` cleanly returns `None` without exceeding the step budget.
+
+<CodeFile
+  src="fundamentals-101/m02/solutions.py"
+  region="ex6-collatz"
+  title="collatz_steps.py"
+/>

@@ -1,0 +1,112 @@
+---
+title: "Module 1: Variables, Types, Strings & Math"
+subtitle: "Name binding, built-in scalar types, exact integer division, operator precedence, f-string formatting, and starter type hints."
+moduleId: "F101-M01"
+moduleNumber: 1
+section: "guide"
+readingTime: "10 min read"
+pythonVersion: "Python 3.14+"
+description: "Crisp refresher on Python 3.14+ variable name binding, int/float/str/bool/None, // vs / vs %, operator precedence, f-string specifiers, and common scalar gotchas."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## 1. Variables Are Name Bindings, Not Memory Boxes
+
+In Python, a variable is a **name tag bound to an object**—not a typed memory box holding raw bytes. Assigning `b = a` attaches a second name to the *same* object. Reassigning `a = 14_000` moves the tag `a` to a brand-new `int` object and leaves `b` untouched.
+
+<CodeFile
+  src="fundamentals-101/m01/examples.py"
+  region="name-binding"
+  title="name_binding.py"
+/>
+
+- Use **`==`** to compare *values* (`a == b`), and **`is`** to compare *object identity* (whether two names refer to the exact same object in memory).
+- Always check for `None` with **`is None`** or **`is not None`**, never `== None`.
+
+---
+
+## 2. Core Scalar Types & Starter Type Hints
+
+Python's five everyday scalar building blocks are **`int`** (arbitrary-precision whole numbers), **`float`** (IEEE-754 64-bit binary decimals), **`str`** (immutable Unicode text), **`bool`** (`True` / `False`), and **`None`** (`NoneType`, representing absence of a value).
+
+<CodeFile
+  src="fundamentals-101/m01/examples.py"
+  region="scalar-types"
+  title="scalar_types.py"
+/>
+
+- **Readable numbers:** Underscores inside numeric literals (`1_250_000`, `0.000_025`) are ignored by Python and make large figures effortless to audit.
+- **Type hints are static documentation:** Writing `nights: int = 3` or `promo_code: str | None = None` lets tools like **Pyright** catch type bugs before you run code, but Python does **not** enforce annotations at runtime.
+
+<CodeFile
+  src="fundamentals-101/m01/examples.py"
+  region="gotchas"
+  title="scalar_gotchas.py"
+/>
+
+<Callout kind="under-the-hood" title="Two Classic Scalar Gotchas: bool and float">
+  First, <strong><code>bool</code> is a subclass of <code>int</code></strong> (<code>True == 1</code>, <code>False == 0</code>), so arithmetic like <code>True + True</code> silently produces <code>2</code>—and <code>isinstance(True, int)</code> is <code>True</code>. (You will explore classes and inheritance in depth in <strong>Book I</strong>.) Second, binary floats cannot store <code>0.1</code> or <code>0.2</code> exactly. For money, store <strong>whole smallest currency units as <code>int</code></strong> (such as whole yen or cents) or use <code>decimal.Decimal</code> from strings.
+</Callout>
+
+---
+
+## 3. Arithmetic, Division & Operator Precedence
+
+Python splits division into two explicit operators so integer and floating-point math never blur together:
+
+<CodeFile
+  src="fundamentals-101/m01/examples.py"
+  region="division-precedence"
+  title="division_precedence.py"
+/>
+
+- **`/` (true division)** *always* returns a `float`, even for `6 / 2` (`3.0`).
+- **`//` (floor division)** rounds **down toward negative infinity**—never merely "chopping off decimals." That is why `-7 // 2` is **`-4`**, not `-3`.
+- **`%` (modulo)** always preserves the Python invariant: **`a == (a // b) * b + (a % b)`**, so the remainder always shares the sign of the divisor `b` (when non-zero).
+- **`divmod(a, b)`** computes `(a // b, a % b)` in a single call—ideal for splitting seconds into minutes/seconds or currency into shares/remainder.
+- **Precedence from highest to lowest:** parentheses `()` → exponentiation `**` (**right-associative**: `2 ** 3 ** 2` is `2 ** 9 = 512`) → unary `+x`, `-x` → `*`, `/`, `//`, `%` → `+`, `-`. Note that `-3 ** 2` parses as `-(3 ** 2) == -9`, whereas `(-3) ** 2 == 9`.
+- **Banker's rounding:** Built-in `round()` rounds exact halves (`.5`) to the **nearest even integer** (`round(2.5) == 2`, `round(3.5) == 4`) to avoid systematic upward bias.
+
+---
+
+## 4. Strings & f-String Format Specifiers
+
+Strings in Python are **immutable**: methods like `.strip()`, `.lower()`, `.title()`, and `.replace()` always return a **new** string without changing the original.
+
+<CodeFile
+  src="fundamentals-101/m01/examples.py"
+  region="strings-fstrings"
+  title="strings_fstrings.py"
+/>
+
+Inside an **f-string** (`f"..."`), place a colon `:` after an expression to control formatting:
+- **Thousands separator:** `f"{48500:,}"` → `"48,500"`
+- **Fixed decimals:** `f"{3.14159:.2f}"` → `"3.14"`
+- **Percentages:** `f"{0.875:.1%}"` → `"87.5%"`
+- **Zero-padding & width alignment:** `f"{7:02d}"` → `"07"`, `f"{'B-402':>8}"` → `"   B-402"` (`<` left, `^` center, `>` right)
+- **Quick debugging:** `f"{total_yen=}"` → `"total_yen=48500"`
+
+<Callout kind="mistake" title="Forgetting String Immutability">
+  Writing <code>raw_guest.strip()</code> on a standalone line computes a trimmed string and immediately throws it away. Always rebind or assign the returned value: <code>clean_guest = raw_guest.strip()</code>.
+</Callout>
+
+---
+
+## Quick-Reference Summary
+
+| Construct | Example | Result | Watch Out |
+| :--- | :--- | :--- | :--- |
+| True division `/` | `7 / 2` | `3.5` | Always returns `float`, even for `4 / 2` |
+| Floor division `//` | `-7 // 2` | `-4` | Floors toward `-∞`, not toward zero |
+| Modulo `%` | `-7 % 2` | `1` | Keeps sign of divisor; pairs with `//` |
+| Exponentiation `**` | `2 ** 3 ** 2` | `512` | Right-associative; tighter than unary `-` |
+| `divmod(a, b)` | `divmod(130, 60)` | `(2, 10)` | Cleanest way to get quotient & remainder |
+| `is None` | `x is None` | `bool` | Prefer over `x == None` |
+| `bool` arithmetic | `True + True` | `2` | `bool` is a subclass of `int` |
+| f-string spec | `f"{12000:>8,}"` | `"  12,000"` | Align width + comma in one specifier |
+
+<Callout kind="checkpoint" title="Ready to Test Your Fundamentals?">
+  Move on to <a href="/fundamentals-101/module-01/exercises/"><strong>Module 1 Exercises</strong></a> to trace edge cases, squash scalar bugs, and build exact integer formatters.
+</Callout>

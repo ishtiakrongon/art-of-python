@@ -181,8 +181,14 @@ a:hover {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   overflow: hidden;
-  display: block;
-  overflow-x: auto;
+  display: table;
+}
+
+@media (max-width: 680px) {
+  .prose table {
+    display: block;
+    overflow-x: auto;
+  }
 }
 
 .prose thead {

@@ -1,0 +1,100 @@
+---
+title: "Module 1 Solutions"
+subtitle: "Verified answers, annotated code, and edge-case explanations for all six Module 1 exercises."
+moduleId: "F101-M01"
+moduleNumber: 1
+section: "solutions"
+readingTime: "8 min review"
+pythonVersion: "Python 3.14+"
+description: "Annotated Python 3.14+ solutions for Module 1: precedence trace, scalar concepts, invoice bug fixes, format_duration, negative floor division, and split_bill_yen."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Verify by Running Locally">
+  Run every solution with your own edge-case assertions (`0`, negatives, boundary values). Matching the exact invariants matters more than matching variable names character-for-character.
+</Callout>
+
+---
+
+### Solution 1 — Binding, Division & Precedence
+
+**Exact output:**
+
+```text frame="terminal"
+15 10
+3 2 5.0
+512 -9
+```
+
+**Why:**
+- `a += 5` rebinds `a` to a new integer `15`; `b` stays bound to `10`.
+- `17 // 5` is `3`, `17 % 5` is `2`, and `10 / 2` is **`5.0`** (true division always returns `float`).
+- `2 ** 3 ** 2` groups from the right as `2 ** (3 ** 2) == 2 ** 9 == 512`.
+- `-3 ** 2` parses as `-(3 ** 2) == -9` because `**` has higher precedence than unary `-`.
+
+---
+
+### Solution 2 — Conceptual Check
+
+1. **`bool` is a subclass of `int`:** In Python, `True` behaves like `1` and `False` like `0`, so `True + True == 2` and `isinstance(True, int)` is `True`. If a validation function checks `isinstance(count, int)` to ensure a real integer was passed, `True` will slip through unless you also reject `isinstance(count, bool)`.
+2. **`is None` vs `== None`:** `None` is a single unique object in Python. `is None` is an ultra-fast identity check and cannot be fooled by objects with custom equality behavior.
+3. **`0.1 + 0.2 != 0.3`:** Binary IEEE-754 floats represent `0.1` and `0.2` as tiny approximations whose sum is `0.30000000000000004`. For currency, store **whole smallest units as `int`** (whole yen or integer cents) so addition and multiplication stay 100% exact, or use `decimal.Decimal` constructed from strings.
+
+---
+
+### Solution 3 — Fixed Invoice Formatter
+
+The four bugs were:
+1. `guest.strip()` discarded its return value (strings are immutable).
+2. `subtotal * tax_percent / 100` used `/` (producing a `float` like `39600.0`) instead of whole-yen integer division `// 100`.
+3. `guest + " (" + nights` crashed with `TypeError` because Python never auto-converts `int` to `str` during `+`.
+4. `f"{total}"` omitted the `,` thousands separator.
+
+<CodeFile
+  src="fundamentals-101/m01/solutions.py"
+  region="ex3-fixed-invoice"
+  title="format_invoice.py"
+/>
+
+---
+
+### Solution 4 — Duration Breakdown (`format_duration`)
+
+Using `divmod()` twice splits hours, minutes, and seconds cleanly without repeating division math. Notice `:02d` pads 1-digit numbers (`5` → `"05"`) while leaving 3-digit hours (`100` → `"100"`) intact.
+
+<CodeFile
+  src="fundamentals-101/m01/solutions.py"
+  region="ex4-format-duration"
+  title="format_duration.py"
+/>
+
+---
+
+### Solution 5 — Negative Floor Division & Banker's Rounding
+
+**Exact output:**
+
+```text frame="terminal"
+-4 1
+-4 -1
+2 4 4
+```
+
+**Why:**
+- `-7 / 2 = -3.5`, which floors toward `-∞` to **`-4`**. Check the invariant: `(-4) * 2 + 1 == -7`, so `-7 % 2 == 1`.
+- `7 / -2 = -3.5`, which also floors to **`-4`**. Check the invariant: `(-4) * (-2) + (-1) == 8 - 1 == 7`, so `7 % -2 == -1` (matches the sign of the divisor `-2`).
+- `round()` uses **round-half-to-even** (banker's rounding): `2.5` rounds down to even `2`, `3.5` rounds up to even `4`, and `4.5` rounds down to even `4`.
+
+---
+
+### Solution 6 — Exact Yen Receipt & Split (`split_bill_yen`)
+
+Validating inputs up front protects the division from `ZeroDivisionError` (`diners == 0`) or nonsensical negative bills, while `divmod(total_yen, diners)` guarantees `per_diner * diners + remainder == total_yen` with zero lost yen.
+
+<CodeFile
+  src="fundamentals-101/m01/solutions.py"
+  region="ex6-split-bill"
+  title="split_bill_yen.py"
+/>

@@ -1,0 +1,159 @@
+---
+title: "Module 6 Exercises — Files, JSON & Exceptions"
+subtitle: "Six practical exercises covering exception tracing, encoding & assert judgment, I/O bug hunts, log streaming, JSON validation, and atomic writes."
+moduleId: "F101-M06"
+moduleNumber: 6
+section: "exercises"
+readingTime: "25–35 min practice"
+pythonVersion: "Python 3.14+"
+description: "Six exercises (2 Easy, 2 Medium, 2 Hard) practicing pathlib.Path, UTF-8 streaming, JSON validation, exception chaining, and atomic file updates."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Write and test every function locally with `pathlib.Path` (and `tmp_path` if using `pytest`) **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Trace `try` / `except` / `else` / `finally` <DifficultyBadge level="easy" />
+
+Without running Python yet, predict the **exact lines printed** by the script below:
+
+```python title="trace_try.py"
+def parse_port(raw: str) -> int:
+    try:
+        port = int(raw)
+    except ValueError:
+        print("E: bad number")
+        return 8080
+    else:
+        print(f"O: parsed {port}")
+        return port
+    finally:
+        print("F: cleanup")
+
+
+first = parse_port("9000")
+print(f"-> {first}")
+second = parse_port("abc")
+print(f"-> {second}")
+```
+
+<Hint label="Hint — When does finally run relative to return?">
+  Even when an <code>except</code> or <code>else</code> block executes <code>return</code>, Python always runs the <code>finally</code> block <strong>before</strong> returning control to the caller.
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Encoding, Bare `except:` & `assert` <DifficultyBadge level="easy" />
+
+Answer each question concisely in 2–3 sentences:
+
+1. Your script calls `Path("menu.json").read_text()` without an `encoding` argument. It works on your teammate's Linux machine but crashes with `UnicodeDecodeError` on Windows when reading `"抹茶ラテ"`. Why?
+2. Why is `except:` dangerous compared to `except (FileNotFoundError, json.JSONDecodeError):`?
+3. A teammate writes `assert price_yen > 0` at the top of a checkout function to reject negative prices from a JSON file. Why is this a production bug?
+
+<Hint label="Hint — Think about Windows codepages and python -O">
+  Windows defaults to locale encodings like <code>cp1252</code>/<code>cp932</code> unless <code>encoding="utf-8"</code> is passed, and <code>python -O</code> removes all <code>assert</code> statements at bytecode compile time.
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Three I/O & JSON Traps <DifficultyBadge level="medium" />
+
+The helper below tries to save and reload room rates, but contains **three distinct bugs**:
+
+```python title="buggy_config.py"
+import json
+from pathlib import Path
+
+
+def save_and_reload(path: Path) -> str:
+    rates = {101: 12_000, 202: 18_500}
+    handle = open(path, "w")
+    json.dumps(rates, handle)
+    handle.close()
+
+    loaded = json.loads(path.read_text())
+    return f"Room 101: ¥{loaded[101]:,}"
+```
+
+1. Identify all **three bugs** (resource safety + encoding, wrong `json` function, and JSON key type round-trip).
+2. Write clean `save_room_rates(path: Path, rates: dict[str, int]) -> None` and `load_room_rates(path: Path) -> dict[str, int]` functions using `pathlib`, `with`, `encoding="utf-8"`, and string room keys.
+
+<Hint label="Hint 1 — Check json.dumps vs json.dump">
+  <code>json.dumps</code> expects a single object and returns a <code>str</code>; passing a file handle as the second argument fails with <code>TypeError</code>.
+</Hint>
+
+<Hint label="Hint 2 — What happens to integer keys in JSON?">
+  JSON object keys are always strings. After reloading, <code>loaded</code> has key <code>"101"</code>, not integer <code>101</code>, so <code>loaded[101]</code> raises <code>KeyError</code>.
+</Hint>
+
+---
+
+### Exercise 4 — Programming Challenge: Streaming Log Level Counter <DifficultyBadge level="medium" />
+
+Write a function `count_log_levels(log_path: Path) -> dict[str, int]` that streams a log file line-by-line using `with log_path.open("r", encoding="utf-8")`:
+
+Requirements:
+1. Skip empty/whitespace-only lines and comment lines starting with `#`.
+2. Each remaining line has the format `"LEVEL: message"` (for example, `"error: disk 95%"`). Split on the **first `":"` only** (`maxsplit=1`) and normalize the level by stripping whitespace and converting to uppercase (`"ERROR"`).
+3. If a non-blank, non-comment line is missing `":"` or has an empty level before `":"`, raise `ValueError` including the **1-based line number** (for example, `"Line 2: ..."`).
+4. Let `FileNotFoundError` propagate naturally if `log_path` does not exist.
+
+<Hint label="Hint — Combine enumerate(..., start=1) with line iteration">
+  Looping with <code>for line_no, raw_line in enumerate(handle, start=1):</code> streams the file without loading it all into memory while giving you exact 1-based line numbers for clear error messages.
+</Hint>
+
+---
+
+### Exercise 5 — Programming Challenge: Validated Cafeteria Menu JSON Loader <DifficultyBadge level="hard" />
+
+Write `load_cafeteria_menu(path: Path) -> dict[str, int]` that loads a JSON mapping of dish names to whole-yen prices:
+
+Requirements:
+1. If `path` does not exist, return `{}` (graceful missing-file default).
+2. Read the file as UTF-8 and parse with `json.loads`. If parsing fails with `json.JSONDecodeError`, raise `ValueError(f"Invalid JSON in {path.name}") from exc`.
+3. Validate the parsed structure strictly:
+   - Root JSON value must be a `dict` (not a `list`, `int`, etc.).
+   - Every key must be a non-empty, non-whitespace `str`.
+   - Every value must be a positive `int`—**explicitly rejecting `bool`** (`{"Tea": true}` in JSON parses as `True`, which is an `int` subclass in Python!).
+4. Any schema violation raises `ValueError` with a descriptive message.
+
+<Hint label="Hint — Check bool before isinstance(value, int)">
+  Remember JSON <code>true</code> / <code>false</code> become Python <code>True</code> / <code>False</code>. Guard with <code>if isinstance(value, bool) or not isinstance(value, int) or value &lt;= 0:</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Programming Challenge: Atomic-Style JSON Expense Ledger <DifficultyBadge level="hard" />
+
+Directly overwriting a JSON file risks leaving a half-written, corrupted file if the program crashes mid-write. Implement a safer **write-to-temp-then-replace** helper:
+
+```python
+def append_expense(
+    ledger_path: Path,
+    item: str,
+    yen: int,
+) -> list[dict[str, str | int]]:
+    ...
+```
+
+Requirements:
+1. Validate `item.strip() != ""` and `yen > 0` (rejecting `bool`) with `ValueError` **before** touching disk.
+2. If `ledger_path` already exists, read and parse its JSON list (raising `ValueError` if corrupt or not a `list`). If it does not exist, start with `[]`.
+3. Append `{"item": item.strip(), "yen": yen}`.
+4. Ensure `ledger_path.parent` exists (`mkdir(parents=True, exist_ok=True)`), write pretty UTF-8 JSON to `tmp_path = ledger_path.with_suffix(".tmp")`, then atomically replace the destination via `tmp_path.replace(ledger_path)`.
+5. Return the updated list of entries.
+
+<Hint label="Hint — Why tmp_path.replace(ledger_path)?">
+  <code>Path.replace()</code> atomically swaps the temporary file onto the destination path on both Windows and POSIX filesystems, overwriting any existing file without leaving a leftover <code>.tmp</code> file behind.
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Finished Practicing? Check Your Answers">
+  Review verified Python 3.14 implementations and trace explanations on <a href="/fundamentals-101/module-06/solutions/"><strong>Module 6 Solutions</strong></a>.
+</Callout>

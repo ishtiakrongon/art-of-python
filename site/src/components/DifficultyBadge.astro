@@ -1,0 +1,17 @@
+---
+interface Props {
+  level: 'easy' | 'medium' | 'hard';
+}
+
+const LABELS: Record<Props['level'], string> = {
+  easy: 'Easy',
+  medium: 'Medium',
+  hard: 'Hard',
+};
+
+const { level } = Astro.props;
+---
+
+<span class="diff-badge" data-level={level} aria-label={`Difficulty: ${LABELS[level]}`}>
+  {LABELS[level]}
+</span>
