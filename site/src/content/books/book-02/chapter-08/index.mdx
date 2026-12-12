@@ -1,0 +1,159 @@
+---
+title: "Chapter 8: State Pattern & Explicit State Machines"
+subtitle: "Eliminate sprawling if/elif status spaghetti with polymorphic State objects—and know exactly when a data-driven transition table wins instead."
+bookId: "book-02"
+chapterId: "B02-C08"
+chapterNumber: 8
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "theory"
+readingTime: "20 min read"
+pythonVersion: "Python 3.14+"
+description: "Master the State Pattern in Python 3.14+, compare State objects against lightweight transition tables, enforce validate-before-transition guards, and debug half-mutated context bugs."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import SpaghettiVsStateObjects from '@/components/diagrams/b02-c08/SpaghettiVsStateObjects.astro';
+import RentalLifecycleDiagram from '@/components/diagrams/b02-c08/RentalLifecycleDiagram.astro';
+
+## 8.1 The Opening Tension: The Spreading `if self.status == ...` Tax
+
+Imagine you run the media-equipment lending desk at **Kyoto Media Lab**. Students and faculty borrow 4K cinema cameras, shotgun microphones, and laser projectors.
+
+Every piece of equipment moves through a strict real-world lifecycle:
+- Starts **`AVAILABLE`** on the shelf.
+- Gets **`RESERVED`** for one specific member (only *that* member may cancel or pick it up).
+- Moves to **`CHECKED_OUT`** at pickup.
+- Enters **`INSPECTING`** upon return so staff can check lenses and batteries before anyone else reserves it.
+- Either passes inspection back to **`AVAILABLE`** or branches to **`MAINTENANCE`** if damaged, staying offline until a technician clears it.
+
+On day one, most developers start with a string attribute (`self.status = "available"`) and `if/elif` chains inside every method:
+
+<CodeFile
+  src="book-02/ch-08/examples/spaghetti_rental.py"
+  title="spaghetti_rental.py (Before State Pattern)"
+  mark={[15, 18, 26, 30]}
+/>
+
+Running it works for two states:
+
+```text frame="terminal"
+CAM-01: status=checked_out, borrower=M-101
+```
+
+Now watch the maintenance nightmare unfold as `INSPECTING`, `MAINTENANCE`, `RETIRED`, and `OVERDUE` arrive:
+1. **Cross-cutting edits:** Adding **one** new state forces you to open and edit **seven separate methods** (`reserve`, `cancel_reservation`, `checkout`, `return_equipment`, `pass_inspection`, `flag_damage`, `complete_repair`).
+2. **Silent illegal states:** Forget *one* `elif` branch in `reserve()` and a student reserves a broken camera that is sitting disassembled on a repair bench!
+3. **Tangling rules across lifecycles:** The rules for "what can happen while `RESERVED`" are smeared across 6 different methods instead of living in one cohesive place.
+
+---
+
+## 8.2 The State Pattern: Let Each State Own Its Own Rules
+
+*Head First Design Patterns* (Chapter 10) solves this cleanly by turning every lifecycle state into a small, focused **State object** behind one common `RentalState` Protocol:
+
+<Callout kind="definition" title="The State Pattern">
+  <strong>State</strong> allows an object (the <strong>Context</strong>) to change its behavior whenever its internal state changes by delegating operations to a current <strong>State object</strong>. Each concrete state encapsulates only the guards, actions, and next-state transitions legal from that state.
+</Callout>
+
+<Figure
+  number="8.1"
+  caption="Instead of repeating if/elif status checks across every method of EquipmentRental, each concrete state class owns its own legal transitions, while a default-deny base rejects every unlisted action with InvalidStateTransitionError."
+>
+  <SpaghettiVsStateObjects />
+</Figure>
+
+### State vs. Strategy: Identical UML, Opposite Intent!
+
+Wait—doesn't **Figure 8.1** look almost identical to the **Strategy Pattern** from Chapter 5?
+
+**Yes—structurally, both use composition and polymorphism (`Context` delegates to a `Protocol`)!** The difference is **architectural intent**:
+- **Strategy (Chapter 5):** The *caller* explicitly plugs in an interchangeable algorithm (`engine.set_strategy(MergeSortStrategy())`). Sorting strategies never know about each other and never transition to another strategy.
+- **State (Chapter 8):** The *states themselves* (or the state machine context) drive **constrained lifecycle transitions** (`AvailableState → ReservedState → CheckedOutState`), forbidding illegal jumps and hiding state-switching internals from external callers!
+
+---
+
+## 8.3 Pythonic Judgment: State Objects vs. Data-Driven Transition Tables
+
+Before creating five State classes, pause and ask the Pythonic question: **do my states actually have distinct per-state behavior and guards, or am I only tracking legal status jumps?**
+
+Compare a simple helpdesk ticket (`DRAFT → OPEN → RESOLVED → ARCHIVED`) where every action merely changes the status enum:
+
+<CodeFile
+  src="book-02/ch-08/examples/transition_table_vs_objects.py"
+  title="transition_table_vs_objects.py"
+  mark={[16, 29]}
+/>
+
+Running it prints:
+
+```text frame="terminal"
+publish  -> OPEN
+resolve  -> RESOLVED
+archive  -> ARCHIVED
+```
+
+Look how clean that 15-line **`TRANSITIONS` dictionary** is!
+- **Choose a transition table (`dict[(State, Action), State]`)** when transitions are pure status jumps with zero per-state guard logic or unique side effects.
+- **Choose polymorphic State objects** when different states enforce rich **guards** (like borrower identity matching), **side effects** (setting/clearing `borrower_id`, recording repair summaries), and **context-specific errors**—just like our Equipment Rental machine!
+
+<Figure
+  number="8.2"
+  caption="Explicit finite state machine for EquipmentRental. Every legal transition arrow is named, guarded, and logged in an immutable audit trail; any unlisted arrow immediately raises InvalidStateTransitionError."
+>
+  <RentalLifecycleDiagram />
+</Figure>
+
+---
+
+## 8.4 Debugging Lab: The Half-Mutated Transition Bug
+
+One of the most dangerous bugs in state machines happens when a developer swaps `self._state` **before** checking every precondition guard! Look at `BuggyRental.checkout()` below:
+
+<CodeFile
+  src="book-02/ch-08/examples/errors/half_mutated_transition_bug.py"
+  title="half_mutated_transition_bug.py (Intentional Bug)"
+  del={[16]}
+/>
+
+When unauthorized member `"M-999"` attempts to pick up `"M-101"`'s reserved projector, `PermissionError` is raised as expected—yet look at the asset's state immediately afterward:
+
+```text frame="terminal"
+Raised: M-999 cannot pick up reservation for M-101.
+Corrupted state after failed checkout: CHECKED_OUT
+```
+
+**Disaster!** Even though checkout *failed* and raised `PermissionError`, `self.state` was already mutated to `"CHECKED_OUT"` on line 16! Now `"M-101"` arrives at the desk and gets locked out of their own reservation!
+
+<Callout kind="mistake" title="Golden Rule of State Transitions: Validate EVERYTHING Before Mutating">
+  Every state transition must follow a strict two-phase sequence:
+  <ol>
+    <li><strong>Phase 1 (Guards):</strong> Validate non-blank IDs, borrower ownership, and domain preconditions—raising <code>ValueError</code> or <code>PermissionError</code> immediately if anything fails.</li>
+    <li><strong>Phase 2 (Commit):</strong> Update <code>borrower_id</code>, swap <code>_state</code>, and append the <code>AuditEntry</code> ONLY after every guard has passed.</li>
+  </ol>
+</Callout>
+
+---
+
+## 8.5 Engineering Judgment: When NOT to Use Polymorphic State Objects
+
+<Callout kind="engineering-note" title="Match Complexity to the Domain">
+  <ul>
+    <li><strong>2–3 trivial statuses with no custom behavior?</strong> Use a <code>StrEnum</code> + a <code>TRANSITIONS</code> dictionary table (Section 8.3). Five classes for a 3-state enum is pure boilerplate.</li>
+    <li><strong>Complex workflows with timers, retries, or distributed persistence?</strong> Remember that in-memory State objects still need to serialize cleanly to a <code>StateName</code> string column in SQL and reconstruct the matching state class on reload.</li>
+    <li><strong>Default-deny beats default-allow:</strong> Always inherit from a small <code>_BaseRentalState</code> that raises <code>InvalidStateTransitionError</code> for every method by default—so adding a new state can never accidentally permit an unreviewed transition.</li>
+  </ul>
+</Callout>
+
+---
+
+## 8.6 Mastery Check
+
+1. Why does the State Pattern share the exact same UML structure as Strategy, yet solve a completely different design problem?
+2. When is a `dict[tuple[StateName, str], StateName]` transition table cleaner than writing five State classes?
+3. How does a default-deny `_BaseRentalState` prevent accidental illegal transitions when a new state (like `INSPECTING`) is introduced?
+4. Why did `BuggyRental.checkout()` leave the projector corrupted in `CHECKED_OUT` even though it raised `PermissionError`?
+5. In `EquipmentRental`, why should `_transition_to()` remain a private helper called by concrete states rather than a public `set_state()` method exposed to arbitrary callers?
+
+Ready to build the complete **Equipment Rental Lifecycle Machine**? Open **[2. Guided Project](/book-02/chapter-08/project/)**.

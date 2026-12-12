@@ -1,0 +1,61 @@
+---
+---
+<svg viewBox="0 0 820 286" width="820" height="286" role="img" aria-labelledby="b02-c14-f2-title b02-c14-f2-desc">
+  <title id="b02-c14-f2-title">Pattern Fever vs. Right-Sized Pythonic Design Decision Chart</title>
+  <desc id="b02-c14-f2-desc">Decision flow starting from a new requirement: if stateless use a plain function; if one cohesive data structure use a dataclass; only introduce a Protocol or GoF pattern when you have 2 or more real changing implementations or a hard test/IO boundary.</desc>
+  <defs>
+    <marker id="b02-c14-f2-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c14-f2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Column 1: Question 1 -->
+  <rect x="16" y="26" width="222" height="84" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="127" y="52" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">1. Stateless transform?</text>
+  <text x="127" y="74" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-ink)">Inputs → output only,</text>
+  <text x="127" y="92" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-muted)">no shared mutable state</text>
+
+  <line x1="127" y1="110" x2="127" y2="162" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c14-f2-em)" />
+  <text x="142" y="140" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-emerald)">YES</text>
+  <rect x="24" y="170" width="206" height="68" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="127" y="196" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-emerald)">Plain def function</text>
+  <text x="127" y="218" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-ink)">Zero classes needed!</text>
+
+  <line x1="238" y1="68" x2="294" y2="68" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c14-f2-arr)" />
+  <text x="266" y="58" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-muted)">NO</text>
+
+  <!-- Column 2: Question 2 -->
+  <rect x="302" y="26" width="222" height="84" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="413" y="52" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">2. Single concrete shape?</text>
+  <text x="413" y="74" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-ink)">One implementation,</text>
+  <text x="413" y="92" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-muted)">clear invariants to protect</text>
+
+  <line x1="413" y1="110" x2="413" y2="162" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c14-f2-em)" />
+  <text x="428" y="140" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-emerald)">YES</text>
+  <rect x="310" y="170" width="206" height="68" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="413" y="196" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="800" fill="var(--svg-emerald)">@dataclass / plain class</text>
+  <text x="413" y="218" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-ink)">Avoid speculative Factories</text>
+
+  <line x1="524" y1="68" x2="580" y2="68" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c14-f2-arr)" />
+  <text x="552" y="58" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-muted)">NO</text>
+
+  <!-- Column 3: Question 3 -->
+  <rect x="588" y="26" width="216" height="84" rx="10" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <text x="696" y="52" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-violet)">3. 2+ real variations</text>
+  <text x="696" y="72" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-violet)">or I/O test seam?</text>
+  <text x="696" y="94" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-muted)">Proven pressure, not guesswork</text>
+
+  <line x1="696" y1="110" x2="696" y2="162" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c14-f2-em)" />
+  <text x="711" y="140" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-emerald)">YES</text>
+  <rect x="594" y="170" width="204" height="68" rx="10" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="696" y="195" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="800" fill="var(--svg-amber)">Protocol + Named Pattern</text>
+  <text x="696" y="216" text-anchor="middle" font-family="var(--font-body)" font-size="9.8" fill="var(--svg-ink)">Strategy / Observer / Proxy / MVP</text>
+
+  <!-- Footer -->
+  <text x="410" y="270" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Rule of Three: earn every abstraction through real change pressure or a genuine I/O boundary—never Pattern Fever.
+  </text>
+</svg>

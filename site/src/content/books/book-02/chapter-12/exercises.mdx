@@ -1,0 +1,151 @@
+---
+title: "Chapter 12 Exercises"
+subtitle: "Six exercises spanning Dijkstra tracing, Prim's MST, Adapter design, Facade boundaries, and graph algorithm edge cases."
+bookId: "book-02"
+chapterId: "B02-C12"
+chapterNumber: 12
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice tracing Dijkstra relaxation and Prim MST selection, writing JSON Map Adapters, implementing shortest-path range queries, and diagnosing graph edge bugs."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Trace by Hand: Dijkstra Relaxation Table <DifficultyBadge level="easy" />
+
+Consider the undirected weighted graph below:
+- `S -- A (5)`, `S -- B (2)`
+- `B -- A (1)`, `B -- C (8)`
+- `A -- C (3)`, `C -- T (2)`, `B -- T (12)`
+
+1. Trace Dijkstra's algorithm starting at `S` to reach `T`, recording the **exact pop order** of `(distance, node)` from the min-heap (including any stale entries skipped!).
+2. Give the final shortest distance and path `S -> ... -> T`.
+
+<Hint label="Hint — Watch B relax A">
+  After popping <code>(0, S)</code>, <code>A</code> initially sits at distance <code>5</code> and <code>B</code> at <code>2</code>. Popping <code>(2, B)</code> next discovers a cheaper path to <code>A</code>!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Adapter, Facade & Graph Invariants <DifficultyBadge level="easy" />
+
+Answer each question concisely in 2–3 sentences:
+
+1. Why does `CampusRouterFacade` accept `source: MapSource` instead of taking a `csv_text: str` directly?
+2. What is the **exact number of edges** in any Minimum Spanning Tree of a connected graph with `V` vertices, and why can adding even one extra edge never improve an MST?
+3. Why does Prim's algorithm still work correctly even if a connected undirected graph has **negative edge weights**, whereas Dijkstra fails?
+
+<Hint label="Hint — Compare cut minimization vs. path prefix monotonicity">
+  Prim compares single crossing edges against each other (the minimum crossing edge is invariant if you add a constant <code>+K</code> to every edge weight!). Does adding <code>+K</code> to every edge preserve shortest paths of different hop counts?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Two Broken Graph Loops <DifficultyBadge level="medium" />
+
+Spot **both bugs** in the snippet below (one causes wrong distances or missed relaxations in Dijkstra; the other breaks Prim's MST on disconnected or cyclic graphs) and fix them:
+
+```python title="buggy_graph_algos.py"
+import heapq
+
+
+def buggy_dijkstra(adj: dict[str, list[tuple[str, int]]], start: str) -> dict[str, int]:
+    dist = {start: 0}
+    heap = [(0, start)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        for v, w in adj[u]:
+            if v not in dist:  # BUG 1
+                dist[v] = d + w
+                heapq.heappush(heap, (d + w, v))
+    return dist
+
+
+def buggy_prim_cost(adj: dict[str, list[tuple[str, int]]], start: str) -> int:
+    visited = {start}
+    heap = [(w, dst) for dst, w in adj[start]]
+    heapq.heapify(heap)
+    total = 0
+    while heap:
+        w, dst = heapq.heappop(heap)
+        visited.add(dst)  # BUG 2
+        total += w
+        for nxt, nw in adj[dst]:
+            if nxt not in visited:
+                heapq.heappush(heap, (nw, nxt))
+    return total
+```
+
+<Hint label="Hint 1 — Check what happens when a shorter path to v arrives later">
+  In <code>buggy_dijkstra</code>, <code>if v not in dist:</code> refuses to update <code>dist[v]</code> when a shorter second path reaches <code>v</code>!
+</Hint>
+
+<Hint label="Hint 2 — Check duplicate targets already sitting in the heap">
+  In <code>buggy_prim_cost</code>, two edges pointing to the same <code>dst</code> can both be pushed before <code>dst</code> is visited. What happens when the second, heavier edge pops?
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: `JsonMapAdapter` Plugging Into `CampusRouterFacade` <DifficultyBadge level="medium" />
+
+Write a `JsonMapAdapter` class implementing `MapSource` from our Guided Project that parses a JSON array of walkway objects:
+
+```json
+[
+  {"from": "GATE", "to": "LIB", "distance_m": 120},
+  {"from": "LIB", "to": "LAB", "distance_m": 80}
+]
+```
+
+Requirements:
+- Validate that the parsed JSON root is a `list` (raise `ValueError` otherwise).
+- Convert each item into an immutable `Edge(src, dst, distance_m)` (so negative weights and blank names are automatically rejected).
+- Prove with `pytest` that `CampusRouterFacade(JsonMapAdapter(raw_json)).best_route("GATE", "LAB")` returns `RoutePlan(total_distance=200, path=("GATE", "LIB", "LAB"))`.
+
+<Hint label="Hint — Keep the adapter focused strictly on translation">
+  Use <code>json.loads(self._json_text)</code>, verify <code>isinstance(records, list)</code>, and return <code>[Edge(r["from"], r["to"], int(r["distance_m"])) for r in records]</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Distance-Budget Reachability (`reachable_within`) <DifficultyBadge level="hard" />
+
+Write a typed function `reachable_within(graph: WeightedGraph, start: str, max_distance: int) -> dict[str, int]` using Dijkstra's algorithm that:
+- Raises `KeyError` if `start` is not in `graph`, and `ValueError` if `max_distance < 0`.
+- Returns a dictionary mapping every building reachable from `start` within `<= max_distance` meters to its exact shortest distance (always including `{start: 0}`).
+- **Optimization requirement:** Prune heap pushes (and exit early when popping `curr_dist > max_distance`) so the algorithm never explores paths exceeding `max_distance`!
+- Write `pytest` tests verifying exact boundary inclusion (`distance == max_distance`), exclusion (`distance == max_distance + 1`), and `max_distance == 0`.
+
+<Hint label="Hint — Early termination works because the min-heap is monotone">
+  Because every edge weight is non-negative, the moment <code>curr_dist &gt; max_distance</code> pops from the heap, every remaining entry in the heap is also <code>&gt; max_distance</code>—so you can <code>break</code> immediately!
+</Hint>
+
+---
+
+### Exercise 6 — Hard Algorithmic Challenge: One-Way Streets & Round-Trip Cost <DifficultyBadge level="hard" />
+
+Our campus delivery cart must obey **one-way campus paths** (directed weighted edges where `bidirectional=False` in `WeightedGraph.add_edge`).
+
+Write a function `round_trip_route(graph: WeightedGraph, depot: str, stop: str) -> tuple[int, tuple[str, ...]]` that:
+1. Computes the shortest directed path `depot -> stop` and the shortest directed return path `stop -> depot`.
+2. Combines them into `(outbound.total_distance + inbound.total_distance, outbound.path + inbound.path[1:])` (avoiding duplicating `stop` in the middle!).
+3. Raises `ValueError` with a clear message if *either* leg is unreachable (even if the other direction exists!).
+4. Prove with a directed 4-node graph in `pytest` that `A -> B` (`10m`) and `B -> C -> A` (`25m`) produces total round-trip distance `35m` and path `("A", "B", "C", "A")`.
+
+<Hint label="Hint — Reuse dijkstra_shortest_path twice">
+  Because <code>WeightedGraph.add_edge(..., bidirectional=False)</code> already supports directed edges cleanly, calling <code>dijkstra_shortest_path(graph, depot, stop)</code> and <code>dijkstra_shortest_path(graph, stop, depot)</code> solves both legs in <code>O((V + E) log V)</code>!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have written and verified your answers locally, open <a href="/book-02/chapter-12/solutions/"><strong>4. Solutions</strong></a> to compare your traces, adapters, and graph algorithms.
+</Callout>

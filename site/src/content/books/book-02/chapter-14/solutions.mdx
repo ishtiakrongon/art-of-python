@@ -1,0 +1,177 @@
+---
+title: "Chapter 14 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and architectural trade-offs for all six exercises."
+bookId: "book-02"
+chapterId: "B02-C14"
+chapterNumber: 14
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "solutions"
+readingTime: "15 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 14: MVP snapshot trace, anti-pattern diagnosis, Smart View refactor, CompositeBookingView, LongStayDiscountPricing, and de-overengineering review."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Great design is measured by what you leave out">
+  Knowing twenty patterns is only half the skill—knowing when a 6-line pure function beats four classes is what marks a mature Python architect.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand: Counting Observer Snapshots in MVP
+
+**Exact output:**
+
+```text frame="terminal"
+3 2 2
+0
+```
+
+**Why:**
+- `on_refresh()` calls `view.render_board` → `snapshots = 1`.
+- `on_book("201", "Hana", 2)` succeeds → Model notifies (`snapshots = 2`), Presenter confirms (`messages = 1`).
+- `on_book("201", "Kenji", 1)` fails (`ValueError`) → `errors = 1`, **no snapshot**.
+- `on_book("999", "Aoi", 1)` fails (`KeyError`) → `errors = 2`, **no snapshot**.
+- `on_cancel("201")` succeeds → Model notifies (`snapshots = 3`, revenue back to `0`), Presenter confirms (`messages = 2`).
+
+---
+
+### Solution 2 — Diagnose the Anti-Pattern
+
+1. **Leaky Abstraction.** Cure: Catch `sqlite3.IntegrityError` inside the SQLite Repository Adapter and translate it into a domain exception (`DuplicateRoomError` / `ValueError`) returning clean domain dataclasses.
+2. **Poltergeist Class.** Cure: Delete `EmailSenderHelperRunner` and call `smtp_client.send(...)` directly (or use a plain function).
+3. **God Object.** Cure: Split `HotelApp` into cohesive collaborators (`BookingModel`, `PricingPolicy`, `BookingRepository`, and a thin `TextConsoleView`).
+4. **Pattern Fever.** Cure: Replace the 3-class hierarchy with a plain `apply_member_discount(subtotal: int) -> int` function until a second real discount policy exists.
+
+---
+
+### Solution 3 — Refactoring `QuickDeskUI` Into Clean MVP
+
+```python title="clean_desk_mvp.py"
+from typing import Protocol
+
+
+class DeskView(Protocol):
+    def show_success(self, room: str, cost: int) -> None: ...
+    def show_error(self, message: str) -> None: ...
+
+
+class DeskModel:
+    def __init__(self, rates: dict[str, int]) -> None:
+        self._rates = dict(rates)
+        self._taken: set[str] = set()
+
+    def book(self, room: str, nights: int) -> int:
+        if room not in self._rates:
+            raise KeyError(f"Unknown room: '{room}'")
+        if nights <= 0:
+            raise ValueError("nights must be positive.")
+        if room in self._taken:
+            raise ValueError(f"Room '{room}' is already taken.")
+        self._taken.add(room)
+        return self._rates[room] * nights
+
+
+class DeskPresenter:
+    def __init__(self, model: DeskModel, view: DeskView) -> None:
+        self._model = model
+        self._view = view
+
+    def on_book(self, room: str, nights: int) -> None:
+        try:
+            cost = self._model.book(room, nights)
+        except (KeyError, ValueError) as exc:
+            self._view.show_error(str(exc))
+            return
+        self._view.show_success(room, cost)
+```
+
+Notice we kept it **right-sized**—just `DeskModel`, `DeskView`, and `DeskPresenter`, 100% testable without scraping `stdout`!
+
+---
+
+### Solution 4 — `CompositeBookingView`
+
+```python title="composite_view.py"
+from booking_mvp import BookingSnapshot, BookingView
+
+
+class CompositeBookingView:
+    def __init__(self, views: list[BookingView]) -> None:
+        self._views = list(views)
+
+    def render_board(self, snapshot: BookingSnapshot) -> None:
+        for view in self._views:
+            view.render_board(snapshot)
+
+    def show_message(self, text: str) -> None:
+        for view in self._views:
+            view.show_message(text)
+
+    def show_error(self, text: str) -> None:
+        for view in self._views:
+            view.show_error(text)
+```
+
+Now MVP truly unites **Observer + Strategy + Composite**, letting one presenter drive a live console *and* an audit/test recorder simultaneously!
+
+---
+
+### Solution 5 — `LongStayDiscountPricing` & Runtime Strategy Swap
+
+```python title="long_stay_strategy.py"
+from booking_mvp import BookingPresenter, PricingPolicy
+
+
+class LongStayDiscountPricing:
+    def __init__(
+        self, min_nights: int = 3, discount_percent: int = 10
+    ) -> None:
+        if min_nights < 1:
+            raise ValueError("min_nights must be >= 1.")
+        if not 0 <= discount_percent <= 100:
+            raise ValueError("discount_percent must be in 0..100.")
+        self._min_nights = min_nights
+        self._discount_percent = discount_percent
+
+    def quote(self, nightly_rate: int, nights: int) -> int:
+        base = nightly_rate * nights
+        if nights >= self._min_nights:
+            return base - (base * self._discount_percent) // 100
+        return base
+
+
+class DynamicBookingPresenter(BookingPresenter):
+    def set_pricing_policy(self, pricing: PricingPolicy) -> None:
+        self._pricing = pricing
+        self._view.show_message(
+            f"Switched pricing policy to {type(pricing).__name__}."
+        )
+```
+
+For `3` nights at `¥12,000`: `StandardPricing` quotes `¥36,000`, while `LongStayDiscountPricing(3, 10)` quotes `36,000 - 3,600 = ¥32,400`.
+
+---
+
+### Solution 6 — Architecture Review: Curing Pattern Fever
+
+1. **Three anti-patterns in `pr_cleaning_fee.py`:**
+   - **Pattern Fever / Anemic Over-Abstraction:** An `ABC` Strategy + subclass for a single, non-varying 1-line formula.
+   - **Gratuitous Singleton Factory:** `CleaningFeeStrategyFactory` uses `__new__` Singleton machinery even though it holds zero state and creates a single hardcoded class.
+   - **Poltergeist Class:** `CleaningFeeServiceFacade` holds zero state and exists solely to forward one argument to `strategy.compute(nights)`.
+
+2. **Right-sized Python 3.14+ replacement:**
+
+```python title="cleaning_fee.py"
+FLAT_CLEANING_FEE_YEN = 2_000
+WAIVER_MIN_NIGHTS = 5
+
+
+def calculate_cleaning_fee(nights: int) -> int:
+    if nights <= 0:
+        raise ValueError("nights must be positive.")
+    return 0 if nights >= WAIVER_MIN_NIGHTS else FLAT_CLEANING_FEE_YEN
+```
+
+3. **When a `Protocol` / Strategy *would* become justified:** The day the hotel introduces **two or more genuinely different cleaning-fee policies selected at runtime** (e.g., pet-friendly rooms charging a per-pet surcharge, VIP members always waived, and corporate contracts billed per room class). Until then, a 4-line pure function is clearer, faster, and infinitely easier to maintain!

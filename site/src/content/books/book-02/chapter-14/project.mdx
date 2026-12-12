@@ -1,0 +1,217 @@
+---
+title: "Chapter 14 Project: Decoupled Booking Console (MVP)"
+subtitle: "Build a zero-I/O-coupled hotel booking console uniting Model + Observer, PricingPolicy Strategy, Passive View Protocol, and Presenter across four milestones."
+bookId: "book-02"
+chapterId: "B02-C14"
+chapterNumber: 14
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "project"
+readingTime: "22 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: implement BookingModel with Observer snapshots, BookingView Protocol (TextConsoleView & RecordingTestView), PricingPolicy Strategy, and BookingPresenter."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Decoupled Booking Console (MVP)** (`booking_mvp.py`), proving how Observer, Strategy, and Passive Views unite into a crisp, completely testable application with **zero `print()` or `input()` calls inside the Model or Presenter**.
+
+### Functional & Architectural Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model immutable `RoomOffer`, `BookingRecord`, and `BookingSnapshot` value objects (`@dataclass(frozen=True, slots=True)`). |
+| **R2** | Implement `BookingModel` managing room inventory, bookings, and cancellations (`ValueError` on double booking, blank guest, non-positive nights, or cancelling an unbooked room; `KeyError` on unknown room) and emitting `BookingSnapshot` updates to subscribed **Observers**. |
+| **R3** | Define `BookingView` `Protocol` (`render_board`, `show_message`, `show_error`) with two concrete views: `RecordingTestView` (in-memory lists, zero stdout) and `TextConsoleView` (calm terminal formatting only). |
+| **R4** | Define `PricingPolicy` Strategy `Protocol` (`StandardPricing` and `WeekendSurchargePricing`) injected into `BookingPresenter`. |
+| **R5** | Implement `BookingPresenter` (`on_refresh`, `on_book`, `on_cancel`) subscribing the view to model snapshots, catching domain `KeyError`/`ValueError` cleanly, and reporting status/errors to `BookingView`. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b02_ch14_booking_mvp
+cd D:\python-practice\b02_ch14_booking_mvp
+```
+
+Create two files inside `b02_ch14_booking_mvp/`:
+
+```text frame="none"
+b02_ch14_booking_mvp/
+  booking_mvp.py        # Evolving implementation (Milestones 1 -> 4)
+  test_booking_mvp.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Pure `BookingModel` With Observer Snapshots
+
+**Goal:** Build the pure domain model and frozen snapshot value objects with zero terminal I/O (Requirements **R1–R2**).
+
+<CodeFile
+  src="book-02/ch-14/project/m1_booking_model_observer.py"
+  title="booking_mvp.py (Milestone 1)"
+  mark={[23, 33, 43, 52, 69, 74, 98]}
+/>
+
+Run it in PowerShell:
+
+```powershell title="PowerShell"
+uv run python booking_mvp.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Update -> 1 free, revenue ¥24,000
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Because <code>BookingModel</code> emits a fresh frozen <code>BookingSnapshot</code> on every mutation, observers can safely store past snapshots in a history list without aliasing live mutable dictionaries!
+</Callout>
+
+---
+
+## Milestone 2: Passive `BookingView` Protocol, Console & Recording Views
+
+**Goal:** Define the passive `BookingView` boundary and build both the human-facing `TextConsoleView` and the test-facing `RecordingTestView` (Requirement **R3**).
+
+<CodeFile
+  src="book-02/ch-14/project/m2_passive_view_protocol.py"
+  title="booking_mvp.py (Milestone 2)"
+  ins={[30, 36, 44, 54, 65]}
+/>
+
+Look how tiny `TextConsoleView` is—it performs zero math, zero inventory checks, and zero exception handling. If you later change `"[BOARD]"` to a rich table or an HTML template, zero domain or presenter tests break!
+
+---
+
+## Milestone 3: `PricingPolicy` Strategy & `BookingPresenter`
+
+**Goal:** Wire the Model, Passive View, and swappable `PricingPolicy` Strategy together inside `BookingPresenter` (Requirements **R4–R5**).
+
+<CodeFile
+  src="book-02/ch-14/project/m3_presenter_and_strategy.py"
+  title="booking_mvp.py (Milestone 3)"
+  ins={[30, 34, 39, 98, 108, 110]}
+/>
+
+Notice line 108: `self._model.subscribe(self._view.render_board)`. That single line wires the **Observer** arrow of the MVP triangle—whenever `create_booking` or `cancel_booking` succeeds, the Model automatically pushes a fresh frozen snapshot to the View!
+
+---
+
+## Milestone 4: Complete Reference — Decoupled Booking Console (MVP)
+
+**Goal:** Assemble the full `BookingModel` (including `cancel_booking`), `PricingPolicy` strategies, both views, `BookingPresenter` (`on_refresh`, `on_book`, `on_cancel`), and a clean Composition Root in `main()`.
+
+Replace `booking_mvp.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-02/ch-14/project/booking_mvp.py"
+  title="booking_mvp.py (Complete Reference)"
+  ins={[169, 179, 182, 199, 211]}
+/>
+
+Run the complete script in PowerShell:
+
+```powershell title="PowerShell"
+uv run python booking_mvp.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+[BOARD] Free: 201(¥12,000), 305(¥20,000)
+  Revenue: ¥0
+[BOARD] Free: 305(¥20,000)
+  Booked 201: Hana Sato (2n, ¥27,600)
+  Revenue: ¥27,600
+[OK] Confirmed 201 for Hana Sato: ¥27,600
+[ERR] Room '201' is already booked.
+[BOARD] Free: 201(¥12,000), 305(¥20,000)
+  Revenue: ¥0
+[OK] Cancelled 201 (Hana Sato).
+```
+
+Verify the weekend surcharge math for Room `201`:
+- Base: `¥12,000 × 2 nights = ¥24,000`
+- 15% weekend surcharge: `(24,000 × 15) // 100 = ¥3,600`
+- Total: **`¥27,600`**. Exact!
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Create `test_booking_mvp.py` beside `booking_mvp.py`. Notice there is **not a single `capsys` or `redirect_stdout` anywhere in the test file**:
+
+```python title="test_booking_mvp.py"
+from booking_mvp import (
+    BookingModel,
+    BookingPresenter,
+    RecordingTestView,
+    RoomOffer,
+    StandardPricing,
+    WeekendSurchargePricing,
+)
+
+
+def test_booking_flow_via_recording_view_without_stdout() -> None:
+    model = BookingModel(
+        [RoomOffer("201", 12_000), RoomOffer("305", 20_000)]
+    )
+    view = RecordingTestView()
+    presenter = BookingPresenter(model, view, StandardPricing())
+
+    presenter.on_book("201", "Hana Sato", nights=2)
+    assert len(view.snapshots) == 1
+    assert view.snapshots[-1].total_revenue_yen == 24_000
+    assert [r.room_code for r in view.snapshots[-1].available_rooms] == ["305"]
+    assert "Confirmed 201" in view.messages[-1]
+    assert view.errors == []
+
+
+def test_swapping_strategy_and_reporting_domain_errors() -> None:
+    model = BookingModel([RoomOffer("201", 10_000)])
+    view = RecordingTestView()
+    presenter = BookingPresenter(
+        model, view, WeekendSurchargePricing(surcharge_percent=20)
+    )
+
+    presenter.on_book("201", "Aoi Ito", nights=2)
+    assert view.snapshots[-1].total_revenue_yen == 24_000
+
+    presenter.on_book("201", "Kenji", nights=1)
+    assert "already booked" in view.errors[-1]
+
+
+def test_cancel_restores_availability_and_zeroes_revenue() -> None:
+    model = BookingModel([RoomOffer("201", 12_000)])
+    view = RecordingTestView()
+    presenter = BookingPresenter(model, view, StandardPricing())
+
+    presenter.on_book("201", "Hana Sato", nights=1)
+    presenter.on_cancel("201")
+    assert len(view.snapshots[-1].available_rooms) == 1
+    assert view.snapshots[-1].total_revenue_yen == 0
+```
+
+Run your verification suite:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Zero print() Inside Domain or Presenter">
+  Check <code>BookingModel</code> and <code>BookingPresenter</code> in <code>booking_mvp.py</code>: neither class ever calls <code>print()</code> or <code>input()</code>. Tomorrow you can drop a FastAPI JSON renderer or a desktop GUI behind <code>BookingView</code> and reuse 100% of your tested core!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Extend `booking_mvp.py` on your own:
+1. Add a **`CompositeBookingView`** (combining Chapter 13's Composite Pattern!) that implements `BookingView` and fans out `render_board`, `show_message`, and `show_error` to multiple child views simultaneously (for example, `TextConsoleView` + an `AuditFileView` or `RecordingTestView`).
+2. Add a **`LongStayDiscountPricing`** Strategy giving `10%` off stays of `3` or more nights and prove it swaps into `BookingPresenter` with zero changes to `BookingModel` or `BookingView`!

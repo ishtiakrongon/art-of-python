@@ -1,0 +1,182 @@
+---
+title: "Chapter 7: Command Pattern, Macro Undo & Postfix Evaluator"
+subtitle: "Turn method calls into first-class reversible Command objects—powering an undoable Reverse Polish Notation (Postfix) expression engine and atomic Macros."
+bookId: "book-02"
+chapterId: "B02-C07"
+chapterNumber: 7
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "theory"
+readingTime: "22 min read"
+pythonVersion: "Python 3.14+"
+description: "Learn the Command Pattern in Python 3.14+ (Callable vs. reversible Command Protocol), build a stack-based Postfix (RPN) calculator with Undo/Redo stacks and atomic MacroCommand rollback, and debug forward-order macro undo corruption."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import CommandArchitecture from '@/components/diagrams/b02-c07/CommandArchitecture.astro';
+import PostfixStackTrace from '@/components/diagrams/b02-c07/PostfixStackTrace.astro';
+import MacroReverseUndo from '@/components/diagrams/b02-c07/MacroReverseUndo.astro';
+
+## 7.1 The Opening Tension: When Direct Method Calls Erase History
+
+Suppose you are building a billing-desk formula engine for **Kamo Grand Hotel**. Staff enter multi-step pricing formulas—such as multiplying `12,000` yen × `3` nights and adding a `1,500`-yen resort fee—using **Postfix (Reverse Polish Notation)** expressions like `"12000 3 * 1500 +"`.
+
+A quick procedural evaluator takes 20 lines:
+
+<CodeFile
+  src="book-02/ch-07/examples/irreversible_rpn.py"
+  title="irreversible_rpn.py (No Undo History)"
+  mark={[11, 12, 14]}
+/>
+
+Running it works cleanly forward:
+
+```text frame="terminal"
+'3 4 + 2 *' => 14
+```
+
+Now operations asks for three real-world billing controls:
+1. **Multi-step Undo & Redo:** A clerk accidentally multiplies by `2` instead of `3` and clicks **Undo**—expecting the stack to restore `[7, 2]` (not `[14]`)!
+2. **Atomic Macro Actions:** Bundle a six-step *"Apply 10% Tax + ¥500 Fee"* formula into **one named macro** that succeeds completely or rolls back cleanly if any step fails (e.g., division by zero), and undoes in one click.
+3. **Chronological Audit Log:** Record every executed, undone, and redone step for financial review.
+
+Look back at `eval_rpn_no_undo`: the instant `3 + 4` executes, **`3` and `4` are popped and destroyed forever.** You cannot reconstruct `3` and `4` from `7` alone (was it `3 + 4`, `2 + 5`, or `7 + 0`?). Direct mutation erases the very information Undo requires!
+
+---
+
+## 7.2 The Command Pattern: Encapsulate an Invocation as an Object
+
+*Head First Design Patterns* (Chapter 6) introduces a simple, profound idea: **turn an action into an object** carrying everything needed to execute—and reverse—that action.
+
+<Callout kind="definition" title="The Command Pattern">
+  <strong>Command</strong> encapsulates a request as a self-contained object, decoupling the <strong>Invoker</strong> (the scheduler or Undo/Redo processor) from the <strong>Receiver</strong> (the domain object being mutated). Because requests are now objects, you can store them on history stacks, log them, compose them into macros, and reverse them cleanly.
+</Callout>
+
+<Figure
+  number="7.1"
+  caption="CommandProcessor (Invoker) interacts solely with the Command Protocol, pushing executed commands onto _undo_stack and popped commands onto _redo_stack. Concrete commands save whatever operands they need to reverse their effect on CalculatorState (Receiver)."
+>
+  <CommandArchitecture />
+</Figure>
+
+### Pythonic Command: Plain `Callable` vs. Reversible `Command` Protocol
+
+Just like with Strategy in Chapter 5, Python engineers never build unnecessary ceremony:
+- If you only need **fire-and-forget callbacks or a task queue with zero Undo** (e.g., button clicks or deferred jobs), a plain **`Callable[[], None]`** or `functools.partial` is all you need!
+- The moment you need **Undo, Redo, or structured audit metadata**, a stateful **`Command` Protocol** (`execute()`, `undo()`, `.description`) genuinely earns its keep because each command instance remembers the exact pre-action state needed to roll itself back.
+
+<CodeFile
+  src="book-02/ch-07/examples/callable_vs_undoable.py"
+  title="callable_vs_undoable.py"
+  mark={[10, 15, 28, 32]}
+/>
+
+Running it prints:
+
+```text frame="terminal"
+Jobs: ['email sent', 'receipt archived']
+After discount: 9500
+After undo:     12000
+```
+
+Notice `ApplyDiscountCommand` stores `self._previous_total` during `execute()`. That tiny piece of per-invocation memory is why **Undo** cannot be a stateless function!
+
+---
+
+## 7.3 Postfix (RPN) Evaluation with a LIFO Stack
+
+In D.S. Malik's classic data structures syllabus (Chapter 17: *Application of Stacks — Postfix Expressions Calculator*), **Postfix (Reverse Polish Notation)** places every operator *after* its two operands:
+- Infix: `(3 + 4) * 2` → requires parentheses and operator-precedence rules.
+- Postfix: `3 4 + 2 *` → requires **zero parentheses** and evaluates in one single left-to-right pass `O(n)` using a **LIFO stack**!
+
+The algorithm has two strict rules:
+1. **Integer token:** push onto the stack.
+2. **Binary operator (`+`, `-`, `*`, `//`):** pop **`right`** first, then pop **`left`**, compute `left op right`, and push the result.
+
+<Callout kind="mistake" title="Never Flip Operand Order on Non-Commutative Operators!">
+  Because a stack is <strong>LIFO</strong> (Last-In, First-Out), for <code>"10 3 -"</code> the stack holds <code>[10, 3]</code> with <code>3</code> on top. The <strong>first</strong> <code>pop()</code> yields <code>right = 3</code>, and the <strong>second</strong> <code>pop()</code> yields <code>left = 10</code>, so <code>left - right = 7</code>. Popping into <code>left</code> first would silently return <code>3 - 10 = -7</code>!
+</Callout>
+
+<Figure
+  number="7.2"
+  caption="Step-by-step LIFO stack trace for '3 4 + 2 *'. Each BinaryOpCommand pops right then left, records (left, right) inside itself before pushing the result, and can therefore restore the exact prior stack on undo()."
+>
+  <PostfixStackTrace />
+</Figure>
+
+---
+
+## 7.4 Undo/Redo History Invariants & Atomic `MacroCommand`
+
+Two subtle invariants separate a rock-solid Command engine from a glitchy one:
+
+1. **Clearing `_redo_stack` on fresh `execute()`:** Suppose you execute `A`, execute `B`, undo `B` (now `B` is on `_redo_stack`), and then execute a *brand-new* command `C`. You **must call `self._redo_stack.clear()`**! Otherwise a later `redo()` would replay stale `B` onto a completely different timeline.
+2. **Atomic `MacroCommand` rollback & reverse-order `undo()`:** A `MacroCommand` groups a sequence `[c1, c2, c3]` behind the exact same `Command` Protocol:
+   - **Forward `execute()`:** run `c1`, `c2`, `c3` in order, recording each completed step. If `c3` raises `ZeroDivisionError`, immediately roll back `[c2, c1]` in **reverse order** before re-raising so the calculator stack is never left half-mutated!
+   - **Reverse `undo()`:** always iterate `for cmd in reversed(self._commands): cmd.undo()`.
+
+<Figure
+  number="7.3"
+  caption="Forward execution builds stack state left-to-right ([ ] -> [3] -> [3, 4] -> [7]). Reversing the macro MUST peel off effects right-to-left (Add.undo -> Push(4).undo -> Push(3).undo) to restore [ ] cleanly."
+>
+  <MacroReverseUndo />
+</Figure>
+
+---
+
+## 7.5 Debugging Lab: Undoing a `MacroCommand` in Forward Order
+
+Spot the one-word omission in `BrokenMacroCommand.undo()` below:
+
+<CodeFile
+  src="book-02/ch-07/examples/errors/macro_forward_undo_bug.py"
+  title="macro_forward_undo_bug.py (Intentional Bug)"
+  del={[55]}
+/>
+
+Execute `[Push(3), Push(4), Add()]` (stack becomes `[7]`), then call `macro.undo()`. Python 3.14 immediately crashes:
+
+```text frame="terminal"
+  File "macro_forward_undo_bug.py", line 66, in trigger_forward_undo_corruption
+    macro.undo()  # Push(3).undo() pops 7 -> []; Push(4).undo() -> IndexError!
+    ~~~~~~~~~~^^
+  File "macro_forward_undo_bug.py", line 56, in undo
+    cmd.undo()
+    ~~~~~~~~^^
+  File "macro_forward_undo_bug.py", line 20, in undo
+    self.receiver.items.pop()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+IndexError: pop from empty list
+```
+
+**Why it blew up:**
+- After `execute()`, the stack has **1 element** (`[7]`), not `[3, 4]`.
+- Because `undo()` ran `Push(3).undo()` *first*, it popped the `7`, leaving `[]`.
+- Next, `Push(4).undo()` tried to pop from an empty list → `IndexError`! Even worse, if the stack had started with `[100]`, forward undo would have silently popped `7` and `100` and then pushed `[3, 4]`—**silently corrupting the stack without even raising an exception!**
+
+**The fix:** Always undo composite commands in strict LIFO reverse order: `for cmd in reversed(self._commands): cmd.undo()`.
+
+---
+
+## 7.6 Engineering Judgment: When NOT to Use the Command Pattern
+
+<Callout kind="engineering-note" title="Command vs. Memento vs. Plain Functions">
+  <ul>
+    <li><strong>No Undo, no queue, no macro composition?</strong> Don't wrap ordinary method calls in Command classes—just call the method or pass a plain <code>Callable</code>!</li>
+    <li><strong>Huge complex mutations hard to invert?</strong> Writing exact inverse logic for a giant spreadsheet or image filter can be bug-prone. When state is small and immutable, saving full <strong>Memento snapshots</strong> (a stack of immutable states) is often simpler and safer than writing inverse math for every command.</li>
+    <li><strong>Command excels when</strong> actions are discrete, naturally invertible (stack ops, ledger entries, text edits), need named audit trails, or must be bundled into atomic macros.</li>
+  </ul>
+</Callout>
+
+---
+
+## 7.7 Mastery Check
+
+1. Why can't a plain forward `eval_rpn` loop support Undo without saving extra state per operation?
+2. When evaluating `"20 6 //"`, which operand is popped first from the LIFO stack—`20` or `6`?
+3. Why must `CommandProcessor.execute()` call `self._redo_stack.clear()`?
+4. What happens if `BinaryOpCommand("//")` pops `right = 0` and `left = 8` and raises `ZeroDivisionError` *without* pushing `left` and `right` back first?
+5. Why must `MacroCommand.undo()` iterate over `reversed(self._commands)` instead of `self._commands`?
+
+Ready to build the full undoable Postfix engine? Open **[2. Guided Project](/book-02/chapter-07/project/)**.

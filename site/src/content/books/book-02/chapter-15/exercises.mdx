@@ -1,0 +1,155 @@
+---
+title: "Chapter 15 Exercises"
+subtitle: "Six practice challenges covering Unit of Work tracing, Repository seam audits, partial-commit bug hunts, atomic transfer rollbacks, characterization tests, and Architecture Decision Records."
+bookId: "book-02"
+chapterId: "B02-C15"
+chapterNumber: 15
+part: "Part IV — Design Synthesis & Book II Capstone"
+section: "exercises"
+readingTime: "35–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice exercises for Repositories, Unit of Work rollback semantics, characterization testing of legacy functions, and ADR trade-off analysis."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Work through all six exercises in VS Code **before** opening the [Solutions page](/book-02/chapter-15/solutions/). Expand a hint only when you want a gentle nudge.
+
+---
+
+### Exercise 1 — Predict Output: Uncommitted Context Exit vs. Committed Exit <DifficultyBadge level="easy" />
+
+Without running Python, trace the exact printed output of the snippet below using Chapter 15's `InMemoryUnitOfWork`:
+
+```python title="trace_uow_ex1.py"
+rooms = {"STD": 2}
+reservations: dict[str, str] = {}
+uow = InMemoryUnitOfWork(rooms, reservations)
+
+with uow:
+    rooms["STD"] -= 1
+    reservations["R-1"] = "Hana"
+    # Note: uow.commit() is NOT called here!
+
+with uow:
+    rooms["STD"] -= 1
+    reservations["R-2"] = "Kenji"
+    uow.commit()
+
+print(rooms["STD"], sorted(reservations))
+```
+
+<Hint label="Hint — Check the condition inside __exit__">
+  Remember: <code>InMemoryUnitOfWork.__exit__</code> runs <code>self.rollback()</code> whenever <code>exc_type is not None or not self._committed</code>.
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Audit: Clean Repository vs. Leaky Persistence <DifficultyBadge level="easy" />
+
+A junior teammate submits the `Protocol` below for code review:
+
+```python title="leaky_repo_review.py"
+class BookingRepository(Protocol):
+    def get_row_dict(self, booking_id: str) -> dict[str, object]: ...
+    def execute_sql_insert(self, query: str, params: tuple[object, ...]) -> None: ...
+    def commit_transaction(self) -> None: ...
+```
+
+Identify **three distinct architectural flaws** in this `Protocol` and rewrite it as a clean, domain-facing Repository `Protocol` in 4–6 lines of Python.
+
+<Hint label="Hint — Check return types, storage verbs, and transaction boundaries">
+  Ask: (1) Should callers receive raw dictionaries? (2) Does <code>execute_sql_insert</code> tie the domain to SQL? (3) Who owns <code>commit()</code> when an operation touches two repositories?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: The Shallow-Copy Rollback Trap <DifficultyBadge level="medium" />
+
+A teammate tries to speed up `InMemoryRoomRepository.snapshot()` by replacing `copy.deepcopy(self._rooms)` with `self._rooms.copy()` (a **shallow** dictionary copy):
+
+```python title="buggy_shallow_snapshot.py"
+class FastInMemoryRoomRepo:
+    def __init__(self, rooms: list[Room]) -> None:
+        self._rooms = {r.room_code: r for r in rooms}
+
+    def snapshot(self) -> dict[str, Room]:
+        return self._rooms.copy()  # BUG!
+
+    def restore(self, state: dict[str, Room]) -> None:
+        self._rooms = state
+```
+
+1. Explain step-by-step why `room.reserve_unit()` (which mutates `room.available_units -= 1` in place) **corrupts the snapshot** even after `restore()` runs.
+2. Describe **two different valid fixes** (one keeping `Room` mutable, one making `Room` immutable).
+
+<Hint label="Hint — Draw the object references in memory">
+  A shallow copy duplicates the <code>dict</code> container, NOT the mutable <code>Room</code> objects stored inside it. Both dictionaries point to the exact same <code>Room</code> instance!
+</Hint>
+
+---
+
+### Exercise 4 — Characterization Tests Before Refactoring a Legacy Pricing Helper <DifficultyBadge level="medium" />
+
+You inherit this undocumented legacy loyalty-fee function:
+
+```python title="legacy_fee.py"
+def calc_resort_fee(nights: int, tier: str, promo: str | None = None) -> int:
+    if nights <= 0:
+        return 0
+    base = 1_500 * nights
+    if tier.lower().strip() == "vip":
+        base = 0
+    elif nights >= 5:
+        base = (base * 80) // 100
+    if promo == "WINTER" and base >= 1_000:
+        base -= 1_000
+    return base
+```
+
+Write a parametrized `pytest` **characterization test suite** (`@pytest.mark.parametrize`) that locks down at least **6 distinct edge cases** (including zero/negative nights, mixed-case/padded `"  VIP  "`, 5-night 20% discount, `"WINTER"` promo with `base >= 1_000`, `"WINTER"` promo when `tier == "vip"`, and an unknown promo code) *before* anyone refactors this function.
+
+<Hint label="Hint — Test what the code ACTUALLY returns, quirks and all">
+  Check carefully what happens when <code>nights=0</code> (returns <code>0</code> rather than raising!) and when <code>tier="  ViP "</code> with <code>promo="WINTER"</code> (does <code>base</code> go negative or stay <code>0</code>?).
+</Hint>
+
+---
+
+### Exercise 5 — Atomic Room Upgrade With Multi-Room Rollback <DifficultyBadge level="hard" />
+
+Add an `upgrade_reservation(self, reservation_id: str, new_room_code: str) -> Reservation` method to `ReservationService` in `booking_rescue.py`:
+1. Inside `with self._uow as uow:`, fetch the existing `CONFIRMED` reservation, its old `Room`, and the target `new_room_code` `Room`.
+2. Reject upgrading a `CANCELLED` reservation (`BookingError`), upgrading to the same room code (`BookingError`), or upgrading to a missing/sold-out target room (`RoomNotFoundError` / `RoomSoldOutError`).
+3. Release one unit on the old room, reserve one unit on the new room, recompute `new_total = new_room.quote_stay(existing.nights)`, save the updated `Reservation`, append `"UPGRADED:<id>:<old>-><new>:<new_total>"` to `audit_log`, and call `uow.commit()`.
+4. Write a `pytest` test proving that if `new_room` is sold out **after** `old_room.release_unit()` already executed, the Unit of Work rolls back `old_room.available_units` so zero phantom inventory is created!
+
+<Hint label="Hint 1 — Use dataclasses.replace on the frozen Reservation">
+  Since <code>Reservation</code> is <code>frozen=True</code>, create the updated instance with <code>replace(existing, room_code=new_room_code, total_yen=new_total)</code>.
+</Hint>
+
+<Hint label="Hint 2 — Deliberately test rollback order">
+  Release the old room unit and save it <em>before</em> calling <code>new_room.reserve_unit()</code>. When <code>RoomSoldOutError</code> fires on the new room, assert that <code>old_room.available_units</code> returned to its pre-call count!
+</Hint>
+
+---
+
+### Exercise 6 — Author an Honest ADR: JSON Persistence vs. SQLite for Sakura Inn <DifficultyBadge level="hard" />
+
+Sakura Inn now runs two reception desks on separate Windows PCs sharing a single server. A teammate suggests swapping `InMemoryUnitOfWork` for a `JsonFileUnitOfWork` writing to a shared network folder (`\\server\bookings.json`).
+
+Write a structured 4-section **Architecture Decision Record (`ADR-002`)** explaining:
+- **Context:** Two concurrent reception terminals booking the same rooms simultaneously.
+- **Decision:** Reject `JsonFileUnitOfWork` for concurrent production writes; keep `JsonFileUnitOfWork` strictly for single-user local demos/backups, and target a real transactional relational database (SQLite WAL / PostgreSQL in Book III) behind `BookingUnitOfWork`.
+- **Consequences & Failure Modes:** Explain the exact **lost-update race condition** that corrupts a shared JSON file when Desk A and Desk B read-modify-write concurrently.
+
+<Hint label="Hint — Trace the interleaving of Desk A and Desk B">
+  Trace: Desk A reads <code>STD: 1</code> → Desk B reads <code>STD: 1</code> → Desk A writes <code>STD: 0</code> (with <code>RES-A</code>) → Desk B writes <code>STD: 0</code> (with <code>RES-B</code>, silently overwriting <code>RES-A</code>!).
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Check Your Work?">
+  Compare your implementations, rollback tests, and ADR trade-offs against the annotated <a href="/book-02/chapter-15/solutions/">Chapter 15 Solutions</a>.
+</Callout>

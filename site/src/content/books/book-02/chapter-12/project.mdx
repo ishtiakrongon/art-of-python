@@ -1,0 +1,210 @@
+---
+title: "Chapter 12 Project: Dijkstra & MST Campus Delivery Router"
+subtitle: "Build a validated weighted graph, a legacy CSV Map Adapter, Dijkstra shortest-path routing, Prim's MST cable planner, and a clean Facade across four milestones."
+bookId: "book-02"
+chapterId: "B02-C12"
+chapterNumber: 12
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: implement WeightedGraph with negative-weight guards, LegacyCsvMapAdapter, dijkstra_shortest_path, prim_minimum_spanning_tree, and CampusRouterFacade."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Dijkstra & MST Campus Delivery Router** (`campus_router.py`), a standard-library Python 3.14+ routing engine that ingests a legacy CSV campus map, validates every edge, computes optimal walking routes, and plans the minimum-cost fiber-optic cable backbone.
+
+### Functional & Algorithmic Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model frozen `Edge`, `RoutePlan`, and `SpanningTree` value objects; reject blank node names and negative edge weights (`weight < 0`) immediately with `ValueError`. |
+| **R2** | Implement `WeightedGraph` with adjacency-list storage (`add_node`, `add_edge`, `neighbors`, `nodes`) raising `KeyError` on unknown nodes. |
+| **R3** | Define `MapSource` `Protocol` (`load_edges() -> list[Edge]`) and implement `LegacyCsvMapAdapter` parsing legacy `from_building,to_building,meters` CSV rows. |
+| **R4** | Implement `dijkstra_shortest_path(graph, start, goal) -> RoutePlan` in `O((V + E) log V)` via `heapq` (raising `KeyError` for unknown nodes and `ValueError` if unreachable). |
+| **R5** | Implement `prim_minimum_spanning_tree(graph, start) -> SpanningTree` in `O((V + E) log V)` returning `V - 1` edges (raising `ValueError` if disconnected), and expose both behind `CampusRouterFacade`. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b02_ch12_router
+cd D:\python-practice\b02_ch12_router
+```
+
+Create two files inside `b02_ch12_router/`:
+
+```text frame="none"
+b02_ch12_router/
+  campus_router.py        # Evolving implementation (Milestones 1 -> 4)
+  test_campus_router.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Validated `WeightedGraph` With Non-Negative Guard
+
+**Goal:** Build `Edge` and `WeightedGraph` so negative weights and blank building codes are impossible from line one (Requirements **R1–R2**).
+
+<CodeFile
+  src="book-02/ch-12/project/m1_weighted_graph.py"
+  title="campus_router.py (Milestone 1)"
+  mark={[14, 17, 23, 34, 49]}
+/>
+
+Run it in PowerShell:
+
+```powershell title="PowerShell"
+uv run python campus_router.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Nodes: ('GATE', 'LAB', 'LIB')
+LIB neighbors: (('GATE', 120), ('LAB', 80))
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Returning <code>tuple(...)</code> from <code>neighbors()</code> and <code>nodes()</code> ensures callers cannot accidentally mutate the graph's internal adjacency lists!
+</Callout>
+
+---
+
+## Milestone 2: `LegacyCsvMapAdapter`
+
+**Goal:** Isolate messy CSV parsing behind the `MapSource` `Protocol` so neither `WeightedGraph` nor any algorithm ever touches raw CSV strings (Requirement **R3**).
+
+<CodeFile
+  src="book-02/ch-12/project/m2_legacy_adapter.py"
+  title="campus_router.py (Milestone 2)"
+  ins={[25, 29, 35, 39, 42]}
+/>
+
+Because `LegacyCsvMapAdapter.load_edges()` constructs validated `Edge` objects, any malformed negative distance inside the CSV feed is caught right at the adapter boundary!
+
+---
+
+## Milestone 3: `dijkstra_shortest_path` & `prim_minimum_spanning_tree`
+
+**Goal:** Implement both `O((V + E) log V)` heap-based graph algorithms cleanly as pure, independently testable functions over `WeightedGraph` (Requirements **R4–R5**).
+
+<CodeFile
+  src="book-02/ch-12/project/m3_dijkstra_and_prim.py"
+  title="campus_router.py (Milestone 3)"
+  ins={[62, 74, 77, 82, 102, 117, 129]}
+/>
+
+Look at two critical boundary checks in Milestone 3:
+- In `dijkstra_shortest_path`: if `goal not in distances`, raise `ValueError` instead of crashing later with a cryptic `KeyError` while walking `parents`.
+- In `prim_minimum_spanning_tree`: after the heap loop finishes, check `if len(visited) != len(all_nodes): raise ValueError(...)` so a disconnected island building never returns a partial "spanning tree" silently!
+
+---
+
+## Milestone 4: Complete Reference With `CampusRouterFacade`
+
+**Goal:** Wrap `MapSource`, `WeightedGraph`, `dijkstra_shortest_path`, and `prim_minimum_spanning_tree` behind a calm, 15-line `CampusRouterFacade`.
+
+Replace `campus_router.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-02/ch-12/project/campus_router.py"
+  title="campus_router.py (Complete Reference)"
+  ins={[169, 172, 180, 183]}
+/>
+
+Run the finished script in PowerShell:
+
+```powershell title="PowerShell"
+uv run python campus_router.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+Best route GATE -> DORM: GATE -> CAFE -> LIB -> DORM (220m)
+Minimum cable backbone (250m total):
+  GATE -- CAFE (70m)
+  CAFE -- LIB (40m)
+  LIB -- LAB (90m)
+  LAB -- DORM (50m)
+```
+
+Verify both answers against **Figures 12.2 and 12.3**:
+- **Shortest route:** `GATE -> CAFE (70) -> LIB (40) -> DORM (110) = 220m`, beating both `GATE -> LIB -> DORM` (`230m`) and `GATE -> CAFE -> DORM` (`230m`).
+- **MST backbone:** `70 + 40 + 90 + 50 = 250m` across `4` edges (`V - 1 = 5 - 1`) connecting all five buildings with zero cycles!
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Create `test_campus_router.py` beside `campus_router.py`:
+
+```python title="test_campus_router.py"
+import pytest
+from campus_router import (
+    SAMPLE_CAMPUS_CSV,
+    CampusRouterFacade,
+    LegacyCsvMapAdapter,
+    WeightedGraph,
+    dijkstra_shortest_path,
+    prim_minimum_spanning_tree,
+)
+
+
+def test_negative_weight_rejected_at_graph_boundary() -> None:
+    g = WeightedGraph()
+    with pytest.raises(ValueError, match="non-negative"):
+        g.add_edge("A", "B", -5)
+
+
+def test_facade_best_route_and_same_node_zero_distance() -> None:
+    router = CampusRouterFacade(LegacyCsvMapAdapter(SAMPLE_CAMPUS_CSV))
+    plan = router.best_route("GATE", "DORM")
+    assert plan.total_distance == 220
+    assert plan.path == ("GATE", "CAFE", "LIB", "DORM")
+
+    stay = router.best_route("LIB", "LIB")
+    assert stay.total_distance == 0
+    assert stay.path == ("LIB",)
+
+
+def test_facade_prim_mst_total_cost_and_edge_count() -> None:
+    router = CampusRouterFacade(LegacyCsvMapAdapter(SAMPLE_CAMPUS_CSV))
+    mst = router.cable_backbone("GATE")
+    assert len(mst.edges) == len(router.buildings()) - 1
+    assert mst.total_cost == 250
+
+
+def test_disconnected_graph_guards() -> None:
+    g = WeightedGraph()
+    g.add_edge("A", "B", 10)
+    g.add_node("ISLAND")
+    with pytest.raises(ValueError, match="No route exists"):
+        dijkstra_shortest_path(g, "A", "ISLAND")
+    with pytest.raises(ValueError, match="disconnected"):
+        prim_minimum_spanning_tree(g, "A")
+```
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Plugging In a Brand-New Map Source">
+  Because <code>CampusRouterFacade.__init__</code> depends only on the <code>MapSource</code> <code>Protocol</code>, you can test it with an in-memory <code>FakeMapSource</code> or add a <code>JsonMapAdapter</code> tomorrow without editing a single line of the router or graph algorithms!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Take `campus_router.py` one step further on your own:
+1. Write a **`JsonMapAdapter`** accepting a JSON string of `[{"src": "GATE", "dst": "LIB", "meters": 120}]` and prove it plugs directly into `CampusRouterFacade`.
+2. Add a **`reachable_within(start: str, max_meters: int) -> dict[str, int]`** method on `CampusRouterFacade` returning every building reachable from `start` within `max_meters` along with its exact shortest distance!

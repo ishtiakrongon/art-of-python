@@ -1,0 +1,215 @@
+---
+title: "Chapter 16 Capstone: Library & Campus Logistics System"
+subtitle: "Assemble a complete, modular pure-Python 3.14+ package uniting state machines, Strategy sorting, Dijkstra routing, typed Observer events, Memory/JSON Repositories, and atomic UoW rollback."
+bookId: "book-02"
+chapterId: "B02-C16"
+chapterNumber: 16
+part: "Part IV — Design Synthesis & Book II Capstone"
+section: "project"
+readingTime: "38 min build"
+pythonVersion: "Python 3.14+"
+description: "Complete Book II Capstone walkthrough: build the campus_logistics package (domain, algorithms, events, persistence, service, cli, __init__, __main__) and verify both Memory and JSON backends with pytest."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Capstone Brief & Package Layout
+
+Welcome to the **Book II Capstone**! You are building **`campus_logistics/`**, a zero-framework, pure-standard-library Python `3.14+` package that synthesizes every major design discipline and classic CS algorithm from Book II into one clean, testable system.
+
+### Capstone Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model `Isbn` (normalized 13-digit value object), `CampusBranch`, `DeliveryRequest`, and `BookCopy` with explicit `LoanState` transitions (`AVAILABLE -> RESERVED -> LOANED -> IN_TRANSIT -> AVAILABLE`, plus local returns/cancellations) rejecting illegal jumps *before* mutating any field. |
+| **R2** | Implement pluggable **Strategy** catalog sorting (`merge_sort_books` and `timsort_books` behind `BookSortStrategy` `Protocol`) plus **Dijkstra's Shortest Path** (`shortest_transfer_route` over `CampusGraph` using `heapq`). |
+| **R3** | Publish typed frozen `LogisticsEvent` dataclasses through an in-process `EventBus` notifying `AuditLogObserver` and `TransferMetricsObserver` **strictly after** a Unit of Work commits. |
+| **R4** | Invert persistence behind `CatalogRepository` (`InMemoryCatalogRepo` and atomic temp-file `JsonCatalogRepo`) and `LogisticsUnitOfWork` (`InMemoryUnitOfWork`), rolling back `BookCopy` state and deliveries automatically if routing fails (`RouteNotFoundError`). |
+| **R5** | Wire every dependency cleanly inside `cli.py`'s `build_service()` Composition Root (zero global singletons), run via `uv run python -m campus_logistics`, and verify every service contract against **both** `memory` and `json` adapters via a parametrized `pytest` fixture. |
+
+### Local Workspace Layout (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch16_capstone\campus_logistics
+cd D:\python-practice\ch16_capstone
+uv init --python 3.14
+uv add --dev pytest ruff pyright
+```
+
+Create this exact multi-module package structure:
+
+```text frame="none"
+ch16_capstone/
+  campus_logistics/
+    __init__.py      # Clean public package exports
+    __main__.py      # Enables `uv run python -m campus_logistics`
+    domain.py        # Isbn, BookCopy, LoanState machine, exceptions
+    algorithms.py    # Strategy sorting (Merge/Timsort) + Dijkstra router
+    events.py        # Typed LogisticsEvent union, EventBus, Observers
+    persistence.py   # CatalogRepository (Memory/JSON) + Unit of Work
+    service.py       # CampusLogisticsService orchestrator
+    cli.py           # Composition root & ASCII logistics board
+  test_campus_logistics.py
+```
+
+---
+
+## Step 1: Build the Pure Domain Core (`campus_logistics/domain.py`)
+
+**Goal:** Seal all business invariants inside `domain.py`—normalized `Isbn`, frozen `CampusBranch` and `DeliveryRequest`, explicit `LoanState` transition guards on `BookCopy`, and plain-dict `to_record()` / `from_record()` hooks—with **zero** imports of `json`, `pathlib`, or CLI formatting.
+
+<CodeFile
+  src="book-02/ch-16/project/campus_logistics/domain.py"
+  title="campus_logistics/domain.py"
+  mark={[40, 49, 60, 100, 175, 224]}
+/>
+
+<Callout kind="checkpoint" title="Invariant Audit on domain.py">
+  Inspect <code>checkout()</code> and <code>dispatch_transfer()</code>: both validate blank strings, borrower mismatches, and same-branch transfers <strong>and</strong> call <code>self._transition_to(...)</code> before touching <code>_borrower</code> or <code>_transit_destination</code>. Zero half-mutated entities!
+</Callout>
+
+---
+
+## Step 2: Build the Algorithmic Engines (`campus_logistics/algorithms.py`)
+
+**Goal:** Implement both algorithmic powerhouses cleanly behind typed interfaces:
+1. **Strategy Pattern Sorting:** `BookSortStrategy` `Protocol` satisfied by both our textbook stable $O(n \log n)$ `merge_sort_books` and Python's built-in `timsort_books`.
+2. **Dijkstra's Shortest Path:** Weighted `CampusGraph` rejecting negative edge weights + `shortest_transfer_route()` using `heapq` min-heap and raising `RouteNotFoundError` for unreachable branches.
+
+<CodeFile
+  src="book-02/ch-16/project/campus_logistics/algorithms.py"
+  title="campus_logistics/algorithms.py"
+  ins={[15, 23, 55, 70, 114]}
+/>
+
+---
+
+## Step 3: Build Typed Events & Observers (`campus_logistics/events.py`)
+
+**Goal:** Define immutable frozen event records grouped under Python `3.14`'s `type LogisticsEvent = ...` union, an `EventBus` with zero global state, and two concrete observers (`AuditLogObserver` and `TransferMetricsObserver`) dispatched cleanly with structural `match` / `case`.
+
+<CodeFile
+  src="book-02/ch-16/project/campus_logistics/events.py"
+  title="campus_logistics/events.py"
+  ins={[47, 56, 62, 81, 110]}
+/>
+
+---
+
+## Step 4: Build Repositories & Atomic Unit of Work (`campus_logistics/persistence.py`)
+
+**Goal:** Provide two interchangeable `CatalogRepository` implementations (`InMemoryCatalogRepo` and atomic temp-file `JsonCatalogRepo`) plus `InMemoryUnitOfWork` wrapping **both** catalog persistence and delivery requests with snapshot/restore rollback.
+
+<CodeFile
+  src="book-02/ch-16/project/campus_logistics/persistence.py"
+  title="campus_logistics/persistence.py"
+  ins={[14, 34, 65, 149, 171]}
+/>
+
+---
+
+## Step 5: Build the Application Service (`campus_logistics/service.py`)
+
+**Goal:** Orchestrate use cases in `CampusLogisticsService` using pure constructor injection. Look closely at `request_transfer()`: `copy.dispatch_transfer(dest)` and `uow.catalog.save(item)` execute **inside** `with self._uow:`, followed by Dijkstra routing. If routing raises `RouteNotFoundError`, the UoW rolls back the `IN_TRANSIT` mutation automatically—and `self._bus.publish(...)` executes strictly **after** `uow.commit()`.
+
+<CodeFile
+  src="book-02/ch-16/project/campus_logistics/service.py"
+  title="campus_logistics/service.py"
+  mark={[43, 121, 134, 152]}
+/>
+
+---
+
+## Step 6: Wire the Composition Root, CLI & Package Entry Points
+
+Create `cli.py`, `__init__.py`, and `__main__.py`:
+
+<CodeFile
+  src="book-02/ch-16/project/campus_logistics/cli.py"
+  title="campus_logistics/cli.py"
+  mark={[18, 43, 88]}
+/>
+
+<CodeFile
+  src="book-02/ch-16/project/campus_logistics/__init__.py"
+  title="campus_logistics/__init__.py"
+/>
+
+<CodeFile
+  src="book-02/ch-16/project/campus_logistics/__main__.py"
+  title="campus_logistics/__main__.py"
+/>
+
+Run the complete package from `ch16_capstone/` in PowerShell:
+
+```powershell title="PowerShell"
+uv run python -m campus_logistics
+```
+
+Exact verified output:
+
+```text frame="terminal"
+=== CAMPUS LIBRARY & LOGISTICS BOARD ===
+COPY    | BRANCH | STATE      | TITLE                        | BORROWER
+-----------------------------------------------------------------------
+BK-001  | MED    | AVAILABLE  | Algorithms in Practice       | -
+BK-002  | ENG    | LOANED     | Clean Domain Modeling        | Yuki Tanaka
+BK-003  | ART    | AVAILABLE  | Graph Theory Field Guide     | -
+
+Shortest transfer BK-001: MAIN -> SCI -> MED (10 min)
+Rollback verified: No campus courier path connects ART -> ARCH. (BK-003 remains AVAILABLE at ART)
+
+--- Audit Trail ---
+RESERVED BK-001 for Kenji Mori at MAIN
+LOANED BK-001 to Kenji Mori at MAIN
+TRANSFER TR-001 (BK-001): MAIN -> SCI -> MED (10m)
+ARRIVED BK-001 at MED
+LOANED BK-002 to Yuki Tanaka at ENG
+
+--- Shift Metrics ---
+Loans: 2 | Transfers dispatched: 1 | Arrived: 1 | Total route mins: 10
+```
+
+Look closely at that output:
+- `BK-001` completed the full `AVAILABLE -> RESERVED -> LOANED -> IN_TRANSIT -> AVAILABLE` loop and took the optimal **10-minute** Dijkstra route (`MAIN -> SCI -> MED`) instead of the 13-minute `MAIN -> ENG -> MED` path!
+- `BK-003` attempted a transfer to the isolated `ARCH` vault, failed with `RouteNotFoundError`, rolled back atomically to `AVAILABLE` at `ART`, and emitted **zero** spurious audit lines or transfer metrics!
+
+---
+
+## Verification: Dual-Backend Contract Test Suite
+
+Run our parametrized `pytest` suite (`params=["memory", "json"]`) to verify every single contract—domain state machine, strategy sorting stability parity, Dijkstra optimality, post-commit observer notifications, atomic rollback, and corrupt JSON error translation:
+
+<CodeFile
+  src="book-02/ch-16/tests/test_b02_c16.py"
+  title="tests/test_b02_c16.py"
+  mark={[50, 72, 145, 170, 195]}
+/>
+
+Run the full verification gate locally in PowerShell:
+
+```powershell title="PowerShell"
+uv run ruff check .
+uv run pyright
+uv run pytest -v
+```
+
+```text frame="terminal"
+11 passed in 0.37s
+```
+
+---
+
+## Design Review & Independent Extension
+
+### Final Capstone Audit
+- **Zero global singletons:** Calling `build_service()` twice creates two 100% isolated campus systems that can run side-by-side in tests.
+- **Relative imports & Pyright clean:** Every intra-package import (`from .domain import ...`) resolves with `0` Pyright errors and `0` Ruff warnings under `<= 78` characters per line.
+- **Swap-ready persistence:** Both `InMemoryCatalogRepo` and `JsonCatalogRepo` pass the exact same contract tests without changing one line of `service.py`.
+
+### Independent Extension Challenge
+Add a **Campus Walkway Maintenance Mode** feature without modifying `domain.py` or `persistence.py`:
+1. Add a `close_walkway(origin: str, destination: str) -> None` method on `CampusGraph` that removes an edge bidirectionally.
+2. When the `MAIN <-> SCI` walkway closes for rain repairs, verify via `pytest` that Dijkstra automatically re-routes `MAIN -> MED` via `MAIN -> ENG -> SCI -> MED` (`4 + 3 + 4 = 11` minutes) instead of failing!
+3. Add a third observer `BranchLoadObserver` tracking how many transfers arrive at each destination branch.

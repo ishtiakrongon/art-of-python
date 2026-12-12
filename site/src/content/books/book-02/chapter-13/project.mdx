@@ -1,0 +1,208 @@
+---
+title: "Chapter 13 Project: Composite Org Tree & Iterative BST Index"
+subtitle: "Build a uniform Composite organization chart with lazy yield-from iteration and a typed generic BinarySearchTree surviving deep skewed trees."
+bookId: "book-02"
+chapterId: "B02-C13"
+chapterNumber: 13
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: implement OrgNode, StaffLeaf, DepartmentGroup with yield from iteration, and PEP 695 generic BinarySearchTree[K, V] with iterative stack traversal."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Composite Org Tree & Iterative BST Index** (`tree_index.py`), combining a hierarchical hotel organization chart (Composite + lazy Iterator) with a generic sorted staff directory index (`BinarySearchTree[K, V]`).
+
+### Functional & Algorithmic Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Define `OrgNode` `Protocol` exposing `name`, `total_budget() -> int`, `headcount() -> int`, and `__iter__() -> Iterator[StaffLeaf]`. |
+| **R2** | Implement frozen `StaffLeaf` (rejecting `employee_id <= 0`, blank names, or negative salaries with `ValueError`) and `DepartmentGroup` Composite aggregating leaves and nested groups uniformly. |
+| **R3** | Implement lazy depth-first iteration via `yield self` on `StaffLeaf` and `yield from member` on `DepartmentGroup`. |
+| **R4** | Implement a PEP 695 typed generic `BinarySearchTree[K: Comparable, V]` with iterative `insert(key, value)` (updating existing keys cleanly without inflating `len`), iterative `get(key) -> V | None`, `inorder_recursive()`, and stack-based `inorder_iterative()`. |
+| **R5** | Provide `build_staff_index(root: OrgNode) -> BinarySearchTree[int, StaffLeaf]` and verify iterative traversal survives a `1,500`-node skewed tree with zero `RecursionError`. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b02_ch13_tree_index
+cd D:\python-practice\b02_ch13_tree_index
+```
+
+Create two files inside `b02_ch13_tree_index/`:
+
+```text frame="none"
+b02_ch13_tree_index/
+  tree_index.py        # Evolving implementation (Milestones 1 -> 4)
+  test_tree_index.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Composite Org Tree (`OrgNode`, `StaffLeaf` & `DepartmentGroup`)
+
+**Goal:** Build the uniform `OrgNode` `Protocol` so budget and headcount work identically on an individual staff member or a multi-level hotel hierarchy (Requirements **R1–R2**).
+
+<CodeFile
+  src="book-02/ch-13/project/m1_composite_org.py"
+  title="tree_index.py (Milestone 1)"
+  mark={[9, 16, 30, 37, 50]}
+/>
+
+Run it in PowerShell:
+
+```powershell title="PowerShell"
+uv run python tree_index.py
+```
+
+Expected output:
+
+```text frame="terminal"
+Sakura Hotel: 3 staff, ¥1,130,000/mo
+```
+
+---
+
+## Milestone 2: Lazy Tree Iterator With `__iter__` & `yield from`
+
+**Goal:** Add `__iter__(self) -> Iterator[StaffLeaf]` to both `StaffLeaf` and `DepartmentGroup` so any tree node plugs directly into Python `for` loops, comprehensions, and `sum()` (Requirement **R3**).
+
+<CodeFile
+  src="book-02/ch-13/project/m2_lazy_tree_iterator.py"
+  title="tree_index.py (Milestone 2)"
+  ins={[14, 39, 40, 60, 61, 62]}
+/>
+
+<Callout kind="checkpoint" title="Milestone 2 Checkpoint">
+  Because <code>__iter__</code> is a generator using <code>yield from</code>, calling <code>next(iter(hotel))</code> finds the first staff member immediately without flattening the entire tree into a temporary list!
+</Callout>
+
+---
+
+## Milestone 3: Typed Generic `BinarySearchTree[K, V]` With Iterative Stack Traversal
+
+**Goal:** Implement the generic BST with PEP 695 type parameters `[K: Comparable, V]`, iterative `insert`/`get`, and both `inorder_recursive()` and explicit-stack `inorder_iterative()` (Requirement **R4**).
+
+<CodeFile
+  src="book-02/ch-13/project/m3_generic_bst_index.py"
+  title="tree_index.py (Milestone 3)"
+  ins={[10, 16, 23, 33, 57, 78, 88]}
+/>
+
+Look closely at `insert` (lines 33–55) and `inorder_iterative` (lines 78–86):
+- **Both are 100% iterative**, so even inserting 5,000 ascending keys in a row and iterating over them never touches Python's recursion limit!
+- `__iter__` delegates directly to `self.inorder_iterative()`, making `for emp_id, staff in index:` safe by default.
+
+---
+
+## Milestone 4: Complete Reference Uniting Composite Tree & BST Index
+
+**Goal:** Combine `OrgNode` and `BinarySearchTree` via `build_staff_index(root: OrgNode)` so any arbitrary org subtree can be indexed and listed in sorted `employee_id` order.
+
+Replace `tree_index.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-02/ch-13/project/tree_index.py"
+  title="tree_index.py (Complete Reference)"
+  ins={[145, 147, 148, 149]}
+/>
+
+Run the complete script in PowerShell:
+
+```powershell title="PowerShell"
+uv run python tree_index.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+Sakura Hotel -> 4 staff, total budget ¥1,410,000
+Sorted Staff Directory (via Iterative BST):
+  #101 | Ren Takahashi  | General Manager
+  #102 | Yuki Tanaka    | Concierge
+  #104 | Hana Sato      | Lead Clerk
+  #105 | Kenji Mori     | Floor Lead
+```
+
+Notice that `Hana Sato (#104)` was added before `Yuki Tanaka (#102)` inside `Front Desk`, yet iterating over `index` emits `#101, #102, #104, #105` in exact sorted order!
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Create `test_tree_index.py` beside `tree_index.py`:
+
+```python title="test_tree_index.py"
+import pytest
+from tree_index import (
+    BinarySearchTree,
+    DepartmentGroup,
+    StaffLeaf,
+    build_staff_index,
+)
+
+
+def test_composite_uniform_operations() -> None:
+    hana = StaffLeaf(104, "Hana Sato", "Lead Clerk", 320_000)
+    assert hana.headcount() == 1
+    assert hana.total_budget() == 320_000
+    assert list(hana) == [hana]
+
+    desk = DepartmentGroup("Front Desk")
+    desk.add(hana)
+    desk.add(StaffLeaf(102, "Yuki Tanaka", "Concierge", 290_000))
+    assert desk.headcount() == 2
+    assert desk.total_budget() == 610_000
+
+
+def test_bst_traversal_parity_and_key_update() -> None:
+    bst: BinarySearchTree[int, str] = BinarySearchTree()
+    for k, v in [(40, "D"), (20, "B"), (60, "F"), (10, "A"), (30, "C")]:
+        bst.insert(k, v)
+    bst.insert(20, "B2")
+    assert len(bst) == 5
+    assert bst.get(20) == "B2"
+    assert list(bst.inorder_recursive()) == list(bst.inorder_iterative())
+
+
+def test_iterative_bst_handles_1500_node_skewed_tree() -> None:
+    bst: BinarySearchTree[int, int] = BinarySearchTree()
+    for key in range(1_500):
+        bst.insert(key, key * 10)
+    assert len(bst) == 1_500
+    assert [k for k, _ in bst.inorder_iterative()] == list(range(1_500))
+
+
+def test_build_staff_index_sorts_any_subtree() -> None:
+    ops = DepartmentGroup("Ops")
+    ops.add(StaffLeaf(105, "Kenji", "Lead", 280_000))
+    ops.add(StaffLeaf(101, "Ren", "GM", 520_000))
+    index = build_staff_index(ops)
+    assert [k for k, _ in index] == [101, 105]
+```
+
+Run your verification suite:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Why build_staff_index Doesn't Care About Depth">
+  Look at <code>build_staff_index(root: OrgNode)</code>: it is literally four lines long! Whether you pass a single <code>StaffLeaf</code>, the <code>Front Desk</code> sub-department, or the entire <code>Sakura Hotel</code> tree, the Composite + Iterator protocol streams every leaf cleanly into the BST.
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Extend `tree_index.py` on your own:
+1. Add a **`range_query(low: K, high: K) -> Iterator[tuple[K, V]]`** method to `BinarySearchTree` that prunes subtrees outside `[low, high]` (do not descend left if `node.key <= low`, do not descend right if `node.key >= high`!).
+2. Add a **`DepartmentGroup.add`** cycle guard preventing a department from accidentally being added inside itself (`dept.add(dept)`), which would otherwise create an infinite loop!

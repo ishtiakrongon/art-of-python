@@ -1,0 +1,179 @@
+---
+title: "Chapter 9 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and algorithmic trade-offs for Chapter 9 exercises."
+bookId: "book-02"
+chapterId: "B02-C09"
+chapterNumber: 9
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "solutions"
+readingTime: "15 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 9: Binary Search and lower_bound traces, Template Method vs. Composition, lower_bound bug fixes, O(log n) range count, SortedCatalogIndex optimization, and functional pipeline refactor."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Check your interval invariants every time">
+  Whenever you write a binary search, write a 1-line comment stating whether your window is closed <code>[low, high]</code> or half-open <code>[low, high)</code>—it prevents 95% of off-by-one bugs before they happen.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand
+
+`prices = [1200, 1800, 2400, 2400, 2400, 3100, 4500]` (`len = 7`)
+
+**1. `binary_search(prices, 2500)` (closed `[0, 6]`):**
+- Step 1: `low=0, high=6, mid=3`, `prices[3]=2400 < 2500` → `low = 4`
+- Step 2: `low=4, high=6, mid=5`, `prices[5]=3100 > 2500` → `high = 4`
+- Step 3: `low=4, high=4, mid=4`, `prices[4]=2400 < 2500` → `low = 5`
+- Loop ends (`5 <= 4` is `False`) → **`SearchOutcome(found=False, index=None, steps=3)`**.
+
+**2. `lower_bound(prices, 2400)` (half-open `[0, 7)`):**
+- Step 1: `low=0, high=7, mid=3`, `prices[3]=2400 < 2400` (False) → `high = 3`
+- Step 2: `low=0, high=3, mid=1`, `prices[1]=1800 < 2400` (True) → `low = 2`
+- Step 3: `low=2, high=3, mid=2`, `prices[2]=2400 < 2400` (False) → `high = 2`
+- Loop ends (`2 < 2` is `False`) → returns **`index = 2`** (the **first** occurrence of `2400`!).
+
+---
+
+### Solution 2 — Template Method vs. Strategy Composition
+
+1. **Why `@final` on `run()`:** It locks down the invariant workflow order (especially the `is_sorted()` guard!) so Pyright rejects any subclass that accidentally overrides `run()` and bypasses safety checks.
+2. **`@abstractmethod` vs. Hook:** An `@abstractmethod` step is **mandatory** (Python refuses to instantiate any subclass that omits it). A **hook** is a concrete method with a sensible default (like `before_search() -> None`) that subclasses *optionally* override when they need custom extension behavior.
+3. **When injected `Callable` wins:** Whenever multiple axes vary independently (e.g., 4 data loaders × 3 search strategies × 3 formatters) or when a pipeline has only 1–2 tiny varying steps—composition avoids a combinatorial subclass explosion.
+
+---
+
+### Solution 3 — Bug Hunt: `find_first_at_least`
+
+1. **Bug 1 (`IndexError`):** When `target` is greater than every item, `low` ends at `len(items)`, so `items[low]` crashes with `IndexError: list index out of range`.
+2. **Bug 2 (Wrong duplicate index):** Returning early on `if items[mid] == target: return mid` returns whichever duplicate sits in the middle instead of the leftmost index.
+
+**Clean half-open fix:**
+
+```python title="fixed_lower_bound.py"
+def find_first_at_least(items: list[int], target: int) -> int | None:
+    low = 0
+    high = len(items)  # Half-open [low, high)
+    while low < high:
+        mid = (low + high) // 2
+        if items[mid] < target:
+            low = mid + 1
+        else:
+            high = mid
+    return low if low < len(items) else None
+```
+
+---
+
+### Solution 4 — `upper_bound` & `O(log n)` Range Counter
+
+```python title="range_counter.py"
+from collections.abc import Sequence
+from search_pipeline import SupportsOrder, lower_bound
+
+
+def upper_bound[K: SupportsOrder](sorted_keys: Sequence[K], target: K) -> int:
+    """First index i where sorted_keys[i] > target (matches bisect_right)."""
+    low = 0
+    high = len(sorted_keys)
+    while low < high:
+        mid = (low + high) // 2
+        if not (target < sorted_keys[mid]):
+            low = mid + 1
+        else:
+            high = mid
+    return low
+
+
+def count_in_range(
+    sorted_prices: Sequence[int], min_yen: int, max_yen: int
+) -> int:
+    if min_yen > max_yen or not sorted_prices:
+        return 0
+    lb = lower_bound(sorted_prices, min_yen)
+    start = lb.index if lb.index is not None else len(sorted_prices)
+    end = upper_bound(sorted_prices, max_yen)
+    return max(0, end - start)
+```
+
+Both `lower_bound` and `upper_bound` take `O(log n)`, so counting matches inside any `[min_yen, max_yen]` range takes `O(log n)`—even when 500,000 books fall inside the range!
+
+---
+
+### Solution 5 — `SortedCatalogIndex` (`O(log n)` Per-Query Speedup)
+
+```python title="sorted_index.py"
+from collections.abc import Callable, Sequence
+from search_pipeline import SupportsOrder, UnsortedCatalogError, is_sorted
+
+
+class SortedCatalogIndex[T, K: SupportsOrder]:
+    """Pays O(n) key extraction & sorted verification ONCE at build time."""
+
+    def __init__(
+        self, records: Sequence[T], key_fn: Callable[[T], K]
+    ) -> None:
+        extracted = tuple(key_fn(rec) for rec in records)
+        if not is_sorted(extracted):
+            raise UnsortedCatalogError("Records must be sorted by key.")
+        self._records = tuple(records)
+        self._keys = extracted
+
+    @property
+    def records(self) -> tuple[T, ...]:
+        return self._records
+
+    @property
+    def keys(self) -> tuple[K, ...]:
+        return self._keys
+```
+
+**Speedup calculation (`10,000` queries on `100,000` books):**
+- Validating on every query: `10,000 × 100,000 = 1,000,000,000` key checks (`O(q · n)`).
+- Pre-validated `SortedCatalogIndex`: `100,000 + 10,000 × 17 = 270,000` operations (`O(n + q log n)`) — a **~3,700× reduction in work**!
+
+---
+
+### Solution 6 — Functional Composition Pipeline Refactor
+
+```python title="functional_pipeline.py"
+from collections.abc import Callable, Sequence
+from search_pipeline import (
+    PipelineReport,
+    SearchOutcome,
+    SupportsOrder,
+    UnsortedCatalogError,
+    is_sorted,
+)
+
+
+def run_search_pipeline[T, K: SupportsOrder](
+    pipeline_name: str,
+    records: Sequence[T],
+    target: K,
+    *,
+    key_fn: Callable[[T], K],
+    search_fn: Callable[[Sequence[K], K], SearchOutcome],
+    format_fn: Callable[[K, SearchOutcome, T | None], str],
+    before_search: Callable[[Sequence[T], K], None] | None = None,
+) -> PipelineReport[T]:
+    keys = [key_fn(rec) for rec in records]
+    if not is_sorted(keys):
+        raise UnsortedCatalogError(
+            f"{pipeline_name}: catalog keys must be sorted."
+        )
+    if before_search is not None:
+        before_search(records, target)
+    outcome = search_fn(keys, target)
+    matched = (
+        records[outcome.index]
+        if outcome.found and outcome.index is not None
+        else None
+    )
+    summary = format_fn(target, outcome, matched)
+    return PipelineReport(pipeline_name, len(records), outcome, matched, summary)
+```
+
+**Trade-off:** The functional version wins when you want to mix-and-match loaders, search functions, and formatters freely without creating new classes. The `ABC` Template Method version wins when a pipeline owns persistent state across multiple runs (like `self.hook_events`, cached indexes, or DB connections) and you want named, discoverable domain pipeline classes enforced statically by `@final` and `@override`.

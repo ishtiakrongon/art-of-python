@@ -14,12 +14,12 @@ No browser IDEs, no streak counters, no accounts, and no backend database. Desig
 |---|---|---|
 | **Fundamentals 101** | 7 concise non-OOP Python `3.14+` modules · 42 tiered (`Easy` / `Medium` / `Hard`) exercises + separate solutions | **Unlocked & Live** |
 | **Book I — The Art of Python OOP** | 18 full chapters + Preface · 47 custom SVG diagrams · 18 guided projects + *Hotel Housekeeping Task Manager* capstone | **Unlocked & Live** |
-| **Book II — Object-Oriented System Design & Patterns** | 16 chapters weaving story-driven design patterns & classic CS algorithms (Sorting, Queue Simulation, Postfix, Dijkstra, BSTs) | *Coming Soon* |
+| **Book II — Object-Oriented System Design & Patterns** | 16 full chapters + Preface · 40 custom SVG diagrams · 16 guided projects (Sorting, Queue Simulation, Postfix, Dijkstra/MST, BSTs) + *Campus Library & Courier Logistics* capstone | **Unlocked & Live** |
 | **Book III — Backend Engineering Fundamentals** | 15 chapters covering TCP/HTTP, REST, SQL & indexes, ACID transactions, security, and async I/O | *Coming Soon* |
 | **Book IV — The Art of FastAPI** | 16 chapters covering Pydantic v2, SQLAlchemy 2.x, Alembic, auth, Docker, and regression testing | *Coming Soon* |
 | **Book V — Production Backend Architecture** | 15 chapters covering hexagonal boundaries, outbox, caching, queues, observability & SLOs, scaling | *Coming Soon* |
 
-**Current Verified Build:** `99` static HTML pages · `47` theme-aware inline SVG diagrams · `184` Ruff-formatted Python `3.14+` files (`≤78` chars/line) · `205` verified `<CodeFile>` imports · `242` passing `pytest` tests · `11,970` Pagefind-indexed words.
+**Current Verified Build:** `165` static HTML pages · `87` theme-aware inline SVG diagrams · `325` Ruff-formatted Python `3.14+` files (`≤78` chars/line) · `337` verified `<CodeFile>` imports · `374` passing `pytest` tests · `21,004` Pagefind-indexed words.
 
 ---
 
@@ -76,6 +76,7 @@ art-of-python/
   code/
     fundamentals-101/        # Verified Python 3.14+ examples, solutions & pytest suites (M01–M07)
     book-01/                 # Verified Python 3.14+ examples, guided projects & tests (Ch 01–18)
+    book-02/                 # Verified Python 3.14+ patterns, algorithms, capstone & tests (Ch 01–16)
   scripts/
     verify.py                # Unified gate: <CodeFile> imports + Ruff + Pyright + pytest
   site/
@@ -84,9 +85,10 @@ art-of-python/
       content/
         fundamentals-101/    # 7 non-OOP refresher modules (Guide, Exercises, Solutions)
         books/book-01/       # Preface + 18 comprehensive chapters (Theory, Project, Exercises, Solutions)
+        books/book-02/       # Preface + 16 design patterns & algorithms chapters (Theory, Project, Exercises, Solutions)
       data/                  # Centralized catalog metadata (books.ts, fundamentals.ts)
       layouts/               # BaseLayout, BookLayout, FundamentalsLayout
-      pages/                 # Diagonal-sliced Homepage, Fundamentals 101, Book I, Exercises & Reference Hubs
+      pages/                 # Diagonal-sliced Homepage, Fundamentals 101, Books I–II, Exercises & Reference Hubs
       styles/                # v2 Light/Dark tokens, typography, split-screen layout, components, print
     dist/                    # Static output + Pagefind index (gitignored; deployable to Vercel / Cloudflare Pages)
 ```

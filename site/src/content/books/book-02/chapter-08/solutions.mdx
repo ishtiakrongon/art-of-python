@@ -1,0 +1,163 @@
+---
+title: "Chapter 8 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and architectural trade-offs for Chapter 8 exercises."
+bookId: "book-02"
+chapterId: "B02-C08"
+chapterNumber: 8
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "solutions"
+readingTime: "15 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 8: lifecycle trace, pattern selection, state cleanup bug fixes, terminal RetiredState, snapshot hydration with invariants, and Observer + State synthesis."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Verify every invariant after failures">
+  In state-machine tests, always assert the object's state <em>after</em> an expected exception—confirming failed transitions never corrupt fields.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand
+
+1. `gear.reserve("M-10")` → **`RESERVED`**, `borrower_id = "M-10"`.
+2. `gear.reserve("M-20")` → raises **`InvalidStateTransitionError`** (state stays `RESERVED`, `borrower_id = "M-10"`).
+3. `gear.checkout("M-20")` → raises **`PermissionError`** (guard rejects wrong borrower; state stays `RESERVED`).
+4. `gear.checkout("M-10")` → **`CHECKED_OUT`**, `borrower_id = "M-10"`.
+5. `gear.flag_damage("STAFF-1", "Bent clip")` → raises **`InvalidStateTransitionError`** (must be returned before inspection/flagging; state stays `CHECKED_OUT`).
+6. `gear.return_equipment("M-10")` → **`INSPECTING`**, `borrower_id = None`.
+7. `gear.flag_damage("STAFF-1", "Bent clip")` → **`MAINTENANCE`**, `borrower_id = None`.
+
+---
+
+### Solution 2 — Pattern Selection
+
+1. **Blog post (`DRAFT → SCHEDULED → PUBLISHED → ARCHIVED`):** **Plain Transition Table** (`dict[tuple[PostStatus, str], PostStatus]`). With zero per-state guards or behaviors, a dictionary table is concise, declarative, and completely avoids class bloat.
+2. **Shipping-cost calculator:** **Strategy Pattern** (or plain `Callable`). The caller picks the shipping rule freely at checkout; shipping methods never transition into one another.
+3. **Bank escrow contract:** **Polymorphic State Objects**. Each state enforces strict role/authorization guards, distinct payout or refund math, and irreversible terminal states (`RELEASED`, `REFUNDED`).
+
+---
+
+### Solution 3 — Bug Hunt: Stale Borrower & Guard Ordering
+
+1. **Bug 1 (`CheckedOutState.return_equipment`):** Forgot `rental._set_borrower(None)` before transitioning to `InspectingState`, leaving the previous borrower attached to an asset that is no longer checked out!
+2. **Bug 2 (`ReservedState.cancel_reservation`):** Cleared `rental._set_borrower(None)` *before* checking `member_id != rental.borrower_id`, guaranteeing the check always failed while simultaneously erasing the reservation owner!
+
+```python title="fixed_states.py"
+class CheckedOutState:
+    def return_equipment(self, rental: object, member_id: str) -> None:
+        if member_id != rental.borrower_id:
+            raise PermissionError("Wrong borrower.")
+        rental._set_borrower(None)
+        rental._transition_to(InspectingState())
+
+
+class ReservedState:
+    def cancel_reservation(self, rental: object, member_id: str) -> None:
+        if member_id != rental.borrower_id:
+            raise PermissionError("Wrong borrower.")
+        rental._set_borrower(None)
+        rental._transition_to(AvailableState())
+```
+
+---
+
+### Solution 4 — Terminal `RetiredState`
+
+```python title="retired_state.py"
+from rental_state import EquipmentRental, StateName, _BaseRentalState
+
+
+class RetiredState(_BaseRentalState):
+    """Terminal state: inherits default-deny for every action."""
+
+    name = StateName.RETIRED
+```
+
+And inside `AvailableState` and `MaintenanceState`:
+
+```python title="retire_method.py"
+    def retire(
+        self, rental: EquipmentRental, admin_id: str, reason: str
+    ) -> None:
+        actor = admin_id.strip()
+        cleaned_reason = reason.strip()
+        if not actor or not cleaned_reason:
+            raise ValueError("admin_id and reason must not be blank.")
+        rental._transition_to(
+            RetiredState(), "retire", actor, cleaned_reason
+        )
+```
+
+Because `_BaseRentalState` rejects `retire()` by default, `CheckedOutState` and `ReservedState` cannot be retired without returning or cancelling first!
+
+---
+
+### Solution 5 — Rehydrating from Persisted Snapshots
+
+```python title="hydration.py"
+from rental_state import (
+    AvailableState,
+    CheckedOutState,
+    EquipmentRental,
+    InspectingState,
+    MaintenanceState,
+    ReservedState,
+    StateName,
+    _BaseRentalState,
+)
+
+STATE_REGISTRY: dict[StateName, type[_BaseRentalState]] = {
+    StateName.AVAILABLE: AvailableState,
+    StateName.RESERVED: ReservedState,
+    StateName.CHECKED_OUT: CheckedOutState,
+    StateName.INSPECTING: InspectingState,
+    StateName.MAINTENANCE: MaintenanceState,
+}
+
+BORROWER_REQUIRED = {StateName.RESERVED, StateName.CHECKED_OUT}
+
+
+def rehydrate_rental(
+    asset_id: str,
+    title: str,
+    state_name: str,
+    borrower_id: str | None,
+) -> EquipmentRental:
+    parsed = StateName(state_name)  # Raises ValueError if unknown.
+    cleaned_borrower = borrower_id.strip() if borrower_id else None
+    if parsed in BORROWER_REQUIRED and cleaned_borrower is None:
+        raise ValueError(f"State {parsed} requires a non-blank borrower_id.")
+    if parsed not in BORROWER_REQUIRED and cleaned_borrower is not None:
+        raise ValueError(f"State {parsed} must not have a borrower_id.")
+
+    rental = EquipmentRental(asset_id, title)
+    rental._set_borrower(cleaned_borrower)
+    rental._state = STATE_REGISTRY[parsed]()
+    return rental
+```
+
+Validating cross-field invariants during rehydration guarantees corrupt database rows fail loudly at the boundary instead of causing bizarre bugs deeper in business logic.
+
+---
+
+### Solution 6 — Observer + State Synthesis
+
+```python title="observable_transition.py"
+    def _transition_to(
+        self,
+        next_state: RentalState,
+        action: str,
+        actor: str,
+        note: str = "",
+    ) -> None:
+        prev = self._state.name
+        self._state = next_state
+        entry = AuditEntry(prev, action, next_state.name, actor, note)
+        self._audit.append(entry)
+        if self._on_transition is not None:
+            self._on_transition(entry)
+```
+
+**Why emit *after* swapping `self._state`:** At the moment a listener reacts to `AuditEntry`, the transition has already committed—so querying `rental.state_name` or triggering a follow-up read sees consistent post-transition state rather than the old state.

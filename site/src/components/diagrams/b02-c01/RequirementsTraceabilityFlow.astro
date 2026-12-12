@@ -1,0 +1,68 @@
+---
+---
+<svg viewBox="0 0 820 264" width="820" height="264" role="img" aria-labelledby="b02-c01-f1-title b02-c01-f1-desc">
+  <title id="b02-c01-f1-title">Requirements-to-Code Traceability Pipeline</title>
+  <desc id="b02-c01-f1-desc">Four-stage traceability flow from vague stakeholder request to numbered requirements (FR/NFR), typed Python use-case service, and pytest executable acceptance tests.</desc>
+  <defs>
+    <marker id="b02-c01-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c01-f1-arr-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Stage 1: Stakeholder Ambiguity -->
+  <rect x="14" y="34" width="176" height="176" rx="12" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.8" />
+  <text x="102" y="58" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-amber)">1. STAKEHOLDER WISH</text>
+  <text x="102" y="84" text-anchor="middle" font-family="var(--font-body)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">"Guests should order</text>
+  <text x="102" y="102" text-anchor="middle" font-family="var(--font-body)" font-size="11.5" font-weight="700" fill="var(--svg-ink)">room service."</text>
+  <line x1="30" y1="118" x2="174" y2="118" stroke="var(--svg-amber)" stroke-opacity="0.35" stroke-width="1" />
+  <text x="28" y="138" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">? Quiet hours cutoff?</text>
+  <text x="28" y="156" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">? Minimum order ¥?</text>
+  <text x="28" y="174" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">? Sold-out items?</text>
+  <text x="28" y="192" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">? Invalid room #?</text>
+
+  <line x1="190" y1="122" x2="214" y2="122" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c01-f1-arr)" />
+
+  <!-- Stage 2: Numbered Requirements -->
+  <rect x="222" y="34" width="184" height="176" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="314" y="58" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-accent)">2. NUMBERED SPEC</text>
+  <text x="236" y="84" font-family="var(--font-mono)" font-size="10.4" font-weight="700" fill="var(--svg-ink)">FR-1: Occupied room</text>
+  <text x="236" y="104" font-family="var(--font-mono)" font-size="10.4" font-weight="700" fill="var(--svg-ink)">FR-2: Hours 06-22</text>
+  <text x="236" y="124" font-family="var(--font-mono)" font-size="10.4" font-weight="700" fill="var(--svg-ink)">FR-3: Min ¥1,200</text>
+  <text x="236" y="144" font-family="var(--font-mono)" font-size="10.4" font-weight="700" fill="var(--svg-ink)">FR-4: Free fee ≥¥3k</text>
+  <line x1="236" y1="158" x2="392" y2="158" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="236" y="176" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">NFR: Exact int yen</text>
+  <text x="236" y="194" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">OUT: Card payments</text>
+
+  <line x1="406" y1="122" x2="430" y2="122" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c01-f1-arr)" />
+
+  <!-- Stage 3: Use-Case Service -->
+  <rect x="438" y="34" width="178" height="176" rx="12" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="527" y="58" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-accent)">3. USE-CASE SERVICE</text>
+  <text x="452" y="84" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">RoomServiceUseCase</text>
+  <text x="452" y="106" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">place_order(...)</text>
+  <text x="452" y="124" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">cancel_order(id)</text>
+  <line x1="452" y1="138" x2="602" y2="138" stroke="var(--svg-accent)" stroke-opacity="0.35" stroke-width="1" />
+  <text x="452" y="158" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">InvalidRoomError</text>
+  <text x="452" y="175" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">QuietHoursError</text>
+  <text x="452" y="192" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">MinimumOrderError</text>
+
+  <line x1="616" y1="122" x2="640" y2="122" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c01-f1-arr-em)" />
+
+  <!-- Stage 4: Pytest Acceptance Cases -->
+  <rect x="648" y="34" width="158" height="176" rx="12" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="727" y="58" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-emerald)">4. PYTEST SPEC</text>
+  <text x="662" y="84" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">test_fr1_happy</text>
+  <text x="662" y="104" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">test_fr2_free_fee</text>
+  <text x="662" y="124" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">test_fr3_quiet</text>
+  <text x="662" y="144" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">test_fr4_invalid</text>
+  <text x="662" y="164" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">test_fr5_minimum</text>
+  <text x="727" y="192" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-emerald)">100% VERIFIED</text>
+
+  <!-- Traceability Footer -->
+  <text x="410" y="242" text-anchor="middle" font-family="var(--font-body)" font-size="12" font-weight="600" fill="var(--svg-muted)">
+    Every numbered requirement traces forward to one explicit guard in code and one automated pytest acceptance test.
+  </text>
+</svg>

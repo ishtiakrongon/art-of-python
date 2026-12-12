@@ -1,0 +1,84 @@
+---
+---
+<svg viewBox="0 0 900 348" width="900" height="348" role="img" aria-labelledby="b02-c16-f2-title b02-c16-f2-desc">
+  <title id="b02-c16-f2-title">Book Copy Transfer and Loan Lifecycle State Machine</title>
+  <desc id="b02-c16-f2-desc">Explicit four-state machine for BookCopy showing the primary flow AVAILABLE to RESERVED to LOANED to IN_TRANSIT and back to AVAILABLE, alongside valid shortcuts for local checkout, reservation cancellation, local return, and direct shelf transfer, while rejecting illegal jumps like IN_TRANSIT to LOANED.</desc>
+  <defs>
+    <marker id="b02-c16-f2-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c16-f2-arr-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b02-c16-f2-arr-vi" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-violet)" />
+    </marker>
+    <marker id="b02-c16-f2-arr-am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)" />
+    </marker>
+  </defs>
+
+  <text x="450" y="24" text-anchor="middle" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-muted)">EXPLICIT LoanState TRANSITION GRAPH (ALLOWED_TRANSITIONS)</text>
+
+  <!-- Primary 4 States Row (92px horizontal gaps between boxes) -->
+  <!-- State 1: AVAILABLE -->
+  <rect x="18" y="98" width="146" height="76" rx="12" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="2" />
+  <text x="91" y="128" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="800" fill="var(--svg-emerald)">AVAILABLE</text>
+  <text x="91" y="149" text-anchor="middle" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-ink)">On branch shelf</text>
+  <text x="91" y="164" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-muted)">borrower = None</text>
+
+  <!-- Arrow AVAILABLE -> RESERVED -->
+  <line x1="164" y1="136" x2="248" y2="136" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#b02-c16-f2-arr)" />
+  <text x="206" y="124" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-accent)">reserve()</text>
+
+  <!-- State 2: RESERVED -->
+  <rect x="256" y="98" width="146" height="76" rx="12" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="329" y="128" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="800" fill="var(--svg-accent)">RESERVED</text>
+  <text x="329" y="149" text-anchor="middle" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-ink)">Held for borrower</text>
+  <text x="329" y="164" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-muted)">borrower = name</text>
+
+  <!-- Arrow RESERVED -> LOANED -->
+  <line x1="402" y1="136" x2="486" y2="136" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#b02-c16-f2-arr)" />
+  <text x="444" y="124" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-accent)">checkout()</text>
+
+  <!-- State 3: LOANED -->
+  <rect x="494" y="98" width="146" height="76" rx="12" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.8" />
+  <text x="567" y="128" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="800" fill="var(--svg-amber)">LOANED</text>
+  <text x="567" y="149" text-anchor="middle" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-ink)">Checked out</text>
+  <text x="567" y="164" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-muted)">borrower = name</text>
+
+  <!-- Arrow LOANED -> IN_TRANSIT -->
+  <line x1="640" y1="136" x2="724" y2="136" stroke="var(--svg-violet)" stroke-width="2.2" marker-end="url(#b02-c16-f2-arr-vi)" />
+  <text x="682" y="124" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-violet)">dispatch</text>
+
+  <!-- State 4: IN_TRANSIT -->
+  <rect x="732" y="98" width="150" height="76" rx="12" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <text x="807" y="128" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="800" fill="var(--svg-violet)">IN_TRANSIT</text>
+  <text x="807" y="149" text-anchor="middle" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-ink)">Courier route</text>
+  <text x="807" y="164" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-muted)">dest = branch</text>
+
+  <!-- Top Shortcut Arcs -->
+  <!-- AVAILABLE -> LOANED (direct checkout) -->
+  <path d="M 91 98 L 91 54 L 567 54 L 567 90" fill="none" stroke="var(--svg-amber)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#b02-c16-f2-arr-am)" />
+  <rect x="250" y="42" width="158" height="22" rx="5" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1" />
+  <text x="329" y="57" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-amber)">direct checkout()</text>
+
+  <!-- Bottom Return Arcs -->
+  <!-- RESERVED -> AVAILABLE (cancel_reservation) -->
+  <path d="M 329 174 L 329 204 L 124 204 L 124 182" fill="none" stroke="var(--svg-emerald)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#b02-c16-f2-arr-em)" />
+  <text x="226" y="197" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-emerald)">cancel_reservation()</text>
+
+  <!-- LOANED -> AVAILABLE (return_to_shelf) -->
+  <path d="M 567 174 L 567 230 L 91 230 L 91 182" fill="none" stroke="var(--svg-emerald)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#b02-c16-f2-arr-em)" />
+  <text x="444" y="223" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-emerald)">return_to_shelf()</text>
+
+  <!-- IN_TRANSIT -> AVAILABLE (receive_transfer) -->
+  <path d="M 807 174 L 807 260 L 58 260 L 58 182" fill="none" stroke="var(--svg-emerald)" stroke-width="2.2" marker-end="url(#b02-c16-f2-arr-em)" />
+  <rect x="328" y="248" width="244" height="23" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.2" />
+  <text x="450" y="263" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">receive_transfer() -> branch = dest</text>
+
+  <!-- Illegal Jumps Guard Box -->
+  <rect x="18" y="288" width="864" height="44" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.4" />
+  <text x="450" y="307" text-anchor="middle" font-family="var(--font-display)" font-size="10.8" font-weight="800" fill="var(--svg-rose)">GUARDED BEFORE MUTATION: InvalidStateTransitionError</text>
+  <text x="450" y="323" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">Blocked: IN_TRANSIT -&gt; LOANED · IN_TRANSIT -&gt; RESERVED · RESERVED -&gt; IN_TRANSIT · wrong borrower checkout</text>
+</svg>

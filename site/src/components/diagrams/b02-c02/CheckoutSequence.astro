@@ -1,0 +1,59 @@
+---
+---
+<svg viewBox="0 0 820 314" width="820" height="314" role="img" aria-labelledby="b02-c02-f3-title b02-c02-f3-desc">
+  <title id="b02-c02-f3-title">Checkout Sequence Diagram</title>
+  <desc id="b02-c02-f3-desc">UML sequence diagram tracing checkout_copy from DeskService to LibraryCatalog, Member.can_borrow(), BookCopy.mark_checked_out(), Member.attach_loan(), and returning a LoanRecord.</desc>
+  <defs>
+    <marker id="b02-c02-f3-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c02-f3-ret" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Lifelines headers -->
+  <rect x="26" y="16" width="144" height="34" rx="8" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="98" y="38" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="800" fill="var(--svg-ink)">:DeskCaller</text>
+
+  <rect x="234" y="16" width="154" height="34" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="311" y="38" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">:LibraryCatalog</text>
+
+  <rect x="448" y="16" width="146" height="34" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="521" y="38" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">:Member</text>
+
+  <rect x="648" y="16" width="146" height="34" rx="8" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <text x="721" y="38" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="800" fill="var(--svg-violet)">:BookCopy</text>
+
+  <!-- Vertical dashed lifelines -->
+  <line x1="98" y1="50" x2="98" y2="274" stroke="var(--svg-border)" stroke-width="1.6" stroke-dasharray="5 4" />
+  <line x1="311" y1="50" x2="311" y2="274" stroke="var(--svg-border)" stroke-width="1.6" stroke-dasharray="5 4" />
+  <line x1="521" y1="50" x2="521" y2="274" stroke="var(--svg-border)" stroke-width="1.6" stroke-dasharray="5 4" />
+  <line x1="721" y1="50" x2="721" y2="274" stroke="var(--svg-border)" stroke-width="1.6" stroke-dasharray="5 4" />
+
+  <!-- Step 1 -->
+  <line x1="98" y1="84" x2="305" y2="84" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c02-f3-arr)" />
+  <text x="202" y="76" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">1. checkout_copy("CP-A1", "M-101")</text>
+
+  <!-- Step 2 -->
+  <line x1="311" y1="120" x2="515" y2="120" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c02-f3-arr)" />
+  <text x="416" y="112" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">2. can_borrow() ? (&lt; 5 loans)</text>
+  <line x1="521" y1="142" x2="317" y2="142" stroke="var(--svg-emerald)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#b02-c02-f3-ret)" />
+  <text x="416" y="136" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-emerald)">True</text>
+
+  <!-- Step 3 -->
+  <line x1="311" y1="178" x2="715" y2="178" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c02-f3-arr)" />
+  <text x="516" y="170" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">3. mark_checked_out("M-101")</text>
+
+  <!-- Step 4 -->
+  <line x1="311" y1="214" x2="515" y2="214" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c02-f3-arr)" />
+  <text x="416" y="206" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">4. attach_loan(loan_record)</text>
+
+  <!-- Step 5 -->
+  <line x1="311" y1="252" x2="104" y2="252" stroke="var(--svg-emerald)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#b02-c02-f3-ret)" />
+  <text x="204" y="244" text-anchor="middle" font-family="var(--font-mono)" font-size="10.3" font-weight="800" fill="var(--svg-emerald)">5. return LoanRecord(due 2026-04-15)</text>
+
+  <text x="410" y="298" text-anchor="middle" font-family="var(--font-body)" font-size="12" font-weight="600" fill="var(--svg-muted)">
+    Checking member.can_borrow() BEFORE mutating BookCopy prevents half-completed checkouts on limit errors.
+  </text>
+</svg>

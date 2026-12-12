@@ -1,0 +1,75 @@
+---
+---
+<svg viewBox="0 0 820 278" width="820" height="278" role="img" aria-labelledby="b02-c03-f2-title b02-c03-f2-desc">
+  <title id="b02-c03-f2-title">SOLID Principles Cheat Map in Modern Python 3.14+</title>
+  <desc id="b02-c03-f2-desc">Five-column visual cheat map mapping SRP, OCP, LSP, ISP, and DIP to concrete Python 3.14+ idioms: cohesive classes, composition and Protocols, behavioral contracts, narrow Protocols, and constructor injection.</desc>
+
+  <!-- S -->
+  <rect x="14" y="20" width="150" height="214" rx="11" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.7" />
+  <rect x="14" y="20" width="150" height="44" rx="11" fill="var(--svg-accent-soft)" />
+  <text x="89" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="15" font-weight="800" fill="var(--svg-accent)">S · SRP</text>
+  <text x="89" y="57" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" font-weight="700" fill="var(--svg-muted)">Single Responsibility</text>
+  <text x="26" y="86" font-family="var(--font-body)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">One cohesive</text>
+  <text x="26" y="102" font-family="var(--font-body)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">reason to change</text>
+  <line x1="26" y1="116" x2="152" y2="116" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="26" y="136" font-family="var(--font-mono)" font-size="10" fill="var(--svg-accent)">SeatMap</text>
+  <text x="26" y="153" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">vs TicketPricing</text>
+  <text x="26" y="170" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">vs render_summary</text>
+  <text x="26" y="218" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Not "1 method/class"!</text>
+
+  <!-- O -->
+  <rect x="174" y="20" width="150" height="214" rx="11" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.7" />
+  <rect x="174" y="20" width="150" height="44" rx="11" fill="var(--svg-emerald-soft)" />
+  <text x="249" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="15" font-weight="800" fill="var(--svg-emerald)">O · OCP</text>
+  <text x="249" y="57" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" font-weight="700" fill="var(--svg-muted)">Open / Closed</text>
+  <text x="186" y="86" font-family="var(--font-body)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">Extend via new</text>
+  <text x="186" y="102" font-family="var(--font-body)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">plugins, not edits</text>
+  <line x1="186" y1="116" x2="312" y2="116" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="186" y="136" font-family="var(--font-mono)" font-size="10" fill="var(--svg-emerald)">+ VipPricing</text>
+  <text x="186" y="153" font-family="var(--font-mono)" font-size="10" fill="var(--svg-emerald)">+ StudentPricing</text>
+  <text x="186" y="170" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">Zero edits to ctrl</text>
+  <text x="186" y="218" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Prefer composition</text>
+
+  <!-- L -->
+  <rect x="334" y="20" width="152" height="214" rx="11" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.7" />
+  <rect x="334" y="20" width="152" height="44" rx="11" fill="var(--svg-amber-soft)" />
+  <text x="410" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="15" font-weight="800" fill="var(--svg-amber)">L · LSP</text>
+  <text x="410" y="57" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" font-weight="700" fill="var(--svg-muted)">Liskov Substitution</text>
+  <text x="346" y="86" font-family="var(--font-body)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">Honor caller's</text>
+  <text x="346" y="102" font-family="var(--font-body)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">behavioral contract</text>
+  <line x1="346" y1="116" x2="474" y2="116" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="346" y="136" font-family="var(--font-mono)" font-size="10" fill="var(--svg-amber)">total_yen &gt;= 0</text>
+  <text x="346" y="153" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">No hidden mutation</text>
+  <text x="346" y="170" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">Safe swap-in</text>
+  <text x="346" y="218" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Verify with tests</text>
+
+  <!-- I -->
+  <rect x="496" y="20" width="150" height="214" rx="11" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.7" />
+  <rect x="496" y="20" width="150" height="44" rx="11" fill="var(--svg-violet-soft)" />
+  <text x="571" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="15" font-weight="800" fill="var(--svg-violet)">I · ISP</text>
+  <text x="571" y="57" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" font-weight="700" fill="var(--svg-muted)">Interface Segregation</text>
+  <text x="508" y="86" font-family="var(--font-body)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">Small, focused</text>
+  <text x="508" y="102" font-family="var(--font-body)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">Protocols / Callables</text>
+  <line x1="508" y1="116" x2="634" y2="116" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="508" y="136" font-family="var(--font-mono)" font-size="10" fill="var(--svg-violet)">class TicketPricing</text>
+  <text x="508" y="153" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">1 method only:</text>
+  <text x="508" y="170" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">quote_total_yen()</text>
+  <text x="508" y="218" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">No fat base ABCs</text>
+
+  <!-- D -->
+  <rect x="656" y="20" width="150" height="214" rx="11" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.7" />
+  <rect x="656" y="20" width="150" height="44" rx="11" fill="var(--svg-rose-soft)" />
+  <text x="731" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="15" font-weight="800" fill="var(--svg-rose)">D · DIP</text>
+  <text x="731" y="57" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" font-weight="700" fill="var(--svg-muted)">Dependency Inversion</text>
+  <text x="668" y="86" font-family="var(--font-body)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">Depend on Protocol,</text>
+  <text x="668" y="102" font-family="var(--font-body)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">inject concretions</text>
+  <line x1="668" y1="116" x2="794" y2="116" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="668" y="136" font-family="var(--font-mono)" font-size="10" fill="var(--svg-rose)">pricing: TicketPricing</text>
+  <text x="668" y="153" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">Structural typing</text>
+  <text x="668" y="170" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">Zero inheritance</text>
+  <text x="668" y="218" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Trivial unit fakes</text>
+
+  <text x="410" y="260" text-anchor="middle" font-family="var(--font-body)" font-size="12" font-weight="600" fill="var(--svg-muted)">
+    In Python 3.14+, typing.Protocol + frozen dataclasses + plain callables deliver all five SOLID benefits with minimal ceremony.
+  </text>
+</svg>

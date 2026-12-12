@@ -1,0 +1,130 @@
+---
+title: "Chapter 5 Exercises"
+subtitle: "Six targeted problems covering Strategy design, stability tracing, pivot bugs, complexity bounds, and custom sorting strategies."
+bookId: "book-02"
+chapterId: "B02-C05"
+chapterNumber: 5
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice tracing Insertion and Merge Sort comparisons, choosing Callable vs. Protocol strategies, fixing Quick Sort worst-case bugs, and implementing custom Strategy plugins."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise by hand or in your local VS Code workspace **before** opening the Solutions page.
+
+---
+
+### Exercise 1 — Trace by Hand: Insertion Sort Comparisons & Shifts <DifficultyBadge level="easy" />
+
+Trace `InsertionSortStrategy.sort([5, 2, 4, 6, 1])` by hand using the exact algorithm from Milestone 1. For each outer-loop index `i = 1, 2, 3, 4`:
+1. Write down the list contents after inserting `current`.
+2. Record the exact number of `comparisons` performed in that iteration.
+3. Sum the total `comparisons` across the entire run.
+
+<Hint label="Hint — Count the stopping comparison too">
+  Every time the inner <code>while</code> loop checks <code>current &lt; data[j]</code>, <code>comparisons</code> increments by <code>1</code>—including the final comparison that evaluates to <code>False</code> and breaks out of the loop!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: `Callable` Function vs. `Protocol` Class <DifficultyBadge level="easy" />
+
+A teammate proposes creating four classes (`AscendingStrategy`, `DescendingStrategy`, `CaseInsensitiveStrategy`, `LengthStrategy`) plus an abstract base class `TextSortStrategy(ABC)` just to sort a `list[str]` in a CLI tool.
+1. Why is that over-engineered in Python `3.14+`?
+2. Show how you would replace all five classes with Python's built-in `sorted()` and `Callable[[str], Any]` key functions in under 10 lines.
+3. Give **one concrete scenario** where a `SortStrategy` Protocol + class *would* be justified instead of a plain function.
+
+<Hint label="Hint — Ask what varies">
+  Notice that Python's built-in <code>sorted(words, key=..., reverse=...)</code> is itself a built-in Strategy socket! When does an object need to bundle extra metadata or stateful configuration alongside sorting?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: The Unstable Merge & Mutated Input <DifficultyBadge level="medium" />
+
+The `MergeSortStrategy` snippet below has **two subtle bugs**: one silently breaks **sorting stability** on tied keys, and the other **mutates the caller's list** when `len(items) <= 1`. Identify both bugs and write the clean fix:
+
+```python title="buggy_merge.py"
+def merge_sort(items: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    if len(items) <= 1:
+        return items
+    mid = len(items) // 2
+    left = merge_sort(items[:mid])
+    right = merge_sort(items[mid:])
+    merged: list[tuple[int, str]] = []
+    i = j = 0
+    while i < len(left) and j < len(right):
+        if left[i][0] < right[j][0]:
+            merged.append(left[i])
+            i += 1
+        else:
+            merged.append(right[j])
+            j += 1
+    merged.extend(left[i:])
+    merged.extend(right[j:])
+    return merged
+```
+
+<Hint label="Hint 1 — Trace a tie">
+  Trace <code>merge_sort([(14, "BK-01"), (14, "BK-02")])</code>. When <code>left[0][0] == right[0][0]</code>, which branch does <code>if left[i][0] &lt; right[j][0]:</code> take?
+</Hint>
+
+<Hint label="Hint 2 — Check aliasing on tiny lists">
+  If a caller passes <code>xs = [(14, "BK-01")]</code>, runs <code>out = merge_sort(xs)</code>, and then calls <code>out.append((15, "BK-02"))</code>, what happens to <code>xs</code>?
+</Hint>
+
+---
+
+### Exercise 4 — Programming Challenge: `SelectionSortStrategy` Plugin <DifficultyBadge level="medium" />
+
+Without modifying `SortingEngine` or `BenchmarkRunner` in `sorting_engine.py`, implement a brand-new `SelectionSortStrategy[T: SupportsLt]` that conforms structurally to `SortStrategy[T]`:
+1. In each outer pass `i`, find the index `min_idx` of the smallest element in `data[i:]`, counting every `<` comparison.
+2. Swap `data[i]` and `data[min_idx]` only when `min_idx != i` (counting `2` writes per swap).
+3. Plug `SelectionSortStrategy()` into `BenchmarkRunner` and explain why Selection Sort's comparison count is **identical** (`n(n - 1) / 2`) on `nearly_sorted`, `reversed`, and `random_seed42`, yet its **write count** is dramatically lower than Insertion Sort's on `reversed` data.
+
+<Hint label="Hint — Selection Sort never exits early">
+  Unlike Insertion Sort, Selection Sort always scans the entire unsorted suffix <code>range(i + 1, len(data))</code> to guarantee it found the true minimum—so its comparison count never drops below <code>n(n - 1) / 2</code>, even on already-sorted input.
+</Hint>
+
+---
+
+### Exercise 5 — Algorithmic Analysis: Lower Bound & Adaptive Selection <DifficultyBadge level="hard" />
+
+A backend engineer builds an **Auto-Selecting Meta-Strategy** (`AdaptiveSortStrategy`) that inspects the input list in one linear pass `O(n)` before picking a delegate strategy:
+- If `len(items) <= 24`, delegate to `InsertionSortStrategy`.
+- Else if the number of adjacent inversions (`items[i] > items[i + 1]`) is at most `2`, delegate to `InsertionSortStrategy`.
+- Otherwise, delegate to `MergeSortStrategy`.
+
+Answer all three questions:
+1. Does `AdaptiveSortStrategy` violate the comparison-based sorting lower bound `Ω(n log n)`? Why or why not?
+2. What is the worst-case time complexity of `AdaptiveSortStrategy` when `len(items) = 10,000` and there is **1 inversion** at the very end (e.g., `[1, 2, ..., 9999, 0]`)? *(Trap alert!)*
+3. How would you fix the heuristic so `[1, 2, ..., 9999, 0]` stays fast?
+
+<Hint label="Hint — Count total inversions, not just adjacent ones">
+  In <code>[1, 2, ..., 9999, 0]</code>, how many <em>adjacent</em> pairs satisfy <code>items[i] &gt; items[i + 1]</code>? Only 1! Yet how far must Insertion Sort shift <code>0</code>?
+</Hint>
+
+---
+
+### Exercise 6 — Programming Challenge: Hybrid Merge–Insertion Strategy <DifficultyBadge level="hard" />
+
+Implement `HybridMergeSortStrategy[T: SupportsLt]` accepting a configurable `cutoff: int = 16` in `__init__`:
+1. Reject `cutoff < 1` with `ValueError`.
+2. Expose `.name` as `f"HybridMerge(k={self._cutoff})"`.
+3. During recursion, whenever `len(seq) <= self._cutoff`, sort that slice with Insertion Sort (counting comparisons and writes into the shared run totals) instead of splitting further.
+4. Prove with `pytest` that `HybridMergeSortStrategy(cutoff=16)` is **stable** on tied keys and matches `sorted()` on empty, single-element, reversed, and random inputs.
+
+<Hint label="Hint — Keep stability in both phases">
+  Both Insertion Sort (stopping when <code>current &gt;= data[j]</code>) and Merge Sort (taking <code>left</code> when keys tie) are stable—so composing them preserves stability automatically!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare Your Solutions?">
+  After running your code and tests locally, open <a href="/book-02/chapter-05/solutions/"><strong>4. Solutions</strong></a> to review the complete reference answers and trade-off analysis.
+</Callout>

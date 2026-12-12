@@ -1,0 +1,72 @@
+---
+---
+<svg viewBox="0 0 820 340" width="820" height="340" role="img" aria-labelledby="b02-c06-f2-title b02-c06-f2-desc">
+  <title id="b02-c06-f2-title">Discrete-Event Check-In Queue Simulation Timeline</title>
+  <desc id="b02-c06-f2-desc">Timeline diagram of a single-desk check-in simulation showing guests G-01, G-02, and G-03 entering a FIFO collections.deque in O(1) via append(), waiting in arrival order, and dequeuing via popleft() as Desk 1 frees up at minutes 0, 4, 7, and 9.</desc>
+  <defs>
+    <marker id="b02-c06-f2-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c06-f2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Top: Tick Pipeline Order -->
+  <rect x="16" y="14" width="788" height="46" rx="10" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="34" y="42" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-muted)">EACH CLOCK TICK t:</text>
+  <rect x="176" y="23" width="184" height="28" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.2" />
+  <text x="268" y="41" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-emerald)">1. Complete finished desks</text>
+  <line x1="360" y1="37" x2="386" y2="37" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#b02-c06-f2-arr)" />
+  <rect x="394" y="23" width="186" height="28" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.2" />
+  <text x="487" y="41" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-accent)">2. deque.append(arrivals)</text>
+  <line x1="580" y1="37" x2="606" y2="37" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#b02-c06-f2-arr)" />
+  <rect x="614" y="23" width="176" height="28" rx="6" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.2" />
+  <text x="702" y="41" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-violet)">3. deque.popleft() -&gt; Desk</text>
+
+  <!-- Gantt-style Timeline -->
+  <rect x="16" y="76" width="788" height="162" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="34" y="100" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">SINGLE-DESK TRACE (SLA LIMIT = 2 MIN)</text>
+
+  <!-- Time Axis ticks t=0..9 -->
+  <line x1="120" y1="212" x2="770" y2="212" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="120" y="228" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">t=0</text>
+  <text x="192" y="228" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">t=1</text>
+  <text x="264" y="228" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">t=2</text>
+  <text x="336" y="228" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">t=3</text>
+  <text x="408" y="228" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">t=4</text>
+  <text x="480" y="228" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">t=5</text>
+  <text x="552" y="228" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">t=6</text>
+  <text x="624" y="228" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">t=7</text>
+  <text x="696" y="228" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">t=8</text>
+  <text x="768" y="228" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-emerald)">t=9</text>
+
+  <!-- G-01 Row -->
+  <text x="34" y="132" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">G-01 (arr 0)</text>
+  <rect x="120" y="114" width="288" height="24" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="264" y="130" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-emerald)">Desk 1 Service (4m) · wait = 0m</text>
+
+  <!-- G-02 Row -->
+  <text x="34" y="166" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">G-02 (arr 1)</text>
+  <rect x="192" y="148" width="216" height="24" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.4" stroke-dasharray="4 2" />
+  <text x="300" y="164" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-amber)">WAIT 3m (SLA!)</text>
+  <rect x="408" y="148" width="216" height="24" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="516" y="164" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-emerald)">Desk 1 (3m)</text>
+
+  <!-- G-03 Row -->
+  <text x="34" y="200" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">G-03 (arr 2)</text>
+  <rect x="264" y="182" width="360" height="24" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.4" stroke-dasharray="4 2" />
+  <text x="444" y="198" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-rose)">WAIT 5m (SLA BREACH!)</text>
+  <rect x="624" y="182" width="144" height="24" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="696" y="198" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-emerald)">Desk 1 (2m)</text>
+
+  <!-- Bottom FIFO Deque Snapshot -->
+  <rect x="16" y="252" width="788" height="58" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.5" />
+  <text x="34" y="276" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-accent)">FIFO DEQUE SNAPSHOT AT t = 2 (PEAK QUEUE = 2)</text>
+  <text x="34" y="297" font-family="var(--font-mono)" font-size="10.8" fill="var(--svg-ink)">popleft() O(1) &lt;--  [ G-02 (arr=1) | G-03 (arr=2) ]  &lt;-- append() O(1)</text>
+  <text x="530" y="297" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">(Avoid list.pop(0): O(n) shift!)</text>
+
+  <text x="410" y="330" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Completing desks before assigning arrivals guarantees a clerk freed at t=4 serves waiting guest G-02 immediately at t=4.
+  </text>
+</svg>

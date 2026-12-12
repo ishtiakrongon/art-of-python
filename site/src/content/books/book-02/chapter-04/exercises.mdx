@@ -1,0 +1,132 @@
+---
+title: "Chapter 4 Exercises"
+subtitle: "Six boundary-architecture exercises covering Port design, Composition Root wiring, shared contract testing, and Service Locator refactoring."
+bookId: "book-02"
+chapterId: "B02-C04"
+chapterNumber: 4
+part: "Part I — System Modeling & Design Principles"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice designing consumer-owned Protocols, fixing Leaky Ports and Service Locators, injecting Clock ports for determinism, writing shared contract tests, and evaluating Hexagonal boundary trade-offs."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every question locally before consulting the Solutions page.
+
+---
+
+### Exercise 1 — Classify Core, Port, Adapter, or Composition Root <DifficultyBadge level="easy" />
+
+In a hotel reservation service, classify each item as **Domain Core**, **Port**, **Adapter**, or **Composition Root**:
+
+1. `class PaymentPort(Protocol): def charge(self, amount_yen: int, token: str) -> str: ...`
+2. `StripeHttpPaymentAdapter` calling `https://api.stripe.com/...`
+3. `CancellationPolicy` computing whether a guest receives a 100%, 50%, or 0% refund based on days before check-in
+4. `build_booking_app(env: str)` reading `os.environ["PAYMENT_MODE"]` and passing the chosen adapter to `BookingService`
+5. `InMemoryPaymentSpy` recording charges in a Python list for `pytest`
+
+<Hint label="Hint — Check where I/O and startup wiring live">
+  Pure rules with zero I/O belong to the <strong>Domain Core</strong>; the abstract contract is the <strong>Port</strong>; concrete transports/fakes are <strong>Adapters</strong>; the single wiring function is the <strong>Composition Root</strong>.
+</Hint>
+
+---
+
+### Exercise 2 — Spot the Leaky Port <DifficultyBadge level="easy" />
+
+A teammate proposed the following `DeliveryPort` `Protocol` for the domain core. Identify the **two abstraction leaks** that violate Hexagonal boundaries, and rewrite `DeliveryPort` cleanly:
+
+```python title="leaky_port.py"
+from pathlib import Path
+from typing import Protocol
+
+
+class LeakyDeliveryPort(Protocol):
+    def write_alert_to_file(
+        self, file_path: Path, subject: str, body: str
+    ) -> int: ...
+```
+
+<Hint label="Hint — Could an SMS or Slack adapter implement this cleanly?">
+  Look at both the method name (<code>write_alert_to_file</code>) and the parameter <code>file_path: Path</code>—does an email or in-memory adapter care about filesystem paths?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Refactoring Away a Global Service Locator <DifficultyBadge level="medium" />
+
+The code below uses a module-level `SERVICE_LOCATOR` dictionary to pull a mailer inside `send_welcome()`. Explain why this breaks parallel or order-independent unit tests, then refactor it to **constructor injection + a Composition Root**:
+
+```python title="service_locator_bug.py"
+from typing import Protocol
+
+
+class Mailer(Protocol):
+    def send(self, to: str, text: str) -> None: ...
+
+
+SERVICE_LOCATOR: dict[str, Mailer] = {}
+
+
+class OnboardingService:
+    def welcome_guest(self, email: str) -> None:
+        mailer = SERVICE_LOCATOR["mailer"]
+        mailer.send(email, "Welcome to Sakura Hotel!")
+```
+
+<Hint label="Hint — Make hidden dependencies visible in __init__">
+  Move <code>mailer: Mailer</code> into <code>OnboardingService.__init__(self, mailer: Mailer)</code>, delete <code>SERVICE_LOCATOR</code>, and provide a tiny <code>build_onboarding_service(...)</code> function for startup wiring.
+</Hint>
+
+---
+
+### Exercise 4 — Add a `ClockPort` for Deterministic Quiet Hours <DifficultyBadge level="medium" />
+
+In Chapter 4's `NotificationPolicy`, callers currently pass `hour_24: int` into `dispatch(message, hour_24=...)`. Suppose callers don't want to pass the hour manually on every call—yet we still refuse to call `datetime.now()` directly inside `NotificationPolicy`!
+
+1. Define a tiny `ClockPort(Protocol)` with `def current_hour_24(self) -> int: ...` (or a `Callable[[], int]`).
+2. Implement two adapters: `FixedClock(hour_24: int)` (for tests) and `SystemClock` (wrapping `datetime.now().hour`).
+3. Show how `NotificationPolicy` accepts `clock: ClockPort` in `__init__` so `policy.dispatch(message)` requires no manual hour argument while staying 100% deterministic in tests!
+
+<Hint label="Hint — Treat the system clock as an external I/O boundary">
+  Just like disk or network I/O, reading the wall-clock time is non-deterministic outside state—injecting a <code>ClockPort</code> (or <code>Callable[[], int]</code>) makes midnight quiet-hours tests pass reliably at 2 PM!
+</Hint>
+
+---
+
+### Exercise 5 — Build a JSONL Adapter & Pass the Shared Contract Suite <DifficultyBadge level="hard" />
+
+Using Chapter 4's `DeliveryPort` `Protocol` and `AlertMessage`:
+1. Implement `JsonLinesDeliveryAdapter(log_path: Path)` with `channel_name = "jsonl"` that appends one UTF-8 JSON object per line (`{"id": ..., "severity": ..., "recipient": ..., "subject": ..., "body": ...}`) using Python's standard library `json.dumps(...)`.
+2. Write a shared `@pytest.mark.parametrize` contract test verifying that `InMemoryDeliveryAdapter`, `FileDeliveryAdapter`, and `JsonLinesDeliveryAdapter` all satisfy:
+   - Non-empty `channel_name`
+   - Unique non-empty delivery IDs across sequential calls
+   - Safe handling of Unicode text (e.g., `"東京ホテル"`) without encoding errors on Windows!
+
+<Hint label="Hint — Pass ensure_ascii=False and encoding='utf-8'">
+  Always pass <code>encoding="utf-8"</code> to <code>Path.open(...)</code> on Windows so Japanese characters never trigger a <code>UnicodeEncodeError</code> under legacy cp1252/cp932 locales.
+</Hint>
+
+---
+
+### Exercise 6 — Architectural Trade-Off: When Is Hexagonal Overkill? <DifficultyBadge level="hard" />
+
+A teammate is building a 45-line command-line utility that reads a single local CSV of room numbers, sorts them alphabetically, and prints the count to stdout. They plan to create `CsvReaderPort`, `LocalCsvReaderAdapter`, `RoomSortService`, `StdoutWriterPort`, `ConsoleWriterAdapter`, and `CompositionRootBuilder` across six files.
+
+Write a crisp, empathetic 1-paragraph architecture review explaining:
+1. Why Ports & Adapters hurts readability for this 45-line utility.
+2. What simpler structure (pure functions + a thin `main()`) achieves the exact same testability in 25 lines.
+3. What concrete future requirement *would* justify introducing a `Protocol` Port.
+
+<Hint label="Hint — Remember 'Functional Core, Imperative Shell'">
+  Passing a parsed <code>list[str]</code> into a pure function <code>summarize_rooms(rooms) -&gt; str</code> already decouples logic from file I/O with zero Protocols!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Review Your Architecture?">
+  Open <a href="/book-02/chapter-04/solutions/"><strong>4. Solutions</strong></a> to compare your boundaries, adapters, and design judgment against the reference answers.
+</Callout>

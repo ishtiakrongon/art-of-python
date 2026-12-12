@@ -1,0 +1,124 @@
+---
+title: "Chapter 16 Exercises"
+subtitle: "Six Book II capstone synthesis challenges covering dependency audits, Dijkstra route tracing, post-commit event bugs, pluggable sorting strategies, dynamic walkway closures, and Book III migration planning."
+bookId: "book-02"
+chapterId: "B02-C16"
+chapterNumber: 16
+part: "Part IV — Design Synthesis & Book II Capstone"
+section: "exercises"
+readingTime: "45–55 min practice"
+pythonVersion: "Python 3.14+"
+description: "Capstone exercises for Chapter 16: dependency-direction audits, Dijkstra path tracing, event-ordering bug hunts, insertion-sort Strategy plug-ins, dynamic graph closures, and Book III SQL migration."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Complete all six capstone synthesis challenges locally in VS Code **before** opening the [Solutions page](/book-02/chapter-16/solutions/).
+
+---
+
+### Exercise 1 — Architectural Dependency Audit <DifficultyBadge level="easy" />
+
+A teammate proposes four pull requests for `campus_logistics/`. For each proposal, mark **ACCEPT** or **REJECT** and state which architectural rule from Figure 16.1 it respects or breaks:
+
+1. Importing `JsonCatalogRepo` inside `service.py` as a default fallback when `uow` is `None`.
+2. Adding a new `SqliteCatalogRepo` class in `persistence.py` implementing `get`, `save`, `list_all`, `delete`, `snapshot`, and `restore` without touching `domain.py` or `service.py`.
+3. Adding `import json` inside `domain.py` so `BookCopy` can implement a `.save_json(path)` helper.
+4. Subscribing a third `SlackAlertObserver` inside `cli.py`'s `build_service()` without modifying `service.py` or `events.py`.
+
+<Hint label="Hint — Check which direction every import arrow points">
+  Ask two questions: (a) Does <code>domain.py</code> stay 100% I/O-free? (b) Does <code>service.py</code> depend only on Protocols rather than concrete storage adapters?
+</Hint>
+
+---
+
+### Exercise 2 — Trace Dijkstra's Shortest Path by Hand <DifficultyBadge level="easy" />
+
+Using the default campus graph in `cli.py`:
+- `MAIN <-> ENG` (4 min), `MAIN <-> SCI` (6 min), `MAIN <-> ART` (5 min)
+- `ENG <-> SCI` (3 min), `ENG <-> MED` (9 min)
+- `SCI <-> MED` (4 min), `ART <-> SCI` (8 min)
+
+Trace `shortest_transfer_route(graph, "ART", "MED")` by hand:
+1. List the exact order in which nodes are popped and finalized from `heapq`.
+2. Give the final optimal `path` tuple and `total_minutes`.
+3. Explain why `ART -> SCI -> MED` is **not** chosen over the winning path!
+
+<Hint label="Hint — Compare total walkway weights carefully">
+  Compare <code>ART -&gt; SCI -&gt; MED</code> (8 + 4) against routing through <code>MAIN</code> or <code>ENG</code>! Wait: calculate both <code>ART -&gt; SCI -&gt; MED</code> and <code>ART -&gt; MAIN -&gt; SCI -&gt; MED</code>!
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Phantom Audit Events on Rolled-Back Transfers <DifficultyBadge level="medium" />
+
+A developer refactors `CampusLogisticsService.request_transfer()` so `self._bus.publish(...)` sits **inside** the `with self._uow:` block right after `item.dispatch_transfer(dest)`:
+
+```python title="buggy_early_event.py"
+with self._uow as uow:
+    item = uow.catalog.get(copy_id)
+    item.dispatch_transfer(dest)
+    uow.catalog.save(item)
+    self._bus.publish(TransferDispatched(...))  # BUG!
+    route = shortest_transfer_route(self._graph, origin, dest)
+    uow.deliveries.append(DeliveryRequest(...))
+    uow.commit()
+```
+
+1. Describe the exact state of `uow.catalog`, `uow.deliveries`, `AuditLogObserver.entries`, and `TransferMetricsObserver.transfers_dispatched` after calling `request_transfer("BK-003", "ARCH")`.
+2. Explain how moving `self._bus.publish(...)` fixes the bug—and mention one subtle edge case that still exists in production systems (previewing **Book V's Transactional Outbox**!).
+
+<Hint label="Hint — Does InMemoryUnitOfWork snapshot the EventBus observers?">
+  <code>InMemoryUnitOfWork</code> restores <code>catalog</code> and <code>deliveries</code>, NOT external observers that already ran side effects!
+</Hint>
+
+---
+
+### Exercise 4 — Plug In an Insertion Sort Strategy & Verify Triple Parity <DifficultyBadge level="medium" />
+
+Write a third sorting strategy `insertion_sort_books(copies: Sequence[BookCopy], key: SortKey) -> list[BookCopy]` in `algorithms.py`:
+- Must be **stable** (preserving original relative order when `key(a) == key(b)`).
+- Must **not** mutate the input `copies` sequence.
+- Must satisfy `BookSortStrategy` structurally with zero inheritance.
+- Write a parametrized `pytest` test verifying that `insertion_sort_books`, `merge_sort_books`, and `timsort_books` return **identical** `copy_id` orders on both a reverse-sorted list and a list containing duplicate sort keys.
+
+<Hint label="Hint — Check the strict > comparison for stability">
+  In Insertion Sort, shift elements rightward only while <code>key(result[j]) &gt; key(current)</code> (strictly greater, NOT <code>&gt;=</code>) so equal keys keep their original relative order!
+</Hint>
+
+---
+
+### Exercise 5 — Dynamic Walkway Closures & Multi-Stop Re-Routing <DifficultyBadge level="hard" />
+
+Extend `CampusGraph` in `algorithms.py` with `close_walkway(self, origin: str, destination: str, *, bidirectional: bool = True) -> None` (raising `ValueError` if either branch is unknown, and safely succeeding as a no-op if the walkway is already absent).
+
+Then write two `pytest` tests:
+1. Closing `MAIN <-> SCI` causes `request_transfer("BK-001", "MED")` to automatically re-route via `("MAIN", "ENG", "SCI", "MED")` in **11 minutes** (`4 + 3 + 4`)—beating `MAIN -> ENG -> MED` (`13` min)!
+2. Closing *both* `MAIN <-> SCI` and `ENG <-> SCI` and `ENG <-> MED` leaves `MED` unreachable from `MAIN`, causing `request_transfer("BK-001", "MED")` to raise `RouteNotFoundError` and **roll back** `BK-001` cleanly to `AVAILABLE` at `MAIN`!
+
+<Hint label="Hint — Use dict.pop(..., None) safely">
+  Validate both branch codes exist in <code>self._branches</code> first, then call <code>self._adjacency[src].pop(dst, None)</code> (and symmetrically for <code>dst</code> when <code>bidirectional=True</code>).
+</Hint>
+
+---
+
+### Exercise 6 — Book III Bridge: Designing a `SqliteUnitOfWork` Seam <DifficultyBadge level="hard" />
+
+You are preparing `campus_logistics/` for **Book III (Relational SQL & ACID Transactions)** so multiple library checkout kiosks can safely share a single SQLite database.
+
+Design (in clean pseudocode or verified Python `3.14+` using `sqlite3`) how a `SqliteUnitOfWork` class can satisfy the exact existing `LogisticsUnitOfWork` `Protocol`:
+1. What SQL command runs in `__enter__()` (e.g., `BEGIN IMMEDIATE`) and why is it safer for concurrent writers than default deferred transactions?
+2. What happens in `commit()` and `rollback()` / `__exit__()`?
+3. Explain why **zero lines** of `domain.py`, `algorithms.py`, `events.py`, or `service.py` need to change when `cli.py`'s Composition Root swaps `InMemoryUnitOfWork` for `SqliteUnitOfWork`.
+
+<Hint label="Hint — Map Python context manager hooks directly to sqlite3 transaction control">
+  <code>__enter__</code> opens/starts a transaction (<code>BEGIN IMMEDIATE</code>), <code>commit()</code> calls <code>conn.commit()</code>, and <code>__exit__</code> calls <code>conn.rollback()</code> if an exception escaped or <code>commit()</code> wasn't called—then closes the connection cleanly!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Finished All Six Capstone Challenges?">
+  Compare your solutions, algorithm traces, and SQLite migration design against the annotated <a href="/book-02/chapter-16/solutions/">Chapter 16 Solutions</a>.
+</Callout>

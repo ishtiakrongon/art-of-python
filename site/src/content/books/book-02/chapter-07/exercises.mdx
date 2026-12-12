@@ -1,0 +1,126 @@
+---
+title: "Chapter 7 Exercises"
+subtitle: "Six varied exercises covering Postfix stack tracing, Undo/Redo invariants, Macro rollback debugging, and reversible command extensions."
+bookId: "book-02"
+chapterId: "B02-C07"
+chapterNumber: 7
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice tracing non-commutative Postfix expressions, auditing Undo/Redo history invariants, fixing broken command rollback bugs, and implementing new reversible commands."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise by hand or in VS Code **before** opening the Solutions page.
+
+---
+
+### Exercise 1 — Trace by Hand: Non-Commutative Postfix Stack <DifficultyBadge level="easy" />
+
+Evaluate the Postfix expression `"50 10 4 - // 3 *"` by hand, showing the stack after **every single token**. Then write the equivalent fully parenthesized infix expression.
+
+<Hint label="Hint — Pop right before left!">
+  When you reach <code>-</code>, the stack is <code>[50, 10, 4]</code>. Which number is <code>right</code> and which is <code>left</code>?
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Why Undo Breaks With Plain Functions <DifficultyBadge level="easy" />
+
+Answer all three questions in 2–3 concise sentences each:
+1. Why is `Callable[[], None]` ideal for a one-way button callback or background email job, yet awkward for a multi-step Undo/Redo calculator?
+2. What breaks if `CommandProcessor.execute()` forgets to call `self._redo_stack.clear()`? Give a concrete 4-step counterexample.
+3. Why can a `MacroCommand` contain another `MacroCommand` without any extra code in `CommandProcessor`?
+
+<Hint label="Hint — Check structural conformance">
+  Does <code>MacroCommand</code> implement the exact same <code>Command</code> Protocol (<code>description</code>, <code>execute()</code>, <code>undo()</code>) as <code>PushValueCommand</code>?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: The Half-Broken Division & Redo Glitch <DifficultyBadge level="medium" />
+
+The `SafeDivCommand` below is supposed to compute `left // right` and support `execute()` → `undo()` → `redo()`. It contains **two subtle bugs**: (1) dividing by zero silently loses the operands from the stack, and (2) calling `undo()` twice in a row corrupts the stack! Find and fix both bugs:
+
+```python title="buggy_div_cmd.py"
+class SafeDivCommand:
+    def __init__(self, stack: list[int]) -> None:
+        self._stack = stack
+        self._saved: tuple[int, int] = (0, 0)
+
+    def execute(self) -> None:
+        right = self._stack.pop()
+        left = self._stack.pop()
+        self._saved = (left, right)
+        self._stack.append(left // right)
+
+    def undo(self) -> None:
+        self._stack.pop()
+        left, right = self._saved
+        self._stack.append(left)
+        self._stack.append(right)
+```
+
+<Hint label="Hint 1 — Check what happens when right == 0">
+  Before <code>left // right</code> raises <code>ZeroDivisionError</code>, both <code>right</code> and <code>left</code> were already popped from <code>self._stack</code>!
+</Hint>
+
+<Hint label="Hint 2 — Make undo() idempotent">
+  Initialize <code>self._saved: tuple[int, int] | None = None</code>, return early if <code>self._saved is None</code>, and reset <code>self._saved = None</code> at the end of <code>undo()</code>.
+</Hint>
+
+---
+
+### Exercise 4 — Programming Challenge: Reversible `SwapCommand` & `DupCommand` <DifficultyBadge level="medium" />
+
+Without editing `CommandProcessor`, implement two new reversible commands conforming to the `Command` Protocol in `postfix_commands.py`:
+1. **`SwapCommand(state)`:** swaps the top two stack elements (`[a, b] -> [b, a]`). Reject `depth < 2` with `StackUnderflowError`. What is its `undo()`?
+2. **`DupCommand(state)`:** duplicates the top stack element (`[a] -> [a, a]`). Reject `depth < 1` with `StackUnderflowError`. What is its `undo()`?
+3. Write `pytest` tests verifying `execute()` → `undo()` → `redo()` and underflow guards for both commands.
+
+<Hint label="Hint — Swap is its own inverse!">
+  Swapping the top two elements twice restores the exact original order—just track a boolean <code>self._executed</code> flag so calling <code>undo()</code> on an unexecuted command is a safe no-op.
+</Hint>
+
+---
+
+### Exercise 5 — Programming Challenge: Bounded History `CommandProcessor` <DifficultyBadge level="hard" />
+
+In a long-running desktop or web editor, an unbounded `_undo_stack` can grow forever and exhaust memory. Modify `CommandProcessor` to accept an optional `max_history: int | None = None`:
+1. Reject `max_history is not None and max_history <= 0` with `ValueError`.
+2. Use `collections.deque(maxlen=max_history)` for `_undo_stack` so when the `max_history + 1`-th command executes, the **oldest** command is evicted automatically in `O(1)` time!
+3. Verify with `pytest` that with `max_history=3`, executing 5 commands allows exactly `3` `undo()` calls (leaving the first 2 commands' effects intact on the stack) and `3` `redo()` calls back to the final state.
+
+<Hint label="Hint — deque.append() and deque.pop() are O(1) LIFO!">
+  A <code>collections.deque(maxlen=3)</code> acts as a bounded stack when you push with <code>append()</code> and pop with <code>pop()</code>—evicting the oldest item from the left automatically when full!
+</Hint>
+
+---
+
+### Exercise 6 — Architectural Challenge: Infix-to-Postfix Compiler (Shunting-Yard) <DifficultyBadge level="hard" />
+
+Users love typing infix expressions like `"( 3 + 4 ) * 2"` or `"10 - 3 * 2"`, while our undoable engine executes Postfix commands! Write a clean, typed helper function:
+
+```python
+def infix_to_postfix(expression: str) -> str:
+    ...
+```
+
+Requirements:
+- Support space-separated integer tokens, operators `+`, `-`, `*`, `//` (where `*` and `//` have higher precedence than `+` and `-`, all left-associative), and parentheses `(` and `)`.
+- Raise `MalformedExpressionError` on mismatched parentheses.
+- Pipe the output straight into `evaluate_postfix(infix_to_postfix("( 3 + 4 ) * 2"))` and verify it returns `14` (and `"10 - 3 * 2"` returns `4`, not `14`!).
+
+<Hint label="Hint — One operator stack does all the work">
+  Use Dijkstra's <strong>Shunting-Yard</strong> stack: send numbers directly to <code>output</code>; push <code>(</code> onto <code>op_stack</code>; on <code>)</code> pop operators to <code>output</code> until <code>(</code>; on operator <code>op</code>, pop any top operator with <code>precedence &gt;= precedence[op]</code> to <code>output</code> before pushing <code>op</code>.
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Check Your Solutions?">
+  After running your implementations and tests locally, open <a href="/book-02/chapter-07/solutions/"><strong>4. Solutions</strong></a> to review the annotated reference code and trade-offs.
+</Callout>

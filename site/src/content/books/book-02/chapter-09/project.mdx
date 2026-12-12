@@ -1,0 +1,185 @@
+---
+title: "Chapter 9 Project: Catalog Binary-Search Pipeline"
+subtitle: "Build a @final Template Method search-and-report framework with hooks, generic iterative binary_search and lower_bound, and stdlib bisect parity checks."
+bookId: "book-02"
+chapterId: "B02-C09"
+chapterNumber: 9
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project building generic binary_search and lower_bound, CatalogReportPipeline(ABC) with @final run() and optional before_search hook, BookIsbnSearchPipeline, PriceThresholdPipeline, bisect parity checks, and pytest verification."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Catalog Binary-Search Pipeline** (`search_pipeline.py`) for **Kamo University Library & Campus Bookstore**: a reusable Template Method framework that enforces sorted preconditions once in an invariant base skeleton, supports optional hooks, and powers two distinct `O(log n)` catalog lookup pipelines verified against Python's `bisect` module.
+
+### Functional & Architectural Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Implement generic `is_sorted`, exact `binary_search` (`[low, high]`), and `lower_bound` (`[low, high)`) returning an immutable `SearchOutcome(found, index, steps)`. |
+| **R2** | Define `CatalogReportPipeline[T, K: SupportsOrder](ABC)` with a `@final def run(self, target: K) -> PipelineReport[T]` template method executing: `load_records` → `extract_key` → `is_sorted` guard (`UnsortedCatalogError`) → optional `before_search` hook → `execute_search` → `format_summary`. |
+| **R3** | Implement `BookIsbnSearchPipeline` using exact `binary_search` and overriding the optional `before_search` hook to record telemetry. |
+| **R4** | Implement `PriceThresholdPipeline` using `lower_bound` (inheriting the default no-op hook) to find the first book at or above a yen threshold. |
+| **R5** | Provide `verify_bisect_parity()` proving `lower_bound` matches `bisect.bisect_left` across boundary, duplicate, and out-of-range queries, backed by a full `pytest` suite. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\book-02\ch09_search_pipeline
+cd D:\python-practice\book-02\ch09_search_pipeline
+```
+
+Files you will create:
+
+```text frame="none"
+ch09_search_pipeline/
+  search_pipeline.py        # Evolves across Milestones 1 -> 4
+  test_search_pipeline.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Generic Iterative `binary_search` & `lower_bound`
+
+**Goal:** Build and verify the core logarithmic search algorithms first, returning exact step counts (`SearchOutcome`) so we can assert `steps <= floor(log2(n)) + 1` in tests.
+
+<CodeFile
+  src="book-02/ch-09/project/m1_binary_search.py"
+  title="search_pipeline.py (Milestone 1)"
+  mark={[25, 30, 52]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python search_pipeline.py
+```
+
+Verified output:
+
+```text frame="terminal"
+Sorted? True
+Exact 735: SearchOutcome(found=True, index=6, steps=2)
+Exact 500: SearchOutcome(found=False, index=None, steps=4)
+Lower >= 500: SearchOutcome(found=True, index=4, steps=3)
+```
+
+---
+
+## Milestone 2: Lock the Invariant Skeleton in `CatalogReportPipeline(ABC)`
+
+**Goal:** Define `CatalogReportPipeline[T, K](ABC)` with `@final def run(self, target: K)`. Look closely at the **two kinds of slots** exposed to subclasses:
+- **Required abstract steps (`@abstractmethod`):** `name`, `load_records`, `extract_key`, `execute_search`, `format_summary`.
+- **Optional hook (`before_search`):** concrete method with a safe default (`return None`) that subclasses override only when they need pre-search telemetry or auditing.
+
+<CodeFile
+  src="book-02/ch-09/project/m2_template_pipeline.py"
+  title="search_pipeline.py (Milestone 2)"
+  ins={[41, 44, 48, 79]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python search_pipeline.py
+```
+
+Verified output:
+
+```text frame="terminal"
+CatalogReportPipeline defines abstract steps: ['execute_search', 'extract_key', 'format_summary', 'load_records', 'name']
+```
+
+<Callout kind="checkpoint" title="Notice before_search Is NOT in __abstractmethods__!">
+  Because <code>before_search</code> has a default concrete body, subclasses are never forced to implement it unless they opt in—that is the exact definition of a Template Method <strong>hook</strong>.
+</Callout>
+
+---
+
+## Milestone 3: Specialize `BookIsbnSearchPipeline` & `PriceThresholdPipeline`
+
+**Goal:** Implement two concrete pipelines using Python 3.14's `@override` decorator (catching signature typos statically in Pyright!). Notice `BookIsbnSearchPipeline` overrides `before_search`, while `PriceThresholdPipeline` skips it cleanly—yet **both** automatically inherit the `UnsortedCatalogError` guard from `@final run()`.
+
+<CodeFile
+  src="book-02/ch-09/project/m3_concrete_pipelines.py"
+  title="search_pipeline.py (Milestone 3)"
+  ins={[125, 144, 174]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python search_pipeline.py
+```
+
+Verified output:
+
+```text frame="terminal"
+ISBN 978-02: Algorithms in Practice | Shelf B-2 | ¥3,200 (1 steps)
+[HOOK] Searching 3 books for ISBN 978-02
+Price >= ¥3,000: first match is Algorithms in Practice (¥3,200, idx=1, 2 steps)
+```
+
+---
+
+## Milestone 4: Full 9-Book Campus Catalog & `bisect` Parity Check
+
+**Goal:** Complete `search_pipeline.py` with the 9-book sorted campus catalog, `verify_bisect_parity()`, and clean output for both exact ISBN lookups and price-threshold range queries.
+
+<CodeFile
+  src="book-02/ch-09/project/search_pipeline.py"
+  title="search_pipeline.py (Complete Reference)"
+  ins={[242, 250]}
+/>
+
+Run the complete reference script:
+
+```powershell title="PowerShell"
+uv run python search_pipeline.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+ISBN 978-079: Operating Systems | Shelf D-02 | ¥4,200 (2 steps)
+ISBN 978-050: NOT FOUND (4 steps)
+Hook telemetry: ['Scanning 9 ISBN-sorted books for 978-079', 'Scanning 9 ISBN-sorted books for 978-050']
+Price >= ¥3,500: Computer Networks (¥3,800, idx=5, 4 steps)
+Matches stdlib bisect_left? True
+```
+
+---
+
+## Automated Verification Suite (`pytest`)
+
+Save and run the complete test suite verifying edge cases (empty list, 1-element list, first/last elements), the `floor(log2(n)) + 1` comparison ceiling on 1,024 items, `bisect_left` parity, `UnsortedCatalogError` protection, and both Debugging Lab off-by-one/infinite-loop bugs:
+
+<CodeFile
+  src="book-02/ch-09/tests/test_b02_c09.py"
+  title="test_b02_c09.py"
+/>
+
+```powershell title="PowerShell"
+uv run ruff check .
+uv run pyright
+uv run pytest -v
+```
+
+---
+
+## Design Review & Independent Extension
+
+### Design Review
+1. **Invariant protection via `@final`:** Pyright flags any subclass that tries to override `run()`, guaranteeing every pipeline in your codebase obeys the sorted-catalog safety check and hook order.
+2. **Complexity honesty:** Calling `is_sorted()` inside `run()` makes the overall call `O(n)` even though `binary_search()` itself is `O(log n)`. In Milestone 4's small catalog that safety check is priceless; for a 10-million-row immutable index, you would verify or sort **once at index construction** (see Exercise 5!).
+
+### Independent Extension Challenge
+Implement `upper_bound` (first index where `sorted_keys[i] > target`, matching `bisect.bisect_right`) and a third concrete pipeline `PriceRangeCountPipeline` that counts how many books fall inside an inclusive price range `[min_yen, max_yen]` in **`O(log n)`** using `upper_bound(max_yen) - lower_bound(min_yen)`!
+
+Continue to **[3. Exercises](/book-02/chapter-09/exercises/)**.

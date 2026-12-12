@@ -1,0 +1,176 @@
+---
+title: "Chapter 11: Decorator, Proxy & Chain of Responsibility"
+subtitle: "Layer cross-cutting behavior without inheritance explosions—distinguishing Python's @decorator syntax, GoF Object Decorators, Gatekeeper Proxies, and Request Filter Chains."
+bookId: "book-02"
+chapterId: "B02-C11"
+chapterNumber: 11
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "theory"
+readingTime: "22 min read"
+pythonVersion: "Python 3.14+"
+description: "Distinguish Python @decorator functions from GoF Object Decorators, build Caching and Protection Proxies, compose Chain of Responsibility pipelines, and avoid @wraps and self-recursion bugs."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import OnionDecoratorStack from '@/components/diagrams/b02-c11/OnionDecoratorStack.astro';
+import ProxyGatekeeperFlow from '@/components/diagrams/b02-c11/ProxyGatekeeperFlow.astro';
+import FilterChainPipeline from '@/components/diagrams/b02-c11/FilterChainPipeline.astro';
+
+## 11.1 The Opening Tension: Class Explosion From Cross-Cutting Features
+
+Imagine your hotel's gift-shop catalog service exposes one simple method: `fetch(sku) -> CatalogItem`. On day one, `SlowCatalogSource` fetches items cleanly from an upstream database.
+
+Then reality hits in four consecutive meetings:
+1. Operations wants **in-memory caching** so repeat lookups for `"TEA-01"` do not hammer the upstream database.
+2. Security wants **role-based access control** so `"guest"` accounts cannot query wholesale catalog pricing.
+3. Finance wants an **audit log** recording every lookup.
+4. The API gateway needs **rate limiting** and **SKU format validation** before a request even touches the catalog.
+
+If you solve this with **inheritance**, you get an instant combinatorial nightmare: `CachedCatalog`, `ProtectedCatalog`, `CachedProtectedAuditedCatalog`, `AuditedUnprotectedCatalog`—four features produce up to **`2^4 = 16`** brittle subclasses!
+
+Instead, three closely related patterns—**Decorator**, **Proxy**, and **Chain of Responsibility**—let you **compose** these layers at runtime like Lego bricks, all behind one tiny `Protocol`.
+
+---
+
+## 11.2 Python `@decorator` vs. GoF Object Decorator
+
+Python developers constantly confuse two very different tools that happen to share the word *"decorator"*:
+
+| Aspect | Python `@decorator` Syntax | GoF Object Decorator Pattern |
+|---|---|---|
+| **What it wraps** | A function, method, or class at **definition time** | A live object instance at **runtime** |
+| **Mechanism** | Higher-order function returning a wrapper callable (preserving metadata via `@functools.wraps`) | Class storing `self._wrapped: SomeProtocol` and implementing the **same `Protocol`** |
+| **Dynamic stacking** | Fixed when the module loads | Chosen dynamically per request, tenant, or feature flag |
+
+Compare both side by side in Python 3.14 (notice PEP 695 `[**P, R]` typing on `trace_calls`!):
+
+<CodeFile
+  src="book-02/ch-11/examples/python_vs_gof_decorator.py"
+  title="python_vs_gof_decorator.py"
+  mark={[11, 12, 27, 39, 49, 62, 63, 64, 65]}
+/>
+
+Look at lines 62–65: `base.price("DELUXE")` is `¥20,000`. Wrapping it in `MemberDiscountDecorator(..., 10)` yields `¥18,000`, and wrapping *that* in `ConsumptionTaxDecorator(..., 10)` yields `¥19,800`. Because every wrapper implements `PricingService`, you can stack them in any runtime combination without touching `BaseRoomPricing`.
+
+<Figure
+  number="11.1"
+  caption="GoF Object Decorators form an onion around the core service. Every layer implements the exact same CatalogLookup Protocol, forwarding calls inward and enriching results on the way back out."
+>
+  <OnionDecoratorStack />
+</Figure>
+
+---
+
+## 11.3 Proxy Pattern: Controlling Access Transparently
+
+Structurally, a **Proxy** looks almost identical to a GoF Object Decorator: it holds a reference to another object implementing the **same `Protocol`**. The difference is **intent**:
+
+- A **Decorator** *adds or transforms behavior* (adding tax, appending an audit entry, measuring timing).
+- A **Proxy** *stands in as a gatekeeper*—deciding **whether, when, or how** to call the real subject at all!
+
+Two proxies appear constantly in backend Python systems:
+1. **Caching Proxy (`CachingCatalogProxy`):** Short-circuits repeated lookups in `O(1)` from an internal `dict`, sparing the slow backend entirely on cache hits.
+2. **Protection Proxy (`RoleProtectionProxy`):** Checks the caller's role *before* delegating and raises `PermissionError` if unauthorized—the underlying cache and database are never touched.
+
+<CodeFile
+  src="book-02/ch-11/examples/proxy_gatekeeper.py"
+  title="proxy_gatekeeper.py"
+  mark={[22, 28, 34, 40, 48, 49]}
+/>
+
+<Figure
+  number="11.2"
+  caption="A Protection Proxy blocks unauthorized callers before any work starts; a Caching Proxy intercepts repeated keys and returns in O(1) without calling SlowCatalogSource."
+>
+  <ProxyGatekeeperFlow />
+</Figure>
+
+<Callout kind="engineering-note" title="Wrapper Order Matters!">
+  Look at Figure 11.2: <strong>RoleProtectionProxy sits OUTSIDE CachingCatalogProxy</strong>. If you accidentally reversed the order (cache outside protection), an unauthorized guest could read a cached item that an admin fetched two seconds earlier! Always verify security boundaries sit at the outermost edge of your wrapper stack.
+</Callout>
+
+---
+
+## 11.4 Chain of Responsibility: Composable Request Filter Pipelines
+
+Sometimes a request must clear **several independent checkpoints** before reaching business logic—authentication, rate limiting, input format validation, and finally dispatch.
+
+With **Chain of Responsibility**, each link implements the same `RequestHandler` `Protocol` (`handle(request) -> Response`) and holds a reference to `self._next`:
+- If the check **fails**, the link **short-circuits** immediately and returns an error response (`401`, `403`, `413`, `429`, `400`).
+- If the check **passes**, the link delegates to `self._next.handle(request)`.
+
+<CodeFile
+  src="book-02/ch-11/examples/chain_of_responsibility.py"
+  title="chain_of_responsibility.py"
+  mark={[22, 26, 39, 51, 63, 64, 65, 66]}
+/>
+
+<Figure
+  number="11.3"
+  caption="Every filter owns exactly one cross-cutting policy. Reordering checks, inserting a new filter, or testing a single filter in isolation requires zero edits to the other links."
+>
+  <FilterChainPipeline />
+</Figure>
+
+<Callout kind="under-the-hood" title="Where You Will Meet This Again in Backend Python">
+  ASGI/WSGI middleware in FastAPI, Starlette, and Django is literally a <strong>Chain of Responsibility</strong> (often combined with Decorator behavior around <code>call_next(request)</code>). Mastering this pattern here makes web middleware immediately transparent when you reach Book IV!
+</Callout>
+
+---
+
+## 11.5 Debugging Lab: Missing `@functools.wraps` & Infinite Wrapper Recursion
+
+Two deceptively tiny bugs bite nearly every engineer who writes decorators for the first time:
+
+<CodeFile
+  src="book-02/ch-11/examples/errors/decorator_traps_bug.py"
+  title="decorator_traps_bug.py (Two Intentional Bugs)"
+  del={[9, 10, 38]}
+/>
+
+### Bug 1: Clobbered Metadata (`__name__` and `__doc__`)
+Because `bad_logger` forgot `@wraps(fn)`, decorating `double_points` silently replaces its identity:
+
+```text frame="terminal"
+AssertionError: Metadata clobbered!
+  Expected __name__='double_points', got 'wrapper' and __doc__=None
+```
+
+In real systems, forgetting `@wraps(fn)` breaks **FastAPI route registration**, **`pytest` discovery**, **Sphinx/help() docstrings**, and **stack-trace readability**. Fix: always decorate your inner `wrapper` with `@functools.wraps(fn)`.
+
+### Bug 2: Calling `self` Instead of `self._wrapped`
+On line 38, `BrokenTaxDecorator.price` writes `return self.price(item) + 100` instead of `return self._wrapped.price(item) + 100`. Python recurses into `BrokenTaxDecorator.price` until the call stack overflows:
+
+```text frame="terminal"
+RecursionError: maximum recursion depth exceeded
+```
+
+**Diagnosis trick:** Whenever a Decorator or Proxy raises `RecursionError`, check the delegation line immediately—you called `self.<method>()` instead of `self._wrapped.<method>()`.
+
+---
+
+## 11.6 Engineering Judgment: When NOT to Stack Wrappers
+
+<Callout kind="engineering-note" title="Avoid Six-Layer Onion Soup">
+  <ul>
+    <li><strong>Use a Python <code>@decorator</code></strong> when wrapping a standalone function with uniform cross-cutting logic (<code>@lru_cache</code>, <code>@retry</code>, <code>@require_auth</code>).</li>
+    <li><strong>Use a GoF Object Decorator or Proxy</strong> when wrapping stateful services behind a <code>Protocol</code> whose layers vary at runtime (e.g., cached in prod, uncached in tests).</li>
+    <li><strong>Stop stacking</strong> once tracing a call requires stepping through five nearly identical pass-through classes. For a linear list of validation predicates that never alter the response on the way back, a simple <code>list[Callable[[Request], Response | None]]</code> loop is often clearer than five linked filter classes!</li>
+  </ul>
+</Callout>
+
+---
+
+## 11.7 Chapter Summary & Mastery Check
+
+Verify you can answer these five questions out loud before starting the Guided Project:
+
+1. **Python vs. GoF Decorator:** When should you write a Python `@decorator` function versus a GoF Object Decorator class?
+2. **Decorator vs. Proxy:** Both wrap a `Protocol` object—what is the difference in *intent* between `AuditCatalogDecorator` and `RoleProtectionProxy`?
+3. **Ordering Hazard:** Why can placing a Caching Proxy *outside* a Role Protection Proxy create a security vulnerability?
+4. **Chain of Responsibility:** How does short-circuiting work in a request filter chain, and what happens if a filter forgets to call `self._next.handle(request)` on success?
+5. **Debugging Reflex:** What breaks if you omit `@functools.wraps(fn)`, and what one-word typo turns a GoF Decorator into an instant `RecursionError`?
+
+Ready to wire all three patterns together? Open **2. Guided Project** to build the **Caching Proxy & Request Filter Pipeline**!

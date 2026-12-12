@@ -1,0 +1,136 @@
+---
+title: "Chapter 1 Exercises"
+subtitle: "Six exercises spanning requirements classification, use-case edge cases, bug hunting, exception design, and executable specifications."
+bookId: "book-02"
+chapterId: "B02-C01"
+chapterNumber: 1
+part: "Part I — System Modeling & Design Principles"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice classifying FR/NFR/exclusions, tracing precondition gates, fixing silent invariant bugs, designing domain exception hierarchies, and writing pytest executable specifications."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise in your notebook or VS Code **before** opening the Solutions tab. Expand hints only if you get stuck.
+
+---
+
+### Exercise 1 — Classify FR, NFR, or Scope Exclusion <DifficultyBadge level="easy" />
+
+A campus café owner shares six bullet points for a mobile coffee pre-order app. Classify each item as **FR** (Functional Requirement), **NFR** (Non-Functional Requirement), or **OUT** (Explicit Scope Exclusion), and explain why in one concise sentence:
+
+1. *"Orders with zero items must be rejected with a clear error."*
+2. *"All prices are stored as exact integer yen with no floating-point rounding."*
+3. *"Loyalty stamp cards will be added in Phase 2, not this release."*
+4. *"Students can cancel a pending drink up to 2 minutes before pickup."*
+5. *"Validation of an order request must finish in under 5 milliseconds."*
+6. *"Cash register drawer integration is handled by the existing POS system."*
+
+<Hint label="Hint — Ask 'what' vs 'how well' vs 'not now'">
+  <strong>FR</strong> defines observable business behavior; <strong>NFR</strong> defines quality, precision, or latency constraints; <strong>OUT</strong> defines boundaries explicitly deferred to avoid scope creep.
+</Hint>
+
+---
+
+### Exercise 2 — Trace Precondition Order & Side Effects <DifficultyBadge level="easy" />
+
+Suppose `service` is our Chapter 1 `RoomServiceUseCase` with `occupied_rooms = {"402"}`, `menu = {"MTC": MenuItem("MTC", "Iced Matcha", 650)}`, and `self._next_seq == 1`. Predict the **exact exception type** raised by each call below, AND what `service._next_seq` equals after all three calls finish:
+
+```python title="trace_preconditions.py"
+# Call A
+service.place_order("999", [("MTC", 1)], hour_24=23)
+
+# Call B
+service.place_order("402", [("MTC", 1)], hour_24=14)
+
+# Call C
+service.place_order("402", [("MTC", 2)], hour_24=14)
+```
+
+<Hint label="Hint — Follow the gate order in Figure 1.2">
+  Check which gate runs first in <code>place_order</code> (hours vs. room vs. minimum subtotal), and check whether <code>self._next_seq</code> increments before or after all guards succeed.
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: The Half-Mutated Counter <DifficultyBadge level="medium" />
+
+A teammate wrote the simplified order handler below. It contains **three specification defects**: (1) an atomicity violation on failure, (2) a missing boundary check on `hour_24`, and (3) a bug using `assert` for a business rule. Identify all three and rewrite `place_order` cleanly:
+
+```python title="buggy_use_case.py"
+class BrokenCafeService:
+    def __init__(self, prices: dict[str, int]) -> None:
+        self._prices = prices
+        self._next_id = 1
+        self.orders: list[tuple[int, int]] = []
+
+    def place_order(self, item: str, qty: int, hour_24: int) -> int:
+        order_id = self._next_id
+        self._next_id += 1
+        assert qty > 0, "qty must be positive"
+        if hour_24 <= 22:
+            total = self._prices[item] * qty
+            self.orders.append((order_id, total))
+            return order_id
+        raise ValueError("Closed")
+```
+
+<Hint label="Hint 1 — Check when _next_id changes">
+  What happens to <code>self._next_id</code> when <code>place_order("latte", 1, 23)</code> fails? And what happens if someone passes <code>hour_24 = -5</code>?
+</Hint>
+
+<Hint label="Hint 2 — Check Python -O behavior">
+  What happens to <code>assert qty &gt; 0</code> when Python is executed in optimized mode (<code>python -O</code>)?
+</Hint>
+
+---
+
+### Exercise 4 — Write a Complete Use Case Table & Domain Exceptions <DifficultyBadge level="medium" />
+
+A hotel manager asks: *"Guests should be able to request a late checkout."*
+
+1. Write a concise use-case table (Actor, Preconditions, Main Success Scenario, Failure Paths, Postconditions) covering at least **three concrete business rules** you invent (for example: room must be occupied, requested checkout hour must be between `12` and `16`, and late checkout is denied if the room already has an incoming arrival on the same day).
+2. Implement a small Python `3.14+` function `request_late_checkout(...)` with a dedicated `LateCheckoutError` base class and at least **two specific exception subclasses**.
+
+<Hint label="Hint — Separate structural errors from business rejections">
+  Use <code>ValueError</code> if <code>requested_hour</code> is not a valid 24-hour clock integer, and subclasses like <code>SameDayArrivalConflictError</code> or <code>InvalidCheckoutWindowError</code> for domain rejections.
+</Hint>
+
+---
+
+### Exercise 5 — Executable Specification for Promo Codes <DifficultyBadge level="hard" />
+
+Extend the Chapter 1 `RoomServiceUseCase` specification with a new requirement **FR-8 (Fixed-Amount Promo Codes)**:
+- A promo code grants a fixed whole-yen discount (e.g., `"WELCOME500"` subtracts `¥500`), stored in a `promos: dict[str, int]` passed to `RoomServiceUseCase`.
+- **Rule 8a:** Unknown promo codes raise `InvalidPromoError(RoomServiceError)`.
+- **Rule 8b:** The `¥1,200` minimum order requirement is checked against the **pre-discount subtotal**, and free delivery (`¥3,000`) is checked against the **post-discount subtotal**.
+- **Rule 8c:** A discount can never reduce the payable subtotal below `¥1` (cap the discount or reject if `discount >= subtotal`—document your explicit choice!).
+- Write **four `pytest` acceptance tests** verifying the exact boundary behaviors.
+
+<Hint label="Hint — Make the interaction between discount and free delivery explicit">
+  Test a subtotal of <code>¥3,200</code> with a <code>¥500</code> promo code: post-discount subtotal becomes <code>¥2,700</code>, which drops below <code>¥3,000</code> and therefore incurs the <code>¥300</code> delivery fee (total <code>¥3,000</code>).
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: Avoiding Over-Specification <DifficultyBadge level="hard" />
+
+Your teammate proposes creating **14 separate exception subclasses** and a 200-line `OrderSpecificationValidatorBuilder` class for a 3-person startup's internal lunch-ordering CLI that runs once a day for 12 employees.
+
+Write a 1-paragraph code review response explaining:
+1. Which parts of Chapter 1's discipline **are** still worth keeping even for a tiny internal tool.
+2. Which parts are premature over-engineering right now—and what concrete trigger would justify introducing them later.
+
+<Hint label="Hint — Distinguish cheap high-value habits from heavy ceremony">
+  Validating non-empty inputs, using whole-yen integers, and writing 4 quick pytest tests cost almost nothing; splitting 14 exception types only pays off when callers actually branch on them differently.
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare Solutions?">
+  After working through all six problems locally, open <a href="/book-02/chapter-01/solutions/"><strong>4. Solutions</strong></a> to review the annotated answers, verified code, and design trade-offs.
+</Callout>

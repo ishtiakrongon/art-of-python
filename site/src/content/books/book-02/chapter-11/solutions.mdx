@@ -1,0 +1,184 @@
+---
+title: "Chapter 11 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and architectural trade-offs for all six exercises."
+bookId: "book-02"
+chapterId: "B02-C11"
+chapterNumber: 11
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "solutions"
+readingTime: "14 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 11: Decorator order tracing, pattern classification, fixing @wraps and recursion bugs, typed record_calls decorator, TTL Caching Proxy, and PipelineBuilder."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Order and boundaries are the whole game">
+  With Decorators, Proxies, and Chains, individual classes are tiny—the subtle bugs almost always live in <strong>wrapper order</strong>, <strong>metadata preservation</strong>, and <strong>short-circuit rules</strong>.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand: Wrapper Order Changes the Price
+
+**Exact output:**
+
+```text frame="terminal"
+9900 9900
+9905 9905
+```
+
+Let's verify both pairs step by step!
+- **`STANDARD` (`10_000`):**
+  - `stack_a`: discount `(10_000 * 10) // 100 = 1_000` → `9_000`; tax `(9_000 * 10) // 100 = 900` → **`9_900`**.
+  - `stack_b`: tax `+1_000` → `11_000`; discount `-1_100` → **`9_900`**.
+- **`ODD` (`10_005`):**
+  - `odd_a`: discount `(10_005 * 10) // 100 = 1_000` → `9_005`; tax `(9_005 * 10) // 100 = 900` → **`9_905`**.
+  - `odd_b`: tax `(10_005 * 10) // 100 = 1_000` → `11_005`; discount `(11_005 * 10) // 100 = 1_100` → **`9_905`**.
+- **Bonus insight:** Try `base = 10_009` with `percent_off = 15` and `tax_percent = 10`: integer truncation **breaks commutativity** (`odd_a` vs. `odd_b` can differ by ¥1), and business law almost always dictates **discount before tax**—making wrapper order a real domain requirement, not an implementation detail!
+
+---
+
+### Solution 2 — Pattern Classification
+
+1. **Retrying a standalone function → Python `@decorator`.** Wraps a single callable cleanly at definition time with `@retry(attempts=3)` and `@functools.wraps`.
+2. **Blocking non-admin calls to `BookingService` → Protection Proxy.** Controls access to an existing `Protocol` boundary without altering `BookingService` itself.
+3. **Webhook signature → dedup → schema → handler → Chain of Responsibility.** Each stage checks one cross-cutting rule and either short-circuits with an error or passes the request along.
+4. **Optional runtime gzip + AES wrapping on `ReportExporter` → GoF Object Decorator.** Stackable runtime transformations implementing the same `ReportExporter` `Protocol`.
+
+---
+
+### Solution 3 — Bug Hunt: Fixing All Three Layers
+
+1. **Missing `@functools.wraps(fn)` in `count_calls`:** `inner` overwrites `__name__` and `__doc__`.
+2. **Infinite recursion in `LoggingProxy.fetch`:** Calls `self.fetch(sku)` instead of `self._target.fetch(sku)`.
+3. **Cache-outside-protection security bug:** Placing `CachingCatalogProxy` outside `RoleProtectionProxy` lets unauthorized guests read entries previously cached by an authorized caller! `RoleProtectionProxy` must wrap `CachingCatalogProxy`.
+
+```python title="fixed_layers.py"
+from collections.abc import Callable
+from functools import wraps
+
+
+def count_calls[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    calls = 0
+
+    @wraps(fn)
+    def inner(*args: P.args, **kwargs: P.kwargs) -> R:
+        nonlocal calls
+        calls += 1
+        return fn(*args, **kwargs)
+
+    return inner
+
+
+class LoggingDecorator:
+    def __init__(self, target, log: list[str]) -> None:
+        self._target = target
+        self._log = log
+
+    def fetch(self, sku: str):
+        self._log.append(sku)
+        return self._target.fetch(sku)
+```
+
+And wire protection **outside** caching:
+```python
+protected = RoleProtectionProxy(
+    CachingCatalogProxy(source),
+    caller_role="guest",
+    allowed_roles=frozenset({"staff"}),
+)
+```
+
+---
+
+### Solution 4 — Typed `record_calls` Decorator Factory
+
+```python title="record_calls.py"
+from collections.abc import Callable
+from functools import wraps
+
+
+def record_calls(history: list[str]):
+    def decorator[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+        @wraps(fn)
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            result = fn(*args, **kwargs)
+            history.append(f"{fn.__name__} -> {result!r}")
+            return result
+
+        return wrapper
+
+    return decorator
+```
+
+Because `history.append(...)` runs *after* `fn(*args, **kwargs)`, any exception raised by `fn` skips the append and propagates untouched.
+
+---
+
+### Solution 5 — Deterministic `TtlCachingCatalogProxy`
+
+```python title="ttl_cache_proxy.py"
+from collections.abc import Callable
+from proxy_chain import CatalogItem, CatalogLookup
+
+
+class TtlCachingCatalogProxy:
+    def __init__(
+        self,
+        source: CatalogLookup,
+        ttl_seconds: float,
+        clock: Callable[[], float],
+    ) -> None:
+        if ttl_seconds <= 0:
+            raise ValueError("ttl_seconds must be positive.")
+        self._source = source
+        self._ttl_seconds = ttl_seconds
+        self._clock = clock
+        self._cache: dict[str, tuple[CatalogItem, float]] = {}
+        self.hits = 0
+        self.misses = 0
+
+    def fetch(self, sku: str) -> CatalogItem:
+        now = self._clock()
+        entry = self._cache.get(sku)
+        if entry is not None and now < entry[1]:
+            self.hits += 1
+            return entry[0]
+
+        self.misses += 1
+        item = self._source.fetch(sku)
+        self._cache[sku] = (item, now + self._ttl_seconds)
+        return item
+```
+
+Injecting `clock` turns a flaky wall-clock test into a deterministic 0.001-second unit test—another win for Dependency Injection!
+
+---
+
+### Solution 6 — Fluent `PipelineBuilder`
+
+```python title="pipeline_builder.py"
+from collections.abc import Callable
+from typing import Self
+from proxy_chain import RequestHandler
+
+FilterFactory = Callable[[RequestHandler], RequestHandler]
+
+
+class PipelineBuilder:
+    def __init__(self) -> None:
+        self._factories: list[FilterFactory] = []
+
+    def add(self, factory: FilterFactory) -> Self:
+        self._factories.append(factory)
+        return self
+
+    def build(self, terminal: RequestHandler) -> RequestHandler:
+        handler: RequestHandler = terminal
+        for factory in reversed(self._factories):
+            handler = factory(handler)
+        return handler
+```
+
+**Why reverse iteration works:** If you call `.add(A).add(B).add(C).build(T)`, reversing wraps `T` in `C`, then wraps that in `B`, then wraps that in `A`—producing `A(B(C(T)))`, so incoming requests traverse `A -> B -> C -> T` in exact top-to-bottom reading order!

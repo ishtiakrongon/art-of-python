@@ -1,0 +1,169 @@
+---
+title: "Chapter 12: Adapter, Facade & Graph Shortest-Path Routing"
+subtitle: "Bridge incompatible external feeds with Adapter, hide multi-step graph plumbing behind a Facade, and route campuses cleanly with Dijkstra and Prim's MST."
+bookId: "book-02"
+chapterId: "B02-C12"
+chapterNumber: 12
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "theory"
+readingTime: "24 min read"
+pythonVersion: "Python 3.14+"
+description: "Combine Adapter and Facade structural patterns with weighted graph algorithms: Dijkstra's shortest path, Prim's Minimum Spanning Tree, and non-negative edge invariants."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import AdapterFacadeArchitecture from '@/components/diagrams/b02-c12/AdapterFacadeArchitecture.astro';
+import DijkstraCampusTrace from '@/components/diagrams/b02-c12/DijkstraCampusTrace.astro';
+import PrimMstBackbone from '@/components/diagrams/b02-c12/PrimMstBackbone.astro';
+
+## 12.1 The Opening Tension: Messy Map Feeds & Complex Routing Internals
+
+Your university campus logistics team wants a clean delivery router answering two daily operational questions:
+1. **Delivery routing:** *"What is the shortest walking route from the Main Gate (`GATE`) to the Residence Hall (`DORM`)?"*
+2. **Fiber-optic / shuttle backbone:** *"What is the minimum total length of cable needed to connect **all five buildings** with zero redundant loops?"*
+
+Two architectural headaches show up before you even write a graph loop:
+- **Incompatible data:** Facilities maintains campus walkways in a crusty legacy feed (`"GATE;LIB;120"` or a CSV with columns `from_building,to_building,meters`). Your routing algorithms should *never* parse CSV strings or split semicolons!
+- **Too many moving parts for callers:** A dispatch CLI just wants `router.best_route("GATE", "DORM")`. It should *not* have to instantiate an adapter, load edges, build an adjacency list, initialize a `heapq` priority queue, and reverse a parent dictionary by hand.
+
+This chapter pairs two structural patterns (**Adapter** and **Facade**) with two landmark graph algorithms (**Dijkstra's Shortest Path** and **Prim's Minimum Spanning Tree**).
+
+---
+
+## 12.2 Adapter & Facade: Two Ways of Simplifying Interfaces
+
+People often lump **Adapter** and **Facade** together because both wrap existing code, yet their goals are distinct:
+
+- **Adapter** *converts one incompatible interface into the exact `Protocol` your domain expects* (like a travel power plug converting a UK outlet to a Japanese plug).
+- **Facade** *wraps a complex multi-class subsystem behind one small, intention-revealing API*—honoring the **Principle of Least Knowledge (Law of Demeter)** so callers talk only to one immediate friend.
+
+Here is a crisp Object Adapter translating a semicolon-delimited legacy feed into our clean `EdgeSource` `Protocol`:
+
+<CodeFile
+  src="book-02/ch-12/examples/adapter_legacy_feed.py"
+  title="adapter_legacy_feed.py"
+  mark={[16, 20, 31, 37, 45]}
+/>
+
+When facilities switches next year from semicolon text to GeoJSON or SQLite, you write one new adapter implementing `EdgeSource`—zero lines change in `WeightedGraph`, Dijkstra, Prim, or the Facade!
+
+<Figure
+  number="12.1"
+  caption="LegacyCsvMapAdapter isolates messy CSV parsing at the boundary; CampusRouterFacade hides graph construction, Dijkstra, and Prim behind two calm methods."
+>
+  <AdapterFacadeArchitecture />
+</Figure>
+
+---
+
+## 12.3 Dijkstra's Shortest Path (`O((V + E) log V)`)
+
+Given a weighted graph with **non-negative edge weights** (`weight >= 0`), **Dijkstra's algorithm** finds the minimum-distance path from `start` to `goal` using a **min-heap** (`heapq`):
+
+1. Seed `distances = {start: 0}`, `parents = {start: None}`, and `heap = [(0, start)]`.
+2. Pop the smallest `(curr_dist, node)` from `heap`.
+3. **Skip stale entries:** Because Python's `heapq` has no `decrease_key`, we push improved `(candidate, neighbor)` pairs onto the heap and ignore any older, larger entry when it eventually pops (`if curr_dist > distances[node]: continue`).
+4. **Relax outgoing edges:** If `curr_dist + weight < distances.get(neighbor, inf)`, update `distances[neighbor]`, record `parents[neighbor] = node`, and push `(candidate, neighbor)`.
+5. Once `goal` pops at the top of the min-heap, reconstruct the path by walking `parents` backward from `goal` to `start` and reversing.
+
+<CodeFile
+  src="book-02/ch-12/examples/dijkstra_trace.py"
+  title="dijkstra_trace.py"
+  mark={[13, 17, 19, 24, 25, 28]}
+/>
+
+<Figure
+  number="12.2"
+  caption="Direct GATE → LIB costs 120m, but popping CAFE (70m) relaxes LIB down to 70 + 40 = 110m! That single relaxation discovers the true 220m shortest route to DORM."
+>
+  <DijkstraCampusTrace />
+</Figure>
+
+<Callout kind="under-the-hood" title="Why Lazy Deletion in heapq Still Runs in O((V + E) log V)">
+  At most one heap push occurs per edge relaxation, so the heap holds at most <code>E</code> entries. Pushing and popping each entry costs <code>O(log E)</code> = <code>O(log V)</code> (since <code>E &le; V^2</code> implies <code>log E &le; 2 log V</code>), giving clean <strong>O((V + E) log V)</strong> time with zero custom indexed-heap boilerplate!
+</Callout>
+
+---
+
+## 12.4 Prim's Minimum Spanning Tree (`O((V + E) log V)`)
+
+Notice a subtle question: **is the union of shortest paths from `GATE` the same as the cheapest network connecting all buildings?**
+
+**No!** Look closely at our campus graph:
+- Shortest path `GATE -> DORM` takes `LIB -> DORM` (`110m`) for a total of `220m`.
+- Yet to wire **all five buildings** (including `LAB`), paying `LIB -- LAB` (`90m`) + `LAB -- DORM` (`50m`) connects *both* `LAB` and `DORM` for `140m` total—cheaper than paying `LIB -- LAB` (`90m`) + `LIB -- DORM` (`110m`) = `200m`!
+
+**Prim's Algorithm** finds a **Minimum Spanning Tree (MST)**—an acyclic subset of `V - 1` edges connecting every vertex in a connected undirected graph at minimum total weight:
+1. Start with `visited = {start}` and push all edges incident to `start` into a min-heap `(weight, src, dst)`.
+2. Pop the lightest edge crossing from `visited` to an unvisited node `dst`.
+3. Add `dst` to `visited`, record the edge, add `weight` to `total_cost`, and push `dst`'s edges to unvisited neighbors.
+4. Stop once all `V` nodes are visited (or raise `ValueError` if the heap empties early, proving the graph is disconnected!).
+
+<CodeFile
+  src="book-02/ch-12/examples/prim_mst_trace.py"
+  title="prim_mst_trace.py"
+  mark={[12, 19, 21, 25, 28]}
+/>
+
+<Figure
+  number="12.3"
+  caption="Prim's greedy cut property picks the lightest edge escaping the visited tree at every step, connecting all 5 buildings with 4 edges totaling 250m and zero cycles."
+>
+  <PrimMstBackbone />
+</Figure>
+
+---
+
+## 12.5 Debugging Lab: Why Negative Edge Weights Silently Corrupt Dijkstra
+
+Dijkstra's correctness rests on one sacred **invariant**: once a node pops from the min-heap with its best distance, **no longer path can later become shorter by adding more edges**.
+
+If even a single edge has a **negative weight**, that assumption collapses—and worse, Dijkstra does **not crash**; it returns a **silently wrong answer**!
+
+<CodeFile
+  src="book-02/ch-12/examples/errors/negative_weight_dijkstra_bug.py"
+  title="negative_weight_dijkstra_bug.py (Intentional Bug)"
+  mark={[22, 23, 39, 41]}
+/>
+
+Running `trigger_bug()` exposes the silent corruption:
+
+```text frame="terminal"
+AssertionError: Negative weight broke Dijkstra!
+  Reported 2, true shortest path is 1
+```
+
+**Why did this happen?**
+- From `A`, edge `A -> B` (`2`) pops **before** `A -> C` (`5`).
+- Dijkstra assumes `2` is final for `B` and settles `B` immediately.
+- It never explores `A -> C -> B` (`5 + (-4) = 1`), returning `2` instead of `1`!
+
+**The architectural fix:** Enforce the non-negative invariant right inside `Edge.__post_init__` (`if self.weight < 0: raise ValueError(...)`) so invalid data can **never** enter `WeightedGraph`. *(If your domain genuinely has negative weights—like currency arbitrage—use the **Bellman-Ford** algorithm in `O(V * E)` instead of Dijkstra!)*
+
+---
+
+## 12.6 Engineering Judgment: When NOT to Add an Adapter or Facade
+
+<Callout kind="engineering-note" title="Don't Wrap Clean Code Just for Ceremony">
+  <ul>
+    <li><strong>Skip Adapter</strong> when you own both sides of the boundary—just refactor the source interface directly instead of keeping a translation shim forever.</li>
+    <li><strong>Skip Facade</strong> when the subsystem is already a single simple function or class. A Facade earns its keep when it shields callers from 3+ collaborating pieces (adapter + graph construction + algorithm invocation).</li>
+    <li><strong>Keep the Facade thin:</strong> Never bury business rules or algorithm loops inside the Facade itself—delegate to clean, independently testable functions like <code>dijkstra_shortest_path</code> and <code>prim_minimum_spanning_tree</code>.</li>
+  </ul>
+</Callout>
+
+---
+
+## 12.7 Chapter Summary & Mastery Check
+
+Verify you can answer these five questions out loud before starting the Guided Project:
+
+1. **Adapter vs. Facade:** How do the intent and scope of `LegacyCsvMapAdapter` differ from `CampusRouterFacade`?
+2. **Stale Heap Entries:** Why does our `heapq` Dijkstra check `if curr_dist > distances[node]: continue` instead of updating priorities inside the heap?
+3. **Negative-Weight Failure:** Construct a 3-node graph (`A`, `B`, `C`) by hand where a negative edge causes Dijkstra to return the wrong shortest distance.
+4. **Shortest Path vs. MST:** Why can the shortest path between two nodes use an edge that does **not** belong to the Minimum Spanning Tree?
+5. **Disconnected Graph Guard:** How does Prim's algorithm detect that a campus map has an unreachable isolated building?
+
+Ready to code? Switch to **2. Guided Project** to build the **Dijkstra & MST Campus Delivery Router**!

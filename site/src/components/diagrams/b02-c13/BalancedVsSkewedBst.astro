@@ -1,0 +1,62 @@
+---
+---
+<svg viewBox="0 0 820 278" width="820" height="278" role="img" aria-labelledby="b02-c13-f3-title b02-c13-f3-desc">
+  <title id="b02-c13-f3-title">Balanced O(log n) BST vs. Skewed O(n) BST Degradation</title>
+  <desc id="b02-c13-f3-desc">Left panel shows a balanced BST with height log2(n) supporting O(log n) lookup. Right panel shows a right-skewed BST formed by inserting sorted keys 1, 2, 3, 4, degrading to a linked list of height n where recursive traversal hits Python's recursion limit.</desc>
+
+  <!-- Left panel: Balanced -->
+  <rect x="14" y="14" width="384" height="222" rx="12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="206" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">BALANCED BST: Height h = O(log n)</text>
+  <text x="206" y="56" text-anchor="middle" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">Insert order: 40, 20, 60, 10, 30, 50, 70</text>
+
+  <line x1="206" y1="88" x2="128" y2="132" stroke="var(--svg-emerald)" stroke-width="2" />
+  <line x1="206" y1="88" x2="284" y2="132" stroke="var(--svg-emerald)" stroke-width="2" />
+  <line x1="128" y1="132" x2="88" y2="178" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <line x1="128" y1="132" x2="168" y2="178" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <line x1="284" y1="132" x2="244" y2="178" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <line x1="284" y1="132" x2="324" y2="178" stroke="var(--svg-emerald)" stroke-width="1.6" />
+
+  <circle cx="206" cy="88" r="16" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="206" y="92" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">40</text>
+  <circle cx="128" cy="132" r="15" fill="var(--svg-bg)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="128" y="136" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">20</text>
+  <circle cx="284" cy="132" r="15" fill="var(--svg-bg)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="284" y="136" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">60</text>
+  <circle cx="88" cy="178" r="14" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="88" y="182" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-ink)">10</text>
+  <circle cx="168" cy="178" r="14" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="168" y="182" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-ink)">30</text>
+  <circle cx="244" cy="178" r="14" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="244" y="182" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-ink)">50</text>
+  <circle cx="324" cy="178" r="14" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="324" y="182" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-ink)">70</text>
+
+  <text x="206" y="218" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">1,000 nodes → height ≈ 10 steps</text>
+
+  <!-- Right panel: Skewed -->
+  <rect x="422" y="14" width="384" height="222" rx="12" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.6" />
+  <text x="614" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-rose)">SKEWED BST: Height h = O(n) Degeneration</text>
+  <text x="614" y="56" text-anchor="middle" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">Insert sorted order: 10, 20, 30, 40, ...</text>
+
+  <line x1="484" y1="84" x2="544" y2="114" stroke="var(--svg-rose)" stroke-width="2" />
+  <line x1="544" y1="114" x2="604" y2="144" stroke="var(--svg-rose)" stroke-width="2" />
+  <line x1="604" y1="144" x2="664" y2="174" stroke="var(--svg-rose)" stroke-width="2" />
+  <line x1="664" y1="174" x2="724" y2="196" stroke="var(--svg-rose)" stroke-width="2" stroke-dasharray="4 3" />
+
+  <circle cx="484" cy="84" r="15" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.8" />
+  <text x="484" y="88" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">10</text>
+  <circle cx="544" cy="114" r="15" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.8" />
+  <text x="544" y="118" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">20</text>
+  <circle cx="604" cy="144" r="15" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.8" />
+  <text x="604" y="148" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">30</text>
+  <circle cx="664" cy="174" r="15" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.8" />
+  <text x="664" y="178" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">40</text>
+  <text x="752" y="198" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="800" fill="var(--svg-rose)">...1500</text>
+
+  <text x="614" y="218" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-rose)">Recursive walk → RecursionError (~1000 frames)!</text>
+
+  <!-- Footer -->
+  <text x="410" y="262" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Explicit-stack iterative traversal moves depth from the CPython call stack to a Python list—never hitting RecursionError.
+  </text>
+</svg>

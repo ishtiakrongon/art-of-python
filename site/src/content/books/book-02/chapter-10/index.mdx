@@ -1,0 +1,174 @@
+---
+title: "Chapter 10: Factories, Builder & Singleton Trade-offs"
+subtitle: "Encapsulate object creation cleanly with Pythonic registries, Abstract Factories, and fluent Builders—and understand why Singleton usually hurts testability."
+bookId: "book-02"
+chapterId: "B02-C10"
+chapterNumber: 10
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "theory"
+readingTime: "20 min read"
+pythonVersion: "Python 3.14+"
+description: "Master Simple Factory registries, Factory Method, Abstract Factory for aligned object families, fluent Builders with frozen validation, and why Dependency Injection beats mutable Singletons."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import FactoryFamilyAlignment from '@/components/diagrams/b02-c10/FactoryFamilyAlignment.astro';
+import BuilderPipelineFlow from '@/components/diagrams/b02-c10/BuilderPipelineFlow.astro';
+
+## 10.1 The Opening Tension: Constructor Sprawl & Leaking Global State
+
+Your boutique hotel's reporting engine started small: one `MarkdownExporter` class that turned a nightly occupancy summary into plain text. Six months later, finance wants **JSON** for the accounting pipeline, operations wants **CSV** for spreadsheets, and the executive dashboard wants an **HTML** digest.
+
+Now two ugly problems appear in the same sprint:
+
+1. **Creation logic leaks everywhere:** Four different modules carry copy-pasted `if fmt == "markdown": ... elif fmt == "json": ... elif fmt == "csv": ...` branches. Every time a new format arrives, you hunt through four files—violating the **Open-Closed Principle**.
+2. **Configuration sprawl:** A teammate suggests putting report formatting flags (`currency_symbol`, `include_footer`) inside a global **Singleton** so *"nobody has to pass config around."* Two days later, your `pytest` suite starts failing *only when tests run in a specific order*.
+
+**Creational patterns** exist to answer one sharp question: **who should decide *which* concrete class to instantiate, and *how* should complex objects be assembled safely?**
+
+---
+
+## 10.2 Simple Factory in Python: A Dictionary of Callables
+
+In Java or C++, a **Simple Factory** is usually a helper class containing a `switch` statement because classes themselves are not ordinary runtime values. In Python, **classes and functions are first-class objects**—you can store constructors directly inside a `dict[str, Callable[[], Formatter]]`:
+
+<CodeFile
+  src="book-02/ch-10/examples/factory_registry.py"
+  title="factory_registry.py"
+  mark={[29, 31, 32, 33, 34, 35, 38, 40]}
+/>
+
+Look closely at lines 31–35: `PlainFormatter` is stored **without parentheses**—we store the class object itself as a callable factory, and call `factory()` only on line 44 when a caller asks for one.
+
+- Adding a new `"tsv"` formatter requires **one dictionary entry** (or one `registry.register("tsv", TsvFormatter)` call)—zero edits to `create_formatter`.
+- An unknown key fails fast with a clear `ValueError` listing the exact supported keys.
+
+<Callout kind="engineering-note" title="Factory Method vs. Registry Dict">
+  Classic GoF <strong>Factory Method</strong> uses inheritance: an abstract base class defines a template workflow and delegates creation to a subclass hook <code>_create_exporter()</code>. In Python, reserve inheritance-based Factory Method for framework hooks you truly expect subclasses to override. Whenever callers select a concrete type by a runtime key (CLI flag, config string, MIME type), a <strong>Factory Registry</strong> (<code>dict[str, Callable]</code>) is simpler, flatter, and easier to extend without subclass explosions.
+</Callout>
+
+---
+
+## 10.3 Abstract Factory: Keeping Families of Objects Aligned
+
+Sometimes you do not need *one* object—you need a **coordinated family of objects** that must match each other.
+
+Suppose your report engine renders both a **heading** and a **table**. If one line instantiates `HtmlHeading` and another instantiates `MarkdownTable`, you produce corrupted Frankenstein output (`<h1>Brief</h1>` followed by `| Metric | Value |`).
+
+An **Abstract Factory** bundles the creation of every compatible part behind a single `Protocol`:
+
+<CodeFile
+  src="book-02/ch-10/examples/abstract_factory_families.py"
+  title="abstract_factory_families.py"
+  mark={[16, 17, 18, 63, 64, 65, 66, 67]}
+/>
+
+Notice `render_summary` on lines 63–70: it never imports `HtmlHeading`, `HtmlTable`, `MarkdownHeading`, or `MarkdownTable`. Because it receives one `DocumentThemeFactory`, it is **structurally impossible** to mix an HTML heading with a Markdown table.
+
+<Figure
+  number="10.1"
+  caption="Left: a Factory Registry resolves a single Protocol implementation by string key using first-class callables. Right: an Abstract Factory groups related constructors so callers always receive a compatible family."
+>
+  <FactoryFamilyAlignment />
+</Figure>
+
+---
+
+## 10.4 Fluent Builder: Staging Mutable Assembly, Emitting Frozen Value Objects
+
+What if an object has **many optional parts** (sections, tags, metadata) or **multi-step invariants** that cannot be validated until assembly is complete?
+
+Two traps await you if you put everything into `__init__`:
+- **Telescoping constructors** with 9 positional arguments (`Report("Audit", "Hana", ..., True, False, None, ...)`).
+- **Half-baked mutable objects** where callers create an empty `Report()`, forget to call `add_section()`, and pass an invalid document downstream.
+
+The **Builder Pattern** solves both by splitting life into **two distinct phases**:
+1. **Mutable staging (`ReportBuilder`):** Fluent methods (`.title(...)`, `.author(...)`, `.add_section(...)`, `.with_tag(...)`) return `Self` so callers chain steps cleanly in readable order.
+2. **Validation gate (`.build()`):** Checks cross-field invariants (title present, author present, at least one section) and emits a **`@dataclass(frozen=True, slots=True)`** snapshot (`ReportSpec`) whose sequences are immutable `tuple`s.
+
+<Figure
+  number="10.2"
+  caption="ReportBuilder absorbs step-by-step mutation during assembly, validates all invariants inside build(), and freezes the result into an immutable ReportSpec value object."
+>
+  <BuilderPipelineFlow />
+</Figure>
+
+<Callout kind="under-the-hood" title="Why Python's typing.Self Matters on Fluent Builders">
+  Annotating fluent methods with <code>-&gt; Self</code> (introduced in PEP 673 and standard in Python 3.14) ensures that if you later subclass <code>ReportBuilder</code> into <code>AuditReportBuilder</code>, chained calls like <code>AuditReportBuilder().title("Q4").with_audit_id("A-7")</code> still preserve the subclass type for Pyright!
+</Callout>
+
+---
+
+## 10.5 Honest Engineering Takedown: The Singleton Pattern
+
+The GoF **Singleton** ensures a class has only one instance and provides a global access point to it—often implemented in Python by overriding `__new__` and caching `cls._instance`.
+
+Before writing a Singleton in Python, ask yourself two ruthless questions:
+
+1. **Do I actually just need a module-level constant or read-only object?** Python modules are already imported **once** per process and cached in `sys.modules`. An immutable `DEFAULT_SETTINGS = ReportSettings()` at module scope gives you shared defaults with zero `__new__` trickery.
+2. **Is the shared state mutable?** If *yes*, a Singleton is **a global variable wearing an OOP tuxedo**. It hides dependencies from function signatures, breaks parallel or re-ordered tests, and makes simulating two configurations at once (Tokyo Yen vs. New York USD) nearly impossible.
+
+Compare mutable Singleton chaos with clean **Dependency Injection** plus an immutable module default:
+
+<CodeFile
+  src="book-02/ch-10/examples/singleton_vs_di.py"
+  title="singleton_vs_di.py"
+  mark={[8, 9, 15, 19, 29, 30, 31]}
+/>
+
+Look how effortless lines 29–32 are: `tokyo_banner` and `usd_banner` coexist peacefully in the same process—and in the same test file—because `ReportSettings` is **frozen** and explicitly **injected** into `RevenueBanner.__init__`.
+
+---
+
+## 10.6 Debugging Lab: Mutable Singleton State Leaking Across Tests
+
+Let's prove *concretely* why mutable Singletons cause notorious *"works alone, fails in CI"* bugs. Inspect this intentionally flawed module:
+
+<CodeFile
+  src="book-02/ch-10/examples/errors/singleton_leak_bug.py"
+  title="singleton_leak_bug.py (Intentional Bug)"
+  mark={[11, 12, 29, 30, 31, 38]}
+/>
+
+When `trigger_bug()` runs `run_test_a_usd_export()` followed by `run_test_b_default_yen_export()`, Test B explodes:
+
+```text frame="terminal"
+AssertionError: Singleton state leaked!
+  Expected 'Revenue: ¥12,000 [CONFIDENTIAL]',
+  got 'Revenue: $12,000'
+```
+
+**Why did Test B fail even though it never touched `$` or `include_footer`?**
+- `ReportConfigSingleton()` returned the **exact same mutable object** cached on `cls._instance` from Test A.
+- Test A mutated `cfg.currency_symbol = "$"` and `cfg.include_footer = False`, leaving hidden residue in process memory.
+- If you run Test B *alone*, it passes! If `pytest` runs Test A before Test B, Test B fails.
+
+**The real fix is NOT adding a `reset_singleton()` hack to every test.** The real fix is replacing hidden global Singletons with **frozen configuration dataclasses passed explicitly via Dependency Injection** (at your application's Composition Root from Chapter 4).
+
+---
+
+## 10.7 Engineering Judgment: When NOT to Use Creational Patterns
+
+<Callout kind="engineering-note" title="Keep Creation Simple Until Complexity Earns a Pattern">
+  <ul>
+    <li><strong>Skip Builder</strong> when a frozen <code>@dataclass</code> with keyword arguments and sensible defaults already reads clearly (e.g. <code>Money(amount=1500, currency="JPY")</code>). Use Builder when assembly spans multiple steps, loops, conditional sections, or cross-field validation.</li>
+    <li><strong>Skip Abstract Factory</strong> when you only vary <em>one</em> product type—a plain Factory Registry dict or injected callable is far lighter.</li>
+    <li><strong>Skip Singleton</strong> almost always. Prefer an immutable module constant for true constants, or construct one instance in your <code>main()</code> Composition Root and inject it where needed.</li>
+  </ul>
+</Callout>
+
+---
+
+## 10.8 Chapter Summary & Mastery Check
+
+Verify you can answer these five questions out loud before starting the Guided Project:
+
+1. **Simple Factory in Python:** Why does `dict[str, Callable[[], Exporter]]` eliminate the classic Java `switch` factory class?
+2. **Factory vs. Abstract Factory:** What specific class of bug does an Abstract Factory prevent that a single Factory Registry does not?
+3. **Builder Invariant:** Why should `ReportBuilder.build()` return a *frozen* `ReportSpec` with `tuple` fields rather than returning `self` or exposing internal `list`s?
+4. **Singleton Hazard:** Why can a mutable Singleton pass every test individually yet fail when the full test suite runs?
+5. **Module vs. Singleton:** When is a module-level object completely safe in Python, and when is it dangerous?
+
+Ready to build? Move to **2. Guided Project** to engineer the **Configurable Report & Document Builder** step by step!

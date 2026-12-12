@@ -1,0 +1,228 @@
+---
+title: "Chapter 11 Project: Caching Proxy & Request Filter Pipeline"
+subtitle: "Build a layered catalog service with Caching Proxy metrics, Role Protection Proxy, Audit Object Decorator, and a Chain of Responsibility filter pipeline."
+bookId: "book-02"
+chapterId: "B02-C11"
+chapterNumber: 11
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: build SlowCatalogSource, CachingCatalogProxy, RoleProtectionProxy, AuditCatalogDecorator, and a composable RequestHandler pipeline."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Caching Proxy & Request Filter Pipeline** (`proxy_chain.py`), simulating the core service and middleware layers of an internal boutique-hotel catalog API using only the Python 3.14+ standard library.
+
+### Functional & Architectural Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Define immutable `CatalogItem`, `CatalogRequest`, and `CatalogResponse` value objects (`@dataclass(frozen=True, slots=True)`). |
+| **R2** | Define `CatalogLookup` `Protocol` (`fetch(self, sku: str) -> CatalogItem`) and `SlowCatalogSource` tracking exact `backend_calls` and raising `KeyError` on unknown SKUs. |
+| **R3** | Implement `CachingCatalogProxy` tracking `hits` and `misses`, returning cached items in `O(1)` without incrementing `backend_calls`. |
+| **R4** | Implement `RoleProtectionProxy` (blocking unauthorized roles with `PermissionError` before reaching wrapped layers) and `AuditCatalogDecorator` (appending `"FETCH <sku> -> ¥<price>"` entries). |
+| **R5** | Build a composable `RequestHandler` Chain of Responsibility (`RoleCheckFilter` → `RateLimitFilter` → `SkuFormatFilter` → `CatalogLookupHandler`) returning typed status codes (`403`, `429`, `400`, `404`, `200`). |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b02_ch11_proxy_chain
+cd D:\python-practice\b02_ch11_proxy_chain
+```
+
+Create two files inside `b02_ch11_proxy_chain/`:
+
+```text frame="none"
+b02_ch11_proxy_chain/
+  proxy_chain.py        # Evolving implementation (Milestones 1 -> 4)
+  test_proxy_chain.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: `CatalogLookup` Protocol & `CachingCatalogProxy`
+
+**Goal:** Build the upstream `SlowCatalogSource` with a call counter and wrap it in `CachingCatalogProxy` so repeated SKU lookups hit memory instead of the backend (Requirements **R1–R3**).
+
+<CodeFile
+  src="book-02/ch-11/project/m1_catalog_and_cache_proxy.py"
+  title="proxy_chain.py (Milestone 1)"
+  mark={[16, 20, 35, 44]}
+/>
+
+Run it from PowerShell:
+
+```powershell title="PowerShell"
+uv run python proxy_chain.py
+```
+
+Expected output:
+
+```text frame="terminal"
+CatalogItem(sku='TEA-01', name='Matcha Gift Tin', price_yen=2400)
+CatalogItem(sku='TEA-01', name='Matcha Gift Tin', price_yen=2400)
+Hits=1, Misses=1, BackendCalls=1
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice that unknown SKUs raise <code>KeyError</code> from <code>self._source.fetch(sku)</code> <em>before</em> <code>self._cache[sku] = item</code> runs, so failures are never poisoned into the cache.
+</Callout>
+
+---
+
+## Milestone 2: Layering `RoleProtectionProxy` & `AuditCatalogDecorator`
+
+**Goal:** Stack a Protection Proxy and an Object Decorator around the cache without changing a single line of `SlowCatalogSource` or `CachingCatalogProxy` (Requirement **R4**).
+
+<CodeFile
+  src="book-02/ch-11/project/m2_protection_and_logging.py"
+  title="proxy_chain.py (Milestone 2)"
+  ins={[51, 62, 70, 77, 89, 90, 91]}
+/>
+
+Observe the onion stack on lines 88–95:
+- **Outermost:** `RoleProtectionProxy` (blocks unauthorized callers immediately).
+- **Middle:** `AuditCatalogDecorator` (logs every authorized read—even cache hits!).
+- **Inner:** `CachingCatalogProxy` → `SlowCatalogSource`.
+
+---
+
+## Milestone 3: Composable Chain of Responsibility Filters
+
+**Goal:** Build the request-level filter chain (`RoleCheckFilter` → `RateLimitFilter` → `SkuFormatFilter` → terminal handler) so every validation concern lives in one small, testable class (Requirement **R5**).
+
+<CodeFile
+  src="book-02/ch-11/project/m3_filter_chain.py"
+  title="proxy_chain.py (Milestone 3)"
+  ins={[23, 27, 43, 62, 73, 79]}
+/>
+
+Notice that `RateLimitFilter` sits *after* `RoleCheckFilter` so rejected unauthenticated requests do not even consume a valid client's rate-limit quota—and `SkuFormatFilter` rejects malformed SKUs like `"BAD"` with `400` before touching the catalog.
+
+---
+
+## Milestone 4: Complete Reference Uniting Proxy, Decorator & Chain
+
+**Goal:** Connect `CatalogLookupHandler` at the end of the filter chain to the decorated, cached catalog stack via a clean `build_pipeline(...)` Composition Root helper.
+
+Replace `proxy_chain.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-02/ch-11/project/proxy_chain.py"
+  title="proxy_chain.py (Complete Reference)"
+  ins={[156, 162, 173, 181]}
+/>
+
+Run the finished script in PowerShell:
+
+```powershell title="PowerShell"
+uv run python proxy_chain.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+[403] Forbidden: role 'guest' denied.
+[400] Malformed SKU: 'BAD'
+[200] TEA-01: Matcha Gift Tin (¥2,400)
+[200] TEA-01: Matcha Gift Tin (¥2,400)
+[429] Rate limit exceeded for 'desk-1'.
+Stats -> hits=1, misses=1, backend_calls=1, audit_entries=2
+```
+
+Trace every single line of that output against the stats:
+1. `"guest-9"` failed at `RoleCheckFilter` (`403`) — zero cache/audit/rate-limit activity.
+2. `"desk-1"` with `"BAD"` counted as request #1 in `RateLimitFilter`, then failed at `SkuFormatFilter` (`400`).
+3. `"desk-1"` with `"TEA-01"` (request #2) missed the cache (`misses=1`, `backend_calls=1`), logged audit #1, returned `200`.
+4. `"desk-1"` with `"TEA-01"` (request #3) **hit the cache** (`hits=1`, `backend_calls` still `1`!), logged audit #2, returned `200`.
+5. `"desk-1"` with `"TOW-02"` (request #4 > `max_requests=3`) was blocked at `RateLimitFilter` (`429`).
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Create `test_proxy_chain.py` beside `proxy_chain.py`:
+
+```python title="test_proxy_chain.py"
+import pytest
+from proxy_chain import (
+    AuditCatalogDecorator,
+    CachingCatalogProxy,
+    CatalogItem,
+    CatalogRequest,
+    RoleProtectionProxy,
+    SlowCatalogSource,
+    build_pipeline,
+)
+
+
+def test_caching_proxy_counts_hits_and_spares_backend() -> None:
+    source = SlowCatalogSource(
+        {"TEA-01": CatalogItem("TEA-01", "Matcha", 2400)}
+    )
+    cache = CachingCatalogProxy(source)
+    assert cache.fetch("TEA-01") == cache.fetch("TEA-01")
+    assert cache.misses == 1
+    assert cache.hits == 1
+    assert source.backend_calls == 1
+
+
+def test_protection_proxy_blocks_guest_before_cache() -> None:
+    source = SlowCatalogSource(
+        {"TEA-01": CatalogItem("TEA-01", "Matcha", 2400)}
+    )
+    cache = CachingCatalogProxy(source)
+    proxy = RoleProtectionProxy(
+        cache, caller_role="guest", allowed_roles=frozenset({"staff"})
+    )
+    with pytest.raises(PermissionError, match="not authorized"):
+        proxy.fetch("TEA-01")
+    assert cache.misses == 0
+    assert source.backend_calls == 0
+
+
+def test_pipeline_short_circuits_and_caches() -> None:
+    audit_log: list[str] = []
+    source = SlowCatalogSource(
+        {"TEA-01": CatalogItem("TEA-01", "Matcha Gift Tin", 2400)}
+    )
+    cache = CachingCatalogProxy(source)
+    pipeline = build_pipeline(
+        catalog=AuditCatalogDecorator(cache, audit_log),
+        allowed_roles=frozenset({"staff", "admin"}),
+        max_requests=3,
+    )
+
+    assert pipeline.handle(CatalogRequest("g1", "guest", "TEA-01")).status_code == 403
+    assert pipeline.handle(CatalogRequest("d1", "staff", "BAD")).status_code == 400
+    assert pipeline.handle(CatalogRequest("d1", "staff", "TEA-01")).status_code == 200
+    assert pipeline.handle(CatalogRequest("d1", "staff", "TEA-01")).status_code == 200
+    assert pipeline.handle(CatalogRequest("d1", "staff", "TEA-01")).status_code == 429
+    assert source.backend_calls == 1
+    assert len(audit_log) == 2
+```
+
+Run your verification suite:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Why Every Class Stays Tiny">
+  Count the lines in each class inside <code>proxy_chain.py</code>: every filter, proxy, and decorator is <strong>10–25 lines long</strong> with one single reason to change. You can unit-test <code>RateLimitFilter</code> by passing a two-line dummy <code>next_handler</code>—no database, cache, or role table required!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Try adding two production-grade enhancements on your own:
+1. Add a **`TtlCachingCatalogProxy`** accepting an injectable `clock: Callable[[], float]` (no direct `time.monotonic()` hidden inside!) and `ttl_seconds: float`, expiring stale entries deterministically in unit tests.
+2. Add an **`invalidate(sku: str) -> None`** method to `CachingCatalogProxy` so a catalog price update can evict a single stale SKU cleanly.

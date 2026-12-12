@@ -1,0 +1,91 @@
+---
+import { getCollection, render } from 'astro:content';
+import BookLayout from '@/layouts/BookLayout.astro';
+import { getBook } from '@/data/books';
+
+export async function getStaticPaths() {
+  const entries = await getCollection(
+    'books',
+    (e) => e.data.bookId === 'book-02' && e.data.section !== 'preface'
+  );
+
+  return entries.map((entry) => {
+    const parts = entry.id.split('/');
+    const chapter = parts[1];
+    const leaf = parts[2] ?? 'index';
+    const section = leaf === 'index' ? undefined : leaf;
+
+    return {
+      params: { chapter, section },
+      props: { entry, chapter, leaf },
+    };
+  });
+}
+
+const { entry, chapter, leaf } = Astro.props;
+const { Content, headings } = await render(entry);
+const book = getBook('book-02');
+const chMeta = book.chapters.find((c) => c.slug === chapter);
+const chBase = `/book-02/${chapter}`;
+const chNum = chMeta?.number ?? entry.data.chapterNumber ?? 1;
+
+const SECTION_ORDER = [
+  { key: 'index', label: `Ch ${chNum}: Theory & Diagrams`, href: `${chBase}/` },
+  { key: 'project', label: `Ch ${chNum}: Guided Project`, href: `${chBase}/project/` },
+  { key: 'exercises', label: `Ch ${chNum}: Exercises`, href: `${chBase}/exercises/` },
+  { key: 'solutions', label: `Ch ${chNum}: Solutions`, href: `${chBase}/solutions/` },
+];
+
+const currentIdx = SECTION_ORDER.findIndex((s) => s.key === leaf);
+let prev = currentIdx > 0 ? SECTION_ORDER[currentIdx - 1] : undefined;
+let next = currentIdx < SECTION_ORDER.length - 1 ? SECTION_ORDER[currentIdx + 1] : undefined;
+
+if (!prev) {
+  if (chNum === 1) {
+    prev = {
+      key: 'preface',
+      label: 'Preface: Designing Systems the Pythonic Way',
+      href: '/book-02/preface/',
+    };
+  } else {
+    const prevCh = book.chapters.find((c) => c.number === chNum - 1 && c.status === 'published');
+    if (prevCh) {
+      prev = {
+        key: 'prev-ch',
+        label: `Chapter ${prevCh.number}: ${prevCh.title}`,
+        href: `/book-02/${prevCh.slug}/`,
+      };
+    }
+  }
+}
+
+if (!next) {
+  const nextCh = book.chapters.find((c) => c.number === chNum + 1 && c.status === 'published');
+  if (nextCh) {
+    next = {
+      key: 'next-ch',
+      label: `Chapter ${nextCh.number}: ${nextCh.title}`,
+      href: `/book-02/${nextCh.slug}/`,
+    };
+  }
+}
+
+const kicker = `Book II · ${entry.data.part ?? chMeta?.part ?? ''} · Chapter ${chNum}`;
+---
+
+<BookLayout
+  bookId="book-02"
+  title={entry.data.title}
+  subtitle={entry.data.subtitle}
+  description={entry.data.description}
+  kicker={kicker}
+  readingTime={entry.data.readingTime}
+  pythonVersion={entry.data.pythonVersion}
+  chapterBase={chBase}
+  activeSection={entry.data.section}
+  headings={headings}
+  prev={prev ? { label: prev.label, href: prev.href } : undefined}
+  next={next ? { label: next.label, href: next.href } : undefined}
+>
+  <Content />
+</BookLayout>

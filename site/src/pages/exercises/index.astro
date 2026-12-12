@@ -5,9 +5,10 @@ import { FUNDAMENTALS_MODULES } from '@/data/fundamentals';
 import { getBook } from '@/data/books';
 
 const book1 = getBook('book-01');
+const book2 = getBook('book-02');
 
 interface ExerciseCard {
-  track: 'fundamentals-101' | 'book-01';
+  track: 'fundamentals-101' | 'book-01' | 'book-02';
   trackLabel: string;
   code: string;
   title: string;
@@ -48,6 +49,18 @@ const cards: ExerciseCard[] = [
         solutionsHref: `/book-01/${c.slug}/solutions/`,
       };
     }),
+  ...book2.chapters
+    .filter((c) => c.status === 'published')
+    .map((c) => ({
+      track: 'book-02' as const,
+      trackLabel: 'Book II · Design & Algorithms',
+      code: c.id,
+      title: `Chapter ${c.number}: ${c.title}`,
+      summary: `6 tiered exercises (2 Easy, 2 Medium, 2 Hard) tied to "${c.project}".`,
+      difficulties: ['easy', 'medium', 'hard'] as ('easy' | 'medium' | 'hard')[],
+      exercisesHref: `/book-02/${c.slug}/exercises/`,
+      solutionsHref: `/book-02/${c.slug}/solutions/`,
+    })),
 ];
 ---
 
@@ -76,6 +89,9 @@ const cards: ExerciseCard[] = [
         </button>
         <button type="button" class="filter-pill" data-filter="track" data-value="book-01" aria-pressed="false">
           Book I: OOP ({book1.chapters.length})
+        </button>
+        <button type="button" class="filter-pill" data-filter="track" data-value="book-02" aria-pressed="false">
+          Book II: Design &amp; Algorithms ({book2.chapters.length})
         </button>
       </div>
 

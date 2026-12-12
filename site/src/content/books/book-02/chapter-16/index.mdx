@@ -1,0 +1,185 @@
+---
+title: "Chapter 16: Book II Capstone — Library & Campus Logistics System"
+subtitle: "Synthesize every Book II discipline—domain modeling, explicit state machines, Strategy sorting, Dijkstra routing, typed Observer events, Repository Protocols, Unit of Work rollback, and honest ADRs—into one pure-Python 3.14+ package."
+bookId: "book-02"
+chapterId: "B02-C16"
+chapterNumber: 16
+part: "Part IV — Design Synthesis & Book II Capstone"
+section: "theory"
+readingTime: "25 min read"
+pythonVersion: "Python 3.14+"
+description: "Architectural walkthrough and design defense for the Book II Capstone: the Library & Campus Logistics System (campus_logistics), uniting OOP patterns, classic CS algorithms, ADRs, and boundary protection."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import CampusPackageArchitecture from '@/components/diagrams/b02-c16/CampusPackageArchitecture.astro';
+import LoanTransferStateMachine from '@/components/diagrams/b02-c16/LoanTransferStateMachine.astro';
+import TransferSequenceFlow from '@/components/diagrams/b02-c16/TransferSequenceFlow.astro';
+
+## 16.1 One System, Sixteen Chapters of Craft
+
+Throughout Book II, you studied individual patterns and algorithms in focused isolation: Strategy sorting engines in Chapter 5, Observer event buses in Chapter 6, explicit state machines in Chapter 8, Dijkstra's shortest-path routing in Chapter 12, and Repositories plus Unit of Work in Chapter 15.
+
+In real engineering, patterns never live in textbook silos. Your final challenge in Book II is to design and defend a cohesive, multi-module Python `3.14+` package—**`campus_logistics/`**, the **Library & Campus Logistics System**—using **zero external frameworks and zero global singletons**.
+
+Imagine a university with five connected campus libraries (**Central `MAIN`**, **Engineering `ENG`**, **Science `SCI`**, **Medical `MED`**, and **Arts `ART`**) plus an isolated **Offsite Archive (`ARCH`)** currently closed for renovations. Students reserve and check out physical copies, couriers shuttle books along weighted campus walkways, operations dashboards track audit logs and transfer minutes, and catalog listings must support pluggable sorting algorithms and interchangeable Memory/JSON persistence.
+
+The central design test of this capstone is restraint: **every pattern we include must pay rent by removing real coupling—and anywhere plain Python is cleaner, we refuse Java-style ceremony.**
+
+---
+
+## 16.2 Architectural Overview & Dependency Direction
+
+Before writing code, look at the package map in Figure 16.1. Notice the single golden rule governing every import arrow: **dependencies point strictly inward toward `domain.py`.**
+
+<Figure
+  number="16.1"
+  caption="Dependency direction of campus_logistics: cli.py wires concrete adapters at the Composition Root, service.py orchestrates use cases, and persistence adapters satisfy Protocols structurally without leaking into domain.py."
+>
+  <CampusPackageArchitecture />
+</Figure>
+
+Let's map each module to the Book II discipline it synthesizes:
+
+| Module | Book II Patterns & Algorithms Applied | Strictly Forbidden Imports |
+|---|---|---|
+| `domain.py` | Value Objects (`Isbn`, `CampusBranch`, `DeliveryRequest`), Entities (`BookCopy`), Explicit State Machine (`LoanState`) | `json`, `pathlib`, `cli`, `persistence` |
+| `algorithms.py` | **Strategy Pattern** (`BookSortStrategy` Protocol: `merge_sort_books` vs `timsort_books`) + **Dijkstra's Shortest Path** (`CampusGraph`, `heapq`) | `json`, `pathlib`, `persistence`, `events` |
+| `events.py` | **Observer Pattern** (`EventBus`, `EventObserver` Protocol, typed frozen `LogisticsEvent` union + `match`/`case` dispatch) | `persistence`, `service`, `cli` |
+| `persistence.py` | **Repository Pattern** (`CatalogRepository` Protocol + `InMemoryCatalogRepo` & atomic `JsonCatalogRepo`) + **Unit of Work** (`InMemoryUnitOfWork`) | `algorithms`, `service`, `cli` |
+| `service.py` | **Application Service** orchestrating transactions, routing, sorting, and **post-commit** event publication | Concrete `JsonCatalogRepo` or `print()` |
+| `cli.py` | **Composition Root & Facade** (`build_service()`), terminal table formatting, zero global singletons | Business transition rules |
+
+---
+
+## 16.3 Explicit State Machine & Value Objects (`domain.py`)
+
+A physical library book cannot simultaneously be checked out to a student and sitting on a courier cart between buildings. Instead of scattering boolean flags (`is_reserved`, `is_loaned`, `in_transit`) that invite impossible combinations, `BookCopy` enforces an explicit four-state `LoanState(StrEnum)` transition table (`ALLOWED_TRANSITIONS`):
+
+<Figure
+  number="16.2"
+  caption="The BookCopy lifecycle state machine: the primary flow moves AVAILABLE -> RESERVED -> LOANED -> IN_TRANSIT -> AVAILABLE, with validated shortcuts for direct checkout, local returns, and cancellation—while illegal jumps fail before any field mutates."
+>
+  <LoanTransferStateMachine />
+</Figure>
+
+Look at how clean and self-documenting the normalized `Isbn` value object and transition guard are:
+
+<CodeFile
+  src="book-02/ch-16/examples/transfer_lifecycle_demo.py"
+  title="examples/transfer_lifecycle_demo.py"
+  mark={[16, 26, 37]}
+/>
+
+Run it locally:
+
+```text frame="terminal"
+Normalized ISBN: 9780000001011
+AVAILABLE -> RESERVED: True
+IN_TRANSIT -> LOANED: False
+```
+
+Notice the **validate-before-mutate invariant**: in `BookCopy`, every method checks inputs and runs `self._transition_to(target)` *before* touching `self._borrower`, `self._branch_code`, or `self._transit_destination`. If an illegal transition fires `InvalidStateTransitionError`, the copy remains 100% consistent.
+
+---
+
+## 16.4 End-to-End Transfer Flow: UoW + Dijkstra + Post-Commit Events
+
+The single richest workflow in the capstone is `CampusLogisticsService.request_transfer(copy_id, destination_branch)`. It stitches **four** Book II patterns together in one deterministic sequence:
+
+<Figure
+  number="16.3"
+  caption="Inter-branch transfer sequence: UoW snapshots catalog and deliveries on entry, BookCopy transitions to IN_TRANSIT, Dijkstra computes the shortest walkway route, commit() persists atomically, and only AFTER commit does EventBus notify AuditLogObserver and TransferMetricsObserver."
+>
+  <TransferSequenceFlow />
+</Figure>
+
+Pay special attention to **Step 6** in Figure 16.3: **never publish domain events *inside* an uncommitted transaction!**
+- If you called `self._bus.publish(TransferDispatched(...))` *before* `uow.commit()`, and a subsequent validation or storage error rolled back the transaction, `AuditLogObserver` and `TransferMetricsObserver` would already have recorded a phantom transfer that never happened!
+- By publishing strictly **after** `with self._uow:` commits cleanly, failed transfers (like routing to the isolated `ARCH` vault) roll back `BookCopy` to `AVAILABLE` *and* emit **zero** events.
+
+And look how clean the **Composition Root** remains when every collaborator arrives through explicit parameters—zero global singletons, zero monkey-patching needed in tests:
+
+<CodeFile
+  src="book-02/ch-16/examples/composition_root_demo.py"
+  title="examples/composition_root_demo.py"
+  mark={[16, 29]}
+/>
+
+```text frame="terminal"
+BK-1: Algorithms
+BK-2: Graph Routing
+```
+
+---
+
+## 16.5 Capstone Architecture Decision Record (ADR) Defense
+
+A senior engineer can defend **not only what they built, but what they intentionally left out**. Here is our Capstone ADR summary:
+
+| Decision ID | Design Choice | Rejected Alternative | Why This Wins in Python `3.14+` |
+|---|---|---|---|
+| **ADR-101** | First-class functions behind `BookSortStrategy(Protocol)` (`merge_sort_books`, `timsort_books`) | GoF `AbstractSorter` base class + 2 stateless concrete subclasses | Sorting strategies carry zero mutable state; callable functions with a `Protocol` cut boilerplate by 60% while remaining 100% type-checked. |
+| **ADR-102** | Explicit `LoanState(StrEnum)` + `ALLOWED_TRANSITIONS` table | 4 separate GoF `State` subclasses (`AvailableState`, `LoanedState`, ...) | With 4 simple states and uniform guards, a transition table is scannable in 10 lines; subclass-per-state only pays off when each state has wildly divergent multi-method behavior. |
+| **ADR-103** | Structural `CatalogRepository` & `LogisticsUnitOfWork` Protocols | Concrete inheritance from `abc.ABC` + global `DB` singleton | Zero inheritance coupling, effortless fault-injection test doubles, and parallelizable tests with zero shared global state. |
+| **ADR-104** | Post-commit synchronous `EventBus` | In-transaction publishing or background message broker | Guarantees observers never log rolled-back operations while keeping Book II 100% standard-library; Book V upgrades this seam to the Transactional Outbox pattern! |
+| **ADR-105** | `InMemoryUnitOfWork` wrapping Memory or atomic `JsonCatalogRepo` | Direct raw `sqlite3` SQL inside `service.py` | Keeps Book II focused on pure object-oriented architecture and algorithms; Book III drops real SQL ACID transactions directly behind `LogisticsUnitOfWork`. |
+
+---
+
+## 16.6 Debugging Lab: Boundary Violations & Stranded Transfers
+
+What happens when a rushed feature breaks the capstone's architectural rules? `boundary_violation_bug.py` demonstrates **two** real-world regressions:
+1. **Domain I/O leakage (`LeakyBookCopy.save_directly_from_domain`):** Importing `json` inside a domain entity couples unit tests directly to disk paths and leaks raw `OSError`s instead of domain `PersistenceError`s.
+2. **Skipping UoW rollback (`dispatch_transfer_without_uow`):** Writing `copy_item.state = "IN_TRANSIT"` to storage *before* routing fails leaves `BK-003` stranded `IN_TRANSIT` forever!
+
+<CodeFile
+  src="book-02/ch-16/examples/errors/boundary_violation_bug.py"
+  title="examples/errors/boundary_violation_bug.py"
+  mark={[18, 40, 65]}
+/>
+
+Running `boundary_violation_bug.py` reproduces the stranded-transfer bug immediately:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "code\book-02\ch-16\examples\errors\boundary_violation_bug.py", line 73, in <module>
+    trigger_unrolled_transfer_bug()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "code\book-02\ch-16\examples\errors\boundary_violation_bug.py", line 67, in trigger_unrolled_transfer_bug
+    raise AssertionError(
+        "Boundary/UoW bug: BK-003 stranded IN_TRANSIT after failed route!"
+    )
+AssertionError: Boundary/UoW bug: BK-003 stranded IN_TRANSIT after failed route!
+```
+
+<Callout kind="debugging" title="Architecture Boundaries Catch Bugs Before Production">
+  Notice why the Capstone solves <em>both</em> failures structurally: <code>domain.py</code> never imports <code>json</code> or <code>pathlib</code>, and <code>request_transfer()</code> runs inside <code>with self._uow:</code> so any <code>RouteNotFoundError</code> restores <code>BK-003</code> cleanly back to <code>AVAILABLE</code> at branch <code>ART</code>.
+</Callout>
+
+---
+
+## 16.7 Engineering Judgment: Right-Sizing vs. Over-Engineering
+
+Looking at the six modules of `campus_logistics/`, ask honestly: **would you build this exact architecture for a 40-line throwaway script?** **Never.**
+
+Use this layered design when:
+- Domain invariants matter (state machines, money, inventory, multi-step transfers).
+- Multiple persistence backends, interfaces (CLI today, FastAPI HTTP tomorrow), or algorithms must evolve independently.
+- Automated tests need to verify business rules and rollback behavior in milliseconds without spinning up external infrastructure.
+
+Skip it when you are writing a one-off CSV cleanup script or a tiny prototype where a single file with three functions is crystal clear. **Good architecture is knowing both how to build clean seams and when *not* to.**
+
+---
+
+## 16.8 Mastery Check & Bridge to Book III
+
+Before assembling the complete Capstone package, verify you can answer:
+1. Why does `campus_logistics/domain.py` expose `to_record()` returning a plain Python `dict` instead of calling `json.dumps()` directly?
+2. Why does `CampusLogisticsService.request_transfer()` publish `TransferDispatched` **outside** the `with self._uow:` block rather than right before `uow.commit()`?
+3. How does a single parametrized `pytest` fixture (`params=["memory", "json"]`) prove that `CampusLogisticsService` is truly decoupled from concrete storage?
+4. When you step into **Book III (Backend Engineering Fundamentals)**, which single file in `campus_logistics/` will you extend to replace `JsonCatalogRepo` + `InMemoryUnitOfWork` with PostgreSQL or SQLite ACID transactions—and how many lines of `domain.py` or `algorithms.py` will need to change? *(Answer: zero!)*
+
+Let's assemble and verify the entire **Library & Campus Logistics System** in the **Guided Project** tab!

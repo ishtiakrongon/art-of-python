@@ -1,0 +1,77 @@
+---
+---
+<svg viewBox="0 0 820 330" width="820" height="330" role="img" aria-labelledby="b02-c08-f1-title b02-c08-f1-desc">
+  <title id="b02-c08-f1-title">Tangled if/elif State Spaghetti vs. Clean State Object Delegation</title>
+  <desc id="b02-c08-f1-desc">Side-by-side comparison showing how duplicating status-string if/elif conditionals across every method grows brittle as states are added, contrasted with EquipmentRental delegating cleanly to polymorphic RentalState objects.</desc>
+  <defs>
+    <marker id="b02-c08-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b02-c08-f1-bad" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- Left Panel: Tangled Spaghetti -->
+  <rect x="14" y="16" width="380" height="278" rx="12" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.6" />
+  <text x="204" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-rose)">BEFORE: SCATTERED if / elif SPAGHETTI</text>
+
+  <rect x="30" y="56" width="348" height="64" rx="8" fill="var(--svg-bg)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="44" y="76" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">def reserve(self, member_id):</text>
+  <text x="56" y="94" font-family="var(--font-mono)" font-size="10" fill="var(--svg-rose)">if status == "available": ...</text>
+  <text x="56" y="110" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">elif status == "reserved": ... elif ... else ...</text>
+
+  <rect x="30" y="130" width="348" height="64" rx="8" fill="var(--svg-bg)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="44" y="150" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">def checkout(self, member_id):</text>
+  <text x="56" y="168" font-family="var(--font-mono)" font-size="10" fill="var(--svg-rose)">if status == "reserved": ...</text>
+  <text x="56" y="184" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">elif status == "available": ... elif ... else ...</text>
+
+  <rect x="30" y="204" width="348" height="64" rx="8" fill="var(--svg-bg)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="44" y="224" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">def return_equipment / flag_damage / ...</text>
+  <text x="56" y="242" font-family="var(--font-body)" font-size="10.5" font-weight="700" fill="var(--svg-rose)">Adding 1 new state = editing 7 methods!</text>
+  <text x="56" y="258" font-family="var(--font-body)" font-size="10" fill="var(--svg-muted)">Easy to miss one branch and allow illegal moves.</text>
+
+  <!-- Right Panel: State Pattern Delegation -->
+  <rect x="414" y="16" width="392" height="278" rx="12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="610" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-emerald)">AFTER: POLYMORPHIC STATE DELEGATION</text>
+
+  <!-- Context Box -->
+  <rect x="430" y="58" width="164" height="148" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="512" y="80" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-accent)">EquipmentRental</text>
+  <line x1="440" y1="90" x2="584" y2="90" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="442" y="112" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">_state: RentalState</text>
+  <text x="442" y="136" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">reserve(m):</text>
+  <text x="448" y="152" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-emerald)">_state.reserve(self)</text>
+  <text x="442" y="174" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">checkout(m):</text>
+  <text x="448" y="190" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-emerald)">_state.checkout(self)</text>
+
+  <!-- Delegation Arrow -->
+  <line x1="594" y1="132" x2="626" y2="132" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c08-f1-arr)" />
+
+  <!-- State Objects Stack -->
+  <rect x="634" y="58" width="156" height="32" rx="7" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="712" y="79" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-emerald)">AvailableState</text>
+
+  <rect x="634" y="98" width="156" height="32" rx="7" fill="var(--svg-card-alt)" stroke="var(--svg-accent)" stroke-width="1.4" />
+  <text x="712" y="119" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-accent)">ReservedState</text>
+
+  <rect x="634" y="138" width="156" height="32" rx="7" fill="var(--svg-card-alt)" stroke="var(--svg-violet)" stroke-width="1.4" />
+  <text x="712" y="159" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-violet)">CheckedOutState</text>
+
+  <rect x="634" y="178" width="156" height="32" rx="7" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.4" />
+  <text x="712" y="199" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-amber)">InspectingState</text>
+
+  <rect x="634" y="218" width="156" height="32" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.4" />
+  <text x="712" y="239" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-rose)">MaintenanceState</text>
+
+  <!-- Default-deny note -->
+  <rect x="430" y="218" width="188" height="60" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="524" y="238" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-emerald)">DEFAULT-DENY BASE</text>
+  <text x="524" y="255" text-anchor="middle" font-family="var(--font-body)" font-size="9.8" fill="var(--svg-muted)">Each class overrides ONLY</text>
+  <text x="524" y="269" text-anchor="middle" font-family="var(--font-body)" font-size="9.8" fill="var(--svg-muted)">its legal transitions!</text>
+
+  <!-- Footer -->
+  <text x="410" y="316" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Each state encapsulates its own guards and next-state transitions—zero if/elif chains inside EquipmentRental.
+  </text>
+</svg>

@@ -1,0 +1,121 @@
+---
+title: "Chapter 9 Exercises"
+subtitle: "Six varied exercises covering Binary Search tracing, Template Method vs. Composition judgment, off-by-one bug hunting, range counting, and O(log n) index design."
+bookId: "book-02"
+chapterId: "B02-C09"
+chapterNumber: 9
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice tracing binary_search and lower_bound, deciding between ABC Template Method and injected callables, fixing off-by-one search bugs, computing O(log n) range counts, and hoisting O(n) sorted checks out of the hot lookup path."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise by hand or in your local VS Code editor **before** opening the Solutions page.
+
+---
+
+### Exercise 1 — Trace by Hand: Exact Miss & `lower_bound` on Duplicates <DifficultyBadge level="easy" />
+
+Given `prices = [1200, 1800, 2400, 2400, 2400, 3100, 4500]`:
+1. Trace `binary_search(prices, 2500)` step by step, listing `(low, high, mid, prices[mid])` at each iteration until termination. How many total `steps` occur?
+2. Trace `lower_bound(prices, 2400)` step by step. Which index of the three `2400` entries does it return—`2`, `3`, or `4`?
+
+<Hint label="Hint — Check what happens when prices[mid] == 2400 in lower_bound">
+  In <code>lower_bound</code>, when <code>prices[mid] == 2400</code>, is <code>prices[mid] &lt; 2400</code> True or False? That sends <code>high = mid</code>—sliding left to find the <em>very first</em> occurrence!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Template Method vs. Strategy Composition <DifficultyBadge level="easy" />
+
+Answer all three questions concisely:
+1. Why is `CatalogReportPipeline.run()` decorated with `@final` in Python `3.14+`?
+2. What is the difference between an `@abstractmethod` step and a **hook** in a Template Method base class?
+3. Give **one concrete scenario** where injecting step callables (`Callable`) into a plain function is cleaner than subclassing an `ABC` Template Method.
+
+<Hint label="Hint — Think about combinatorics of variation">
+  What happens if a report pipeline needs 3 independent axes of variation (e.g., 4 data sources × 3 search modes × 3 output formats)?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: The Broken Lower Bound & Unchecked Precondition <DifficultyBadge level="medium" />
+
+The helper below claims to return the index of the **first** item `>= target`, or `None` if every item is `< target`. It has **two bugs** (one causes an `IndexError` when `target` is larger than all elements, and one returns the wrong index when duplicates exist). Spot and fix both:
+
+```python title="buggy_lower_bound.py"
+def find_first_at_least(items: list[int], target: int) -> int | None:
+    low = 0
+    high = len(items) - 1
+    while low <= high:
+        mid = (low + high) // 2
+        if items[mid] == target:
+            return mid
+        if items[mid] < target:
+            low = mid + 1
+        else:
+            high = mid - 1
+    return low if items[low] >= target else None
+```
+
+<Hint label="Hint 1 — Test target = 9999 on [10, 20, 30]">
+  After the loop finishes for <code>target = 9999</code>, what is <code>low</code>? What happens on <code>items[low]</code> when <code>low == len(items)</code>?
+</Hint>
+
+<Hint label="Hint 2 — Test target = 20 on [10, 20, 20, 20, 30]">
+  Line 6 returns <code>mid = 2</code> immediately on the first hit—skipping the earlier <code>20</code> at index <code>1</code>!
+</Hint>
+
+---
+
+### Exercise 4 — Programming Challenge: `upper_bound` & `O(log n)` Price Range Counter <DifficultyBadge level="medium" />
+
+1. Implement `upper_bound[K: SupportsOrder](sorted_keys: Sequence[K], target: K) -> int` returning the first index `i` where `sorted_keys[i] > target` (matching `bisect.bisect_right`).
+2. Write `count_in_range(sorted_prices: Sequence[int], min_yen: int, max_yen: int) -> int` that returns the exact count of books with `min_yen <= price <= max_yen` in **`O(log n)`** time using `lower_bound` and `upper_bound` (return `0` if `min_yen > max_yen`).
+3. Verify with `pytest` against a brute-force `sum(min_yen <= p <= max_yen for p in sorted_prices)` across duplicates, empty lists, and out-of-range bounds.
+
+<Hint label="Hint — One operator changes between lower_bound and upper_bound!">
+  In <code>lower_bound</code> we test <code>sorted_keys[mid] &lt; target</code>. In <code>upper_bound</code> we want to skip past values <em>equal</em> to <code>target</code> too—so test <code>not (target &lt; sorted_keys[mid])</code> (i.e., <code>sorted_keys[mid] &lt;= target</code>)!
+</Hint>
+
+---
+
+### Exercise 5 — Performance Engineering: Hoisting `O(n)` Validation Out of `run()` <DifficultyBadge level="hard" />
+
+Look honestly at `CatalogReportPipeline.run()` in our Guided Project:
+- `keys = [self.extract_key(rec) for rec in records]` is `O(n)`.
+- `is_sorted(keys)` is `O(n)`.
+- `binary_search(keys, target)` is `O(log n)`.
+
+So if a web server runs **10,000 searches** against the same 100,000-book catalog, our current pipeline does **`O(n)` work on every single query**—throwing away binary search's `O(log n)` speed!
+
+Refactor the design with a reusable **`SortedCatalogIndex[T, K]`** value object:
+1. Validate (or sort) and extract keys **once** in `SortedCatalogIndex.__init__` (`O(n)` one-time setup), storing immutable tuples `_records` and `_keys`.
+2. Update the pipeline to query the pre-verified `SortedCatalogIndex` so each `run(target)` executes in true **`O(log n)`** time!
+3. Calculate the approximate speedup for `10,000` queries over `100,000` books (`10,000 × 100,000` vs. `100,000 + 10,000 × 17`).
+
+<Hint label="Hint — Separate Index Construction from Query Execution">
+  Think of a SQL database B-tree index: you pay the indexing cost once when data is loaded, then every lookup touches only <code>log2(n)</code> nodes!
+</Hint>
+
+---
+
+### Exercise 6 — Architectural Challenge: Refactor `CatalogReportPipeline` to Functional Composition <DifficultyBadge level="hard" />
+
+Rewrite the exact behavior of `BookIsbnSearchPipeline` and `PriceThresholdPipeline` using **zero inheritance**—one generic function `run_search_pipeline(...)` accepting typed `Callable` parameters (`key_fn`, `search_fn`, `format_fn`, and optional `before_search` hook).
+Then write a brief 4-sentence engineering trade-off comparison: when would you ship the `ABC` Template Method version from the project vs. this functional pipeline version?
+
+<Hint label="Hint — Use PEP 695 generic function syntax">
+  Start with <code>def run_search_pipeline[T, K: SupportsOrder](records: Sequence[T], target: K, *, key_fn: Callable[[T], K], search_fn: Callable[[Sequence[K], K], SearchOutcome], format_fn: Callable[[K, SearchOutcome, T | None], str], before_search: Callable[[Sequence[T], K], None] | None = None) -&gt; PipelineReport[T]:</code>.
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare Your Work?">
+  After running your implementations and tests locally, open <a href="/book-02/chapter-09/solutions/"><strong>4. Solutions</strong></a> to compare your answers and engineering trade-offs.
+</Callout>

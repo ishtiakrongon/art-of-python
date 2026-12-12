@@ -1,0 +1,201 @@
+---
+title: "Chapter 2: Domain Modeling, Entities, Value Objects & UML"
+subtitle: "Why merging a book title with a physical book copy breaks a real library—and how Entities, Value Objects, Aggregates, and lightweight UML keep domain models crystal clear."
+bookId: "book-02"
+chapterId: "B02-C02"
+chapterNumber: 2
+part: "Part I — System Modeling & Design Principles"
+section: "theory"
+readingTime: "20 min read"
+pythonVersion: "Python 3.14+"
+description: "Distinguish Entities from immutable Value Objects in Python 3.14+, enforce aggregate boundaries with dual O(1) indexes, read pragmatic UML class and sequence diagrams with multiplicities, and avoid primitive obsession."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import EntityVsValueObject from '@/components/diagrams/b02-c02/EntityVsValueObject.astro';
+import LibraryCatalogUml from '@/components/diagrams/b02-c02/LibraryCatalogUml.astro';
+import CheckoutSequence from '@/components/diagrams/b02-c02/CheckoutSequence.astro';
+
+## 2.1 The Opening Tension: When One `Book` Class Breaks a Library
+
+Imagine you are building a catalog system for a neighborhood library in Kyoto. You sit down, remember Chapter 1, and sketch a tidy class:
+
+`class Book:` with `isbn`, `title`, `author`, and `checked_out_by: str | None = None`.
+
+On launch day, Member `M-101` borrows *Systems Design in Python* (`978-4-000-00101-4`). Everything looks great. Ten minutes later, Member `M-102` walks up holding **a second physical copy** of the exact same book off the shelf—and your system refuses to check it out!
+
+Why? Because your model collapsed **two completely different real-world concepts** into one class:
+- The **bibliographic work** (*Systems Design in Python*, identified by its ISBN).
+- The **physical barcoded copy** sitting on shelf `CS-101` (copy `CP-A1` vs. copy `CP-A2`, each with its own wear, repair status, and borrower).
+
+**Domain modeling** is the craft of making your Python types mirror the true vocabulary and lifecycle of the problem—not the first noun that popped into your head.
+
+---
+
+## 2.2 Entities vs. Value Objects: The Most Useful Split in OOP
+
+Whenever you design a domain class, ask one piercing question:
+
+> *"If two objects have the exact same field values, are they interchangeable—or do I need to track WHICH one is which over time?"*
+
+<Callout kind="definition" title="Entity vs. Value Object">
+  <ul>
+    <li><strong>Entity:</strong> Defined by a <strong>stable identity</strong> (<code>copy_id</code>, <code>member_id</code>, <code>order_id</code>). Its attributes change over time (a <code>BookCopy</code> moves from <code>AVAILABLE</code> to <code>CHECKED_OUT</code> to <code>REPAIR</code>), yet it remains the <em>same</em> entity. Two copies with the same ISBN are still <strong>different entities</strong>.</li>
+    <li><strong>Value Object:</strong> Defined purely by its <strong>immutable values</strong> (<code>Isbn</code>, <code>CallNumber</code>, <code>LoanWindow</code>, <code>Money</code>). It has no independent lifecycle—if you need a different due date, you create a new <code>LoanWindow</code>. Two <code>Isbn</code> objects representing <code>9784000001014</code> are <strong>100% interchangeable</strong> (<code>a == b</code> and <code>hash(a) == hash(b)</code>).</li>
+  </ul>
+</Callout>
+
+Look at how clean a self-validating, hyphen-insensitive **Value Object** is in Python `3.14+`:
+
+<CodeFile
+  src="book-02/ch-02/examples/value_object_isbn.py"
+  title="value_object_isbn.py"
+  mark={[6, 11, 21]}
+/>
+
+Run `value_object_isbn.py`:
+
+```text frame="terminal"
+Equal by value? True
+Same hash?      True
+Formatted:      978-4-000-00101-4
+```
+
+Because `Isbn` is `@dataclass(frozen=True, slots=True)` and normalizes away hyphens/spaces during `__post_init__`:
+1. An invalid ISBN-13 checksum can **never exist anywhere** in your program.
+2. `"978-4-000-00101-4"` and `"9784000001014"` produce equal, hashable `Isbn` keys—so `catalog._titles_by_isbn[Isbn("9784000001014")]` finds the title even if it was registered with hyphens!
+
+Now contrast that directly against `BookCopy` (Entity) and `LoanWindow` (Value Object):
+
+<CodeFile
+  src="book-02/ch-02/examples/entity_vs_value_demo.py"
+  title="entity_vs_value_demo.py"
+  mark={[7, 17, 25, 36]}
+/>
+
+```text frame="terminal"
+Two copies equal? False
+Two LoanWindows equal? True
+```
+
+<Figure
+  number="2.1"
+  caption="Entities (left) are distinguished by stable IDs and carry mutable lifecycles. Value Objects (right) are frozen, self-validating, compared by value, and safe to use as dictionary keys."
+>
+  <EntityVsValueObject />
+</Figure>
+
+<Callout kind="under-the-hood" title="Why object.__setattr__ Inside Frozen __post_init__?">
+  When <code>@dataclass(frozen=True)</code> generates a class, it overrides <code>__setattr__</code> to raise <code>FrozenInstanceError</code> on any attribute assignment—even inside <code>__post_init__</code>! Calling <code>object.__setattr__(self, "digits", cleaned)</code> safely bypasses that guard <em>strictly during initial construction</em> so you can normalize inputs once while keeping the finished instance completely immutable.
+</Callout>
+
+---
+
+## 2.3 Pragmatic UML: Class Diagrams, Multiplicities & Sequence Flows
+
+You may have seen massive, dusty UML binders from the 1990s and sworn never to touch UML. That would throw away a genuinely useful whiteboard tool.
+
+**Pragmatic UML** uses only two lightweight diagrams—sketched in five minutes before coding—to uncover hidden bugs:
+
+### 1. Class Diagrams & Multiplicities
+A **multiplicity** on a connecting line answers *"how many?"*—and every multiplicity translates straight into a Python data structure and invariant:
+- `BookTitle 1 ── 0..* BookCopy`: One title can have zero, one, or many physical copies (`dict[Isbn, list[str]]`).
+- `Member 1 ── 0..5 LoanRecord`: A patron can hold at most **5 active loans** (`MAX_ACTIVE_LOANS = 5`), never unbounded!
+- `BookCopy 1 ── 0..1 LoanRecord`: One physical copy can be checked out to **at most one** active loan at a time.
+
+<Figure
+  number="2.2"
+  caption="Pragmatic UML class diagram for LibraryCatalog. Notice how the dashed aggregate boundary protects invariants across BookTitle, BookCopy, Member, and LoanRecord."
+>
+  <LibraryCatalogUml />
+</Figure>
+
+### 2. Sequence Diagrams (Collaboration Across Time)
+A class diagram shows *static structure*, but bugs often hide in *call order*. A **sequence diagram** reads top-to-bottom to prove that preconditions are checked before mutations occur:
+
+<CodeFile
+  src="book-02/ch-02/examples/checkout_sequence_demo.py"
+  title="checkout_sequence_demo.py"
+  mark={[32, 33, 35, 36]}
+/>
+
+<Figure
+  number="2.3"
+  caption="Checkout sequence flow. LibraryCatalog verifies member.can_borrow() BEFORE calling copy.mark_checked_out(), guaranteeing a failed loan limit never leaves a physical copy stuck in CHECKED_OUT."
+>
+  <CheckoutSequence />
+</Figure>
+
+---
+
+## 2.4 Aggregate Boundaries & Dual Hash Indexing
+
+Notice the dashed box around `LibraryCatalog` in **Figure 2.2**. In Domain-Driven Design, an **Aggregate Root** is the single entry point responsible for keeping multiple related objects consistent:
+- Callers do **not** manually mutate `copy.status = CopyStatus.CHECKED_OUT` and hope they remembered to update `member._active_loans`.
+- Instead, callers ask `catalog.checkout_copy("CP-A1", "M-101", today)`, and `LibraryCatalog` coordinates both sides atomically.
+
+Inside `LibraryCatalog`, we maintain **two complementary hash indexes**:
+1. `_titles_by_isbn: dict[Isbn, BookTitle]` — **`O(1)`** lookup by normalized ISBN.
+2. `_copies_by_id: dict[str, BookCopy]` — **`O(1)`** lookup by physical barcode ID, plus instant **`O(1)`** duplicate-barcode detection on registration!
+3. `_copy_ids_by_isbn: dict[Isbn, list[str]]` — finds all `k` copies of a title in **`O(k)`** instead of scanning all `n` copies in the entire library (`O(n)`).
+
+---
+
+## 2.5 Debugging Lab: The Merged `BookTitle` + `BookCopy` Bug
+
+Let's watch the opening story fail in real Python `3.14`:
+
+<CodeFile
+  src="book-02/ch-02/examples/errors/merged_title_copy_bug.py"
+  title="merged_title_copy_bug.py (Intentional Bug)"
+  del={[16, 20]}
+/>
+
+Running `merged_title_copy_bug.py` reproduces the library desk outage immediately:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "merged_title_copy_bug.py", line 42, in <module>
+    trigger_bug()
+    ~~~~~~~~~~~^^
+  File "merged_title_copy_bug.py", line 38, in trigger_bug
+    lib.checkout("9784000001014", "M-102")
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "merged_title_copy_bug.py", line 25, in checkout
+    raise ValueError(f"All copies of {book.title!r} unavailable!")
+ValueError: All copies of 'Systems Design in Python' unavailable!
+```
+
+**Why did buying 3 copies still leave only 1 book in stock?**
+Line 20 wrote `self.books[isbn] = MergedBook(...)` three times in a row, **overwriting the exact same dictionary entry** each time! Even worse, because `checked_out_by` lived directly on the ISBN record, the model had no concept of individual physical copies at all.
+
+**The structural fix:** Separate immutable bibliographic metadata (`BookTitle`, keyed by `Isbn`) from individual mutable copies (`BookCopy`, keyed by unique `copy_id`).
+
+---
+
+## 2.6 Engineering Judgment: Primitive Obsession vs. Wrapper Bloat
+
+Once you learn Value Objects, it is tempting to wrap *every* string and integer in its own tiny class (`AuthorName`, `ShelfString`, `BookTitleText`). Resist that reflex!
+
+<Callout kind="engineering-note" title="When to Create a Value Object (and When Plain str/int Wins)">
+  <ul>
+    <li><strong>Create a Value Object</strong> when a value has <em>real parsing, normalization, validation, or domain math</em>—like <code>Isbn</code> (hyphen stripping + 13-digit checksum), <code>LoanWindow</code> (due date arithmetic + <code>is_overdue()</code>), or <code>CallNumber</code> (normalized uppercase formatting).</li>
+    <li><strong>Keep plain <code>str</code> / <code>int</code></strong> for simple descriptive labels like <code>author: str</code> or <code>title: str</code> where the only rule is "non-blank". A one-line check in <code>BookTitle.__post_init__</code> is far cleaner than five hollow wrapper classes.</li>
+  </ul>
+</Callout>
+
+---
+
+## 2.7 Chapter Summary & Mastery Check
+
+Before opening **2. Guided Project**, answer these five questions from memory:
+
+- **Entity vs. Value Object:** Why is `BookCopy` an Entity while `Isbn` and `LoanWindow` are Value Objects?
+- **Normalization & Hashing:** Why must `Isbn` be `frozen=True` if we want to use it as a key in `dict[Isbn, BookTitle]`?
+- **UML Multiplicities:** What concrete Python invariant does `Member 1 ── 0..5 LoanRecord` enforce?
+- **Aggregate Boundary:** Why is calling `catalog.checkout_copy(...)` safer than letting external code mutate `BookCopy.status` and `Member` separately?
+- **Indexing Trade-off:** What time complexity does `LibraryCatalog.find_copy(copy_id)` achieve, and what extra memory does maintaining dual indexes cost?
+
+Let's build the full **Library Catalog Domain Model** in **2. Guided Project**!

@@ -1,0 +1,55 @@
+---
+title: "Preface: Designing Systems the Pythonic Way"
+subtitle: "How Book II blends story-driven OOP design, modern Python 3.14+ idioms, and classic CS algorithms into one cohesive craft."
+bookId: "book-02"
+section: "preface"
+readingTime: "6 min read"
+pythonVersion: "Python 3.14+"
+description: "Why design patterns look radically cleaner in modern Python 3.14+, how classic CS algorithms power Book II's guided projects, and how to study each chapter locally."
+---
+
+import Callout from '@/components/Callout.astro';
+
+## Why Design Patterns Look Different in Python
+
+Most classic design-pattern books were written for Java or C++ in the 1990s—languages that lacked first-class functions, structural `Protocol` typing, `@dataclass`, generators, and lightweight modules. When engineers port Java-style patterns literally into Python, they end up with **150 lines of factory ceremony where 12 lines of Python would have been clearer and safer**.
+
+In **Book II**, every single pattern passes one ruthless test:
+
+> **Does this pattern actually delete coupling and clarify change—or is a plain Python function, `Protocol`, or module already enough?**
+
+When a pattern earns its keep—such as swapping sorting engines cleanly behind a `SortStrategy` protocol, isolating an undoable command stack, or decoupling domain logic from persistence via a Repository and Unit of Work—you will build it from first principles with crisp UML diagrams, verified Python `3.14+` code, and full `pytest` contract suites.
+
+---
+
+## Why Classic Algorithms Live Inside System Design
+
+Design patterns and algorithms are rarely taught together, yet real backend systems constantly combine them:
+
+- **Strategy Pattern** shines when swapping **Insertion Sort, Merge Sort, Quick Sort, and Timsort** behind one clean interface (Chapter 5).
+- **Observer Pattern** comes alive inside a **Discrete-Event Queue Simulator** publishing arrival, service, and wait-time telemetry (Chapter 6).
+- **Command Pattern** pairs naturally with a stack-based **Postfix Expression Evaluator** and reversible macro history (Chapter 7).
+- **Template Method** structures a reusable **Binary Search & Catalog Reporting Pipeline** (Chapter 9).
+- **Adapter & Facade** tame weighted graphs running **Dijkstra's Shortest Path** and **Prim's Minimum Spanning Tree** (Chapter 12).
+- **Iterator & Composite** unlock both recursive and iterative **Binary Search Tree** traversals alongside hierarchical menus and organizations (Chapter 13).
+
+By pairing each pattern with a real algorithmic engine, you never study abstract `Foo` and `Bar` classes—every chapter leaves you with a working, tested piece of engineering.
+
+---
+
+## Prerequisites & Local Study Rhythm
+
+Book II assumes you are comfortable with **Book I** (especially composition, `Protocol`, `@dataclass`, dunders, generators, and `pytest`). Keep your Windows split-screen workflow active:
+
+```powershell title="PowerShell — Practice Workspace for Book II"
+mkdir D:\python-practice\book-02
+cd D:\python-practice\book-02
+uv init --python 3.14
+uv add --dev pytest ruff pyright
+```
+
+<Callout kind="engineering-note" title="Read the tension first, never the pattern name">
+  Every chapter opens with a <strong>broken or rigid design</strong> that hurts when a real requirement changes. Pause and ask how <em>you</em> would fix it before reading the pattern name—design instinct grows from feeling the pain before seeing the remedy.
+</Callout>
+
+Ready? Turn to **Chapter 1: From Requirements to Use Cases**.

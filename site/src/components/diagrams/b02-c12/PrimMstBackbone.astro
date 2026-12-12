@@ -1,0 +1,66 @@
+---
+---
+<svg viewBox="0 0 820 278" width="820" height="278" role="img" aria-labelledby="b02-c12-f3-title b02-c12-f3-desc">
+  <title id="b02-c12-f3-title">Prim Minimum Spanning Tree Highlighted Backbone</title>
+  <desc id="b02-c12-f3-desc">Shows Prim's algorithm selecting the 4 minimum-cost cable edges GATE-CAFE (70m), CAFE-LIB (40m), LIB-LAB (90m), and LAB-DORM (50m) totaling 250m across all 5 buildings, omitting heavier redundant edges.</desc>
+
+  <!-- Left panel: MST Graph -->
+  <rect x="14" y="14" width="466" height="226" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="247" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11.8" font-weight="800" fill="var(--svg-violet)">MINIMUM SPANNING TREE (V = 5 nodes → 4 backbone edges)</text>
+
+  <!-- Omitted redundant edges (dashed) -->
+  <line x1="82" y1="138" x2="236" y2="80" stroke="var(--svg-border)" stroke-width="1.6" stroke-dasharray="5 5" />
+  <text x="146" y="96" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">120 (skip)</text>
+
+  <line x1="210" y1="202" x2="404" y2="144" stroke="var(--svg-border)" stroke-width="1.6" stroke-dasharray="5 5" />
+  <text x="312" y="190" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">160 (skip)</text>
+
+  <line x1="236" y1="80" x2="404" y2="144" stroke="var(--svg-border)" stroke-width="1.6" stroke-dasharray="5 5" />
+  <text x="310" y="128" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">110 (skip)</text>
+
+  <!-- Chosen MST edges (bold violet) -->
+  <line x1="82" y1="138" x2="210" y2="202" stroke="var(--svg-violet)" stroke-width="3.2" />
+  <text x="124" y="186" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-violet)">70m</text>
+
+  <line x1="210" y1="202" x2="236" y2="80" stroke="var(--svg-violet)" stroke-width="3.2" />
+  <text x="196" y="144" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-violet)">40m</text>
+
+  <line x1="236" y1="80" x2="362" y2="68" stroke="var(--svg-violet)" stroke-width="3.2" />
+  <text x="298" y="64" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-violet)">90m</text>
+
+  <line x1="362" y1="68" x2="404" y2="144" stroke="var(--svg-violet)" stroke-width="3.2" />
+  <text x="404" y="102" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-violet)">50m</text>
+
+  <!-- Nodes -->
+  <circle cx="82" cy="138" r="24" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="2" />
+  <text x="82" y="142" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="800" fill="var(--svg-ink)">GATE</text>
+
+  <circle cx="210" cy="202" r="24" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="2" />
+  <text x="210" y="206" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="800" fill="var(--svg-ink)">CAFE</text>
+
+  <circle cx="236" cy="80" r="24" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="2" />
+  <text x="236" y="84" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="800" fill="var(--svg-ink)">LIB</text>
+
+  <circle cx="362" cy="68" r="24" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="2" />
+  <text x="362" y="72" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="800" fill="var(--svg-ink)">LAB</text>
+
+  <circle cx="404" cy="144" r="24" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="2" />
+  <text x="404" y="148" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="800" fill="var(--svg-ink)">DORM</text>
+
+  <!-- Right panel: Prim Selection Order -->
+  <rect x="498" y="14" width="308" height="226" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="652" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-violet)">PRIM GREEDY SELECTION</text>
+
+  <text x="514" y="68" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">Start: visited = &#123;"GATE"&#125;</text>
+  <text x="514" y="96" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-violet)">1. + GATE -- CAFE   (70m)</text>
+  <text x="514" y="122" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-violet)">2. + CAFE -- LIB    (40m)</text>
+  <text x="514" y="148" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-violet)">3. + LIB  -- LAB    (90m)</text>
+  <text x="514" y="174" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-violet)">4. + LAB  -- DORM   (50m)</text>
+
+  <rect x="514" y="192" width="276" height="34" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="652" y="213" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-emerald)">Total Cable = 250m (0 cycles)</text>
+
+  <text x="410" y="264" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Shortest Path minimizes ONE route (GATE→DORM: 220m); MST minimizes TOTAL wiring across ALL nodes (250m via LAB!).
+  </text>
+</svg>

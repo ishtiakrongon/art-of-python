@@ -1,0 +1,190 @@
+---
+title: "Chapter 8 Project: Equipment Rental Lifecycle Machine"
+subtitle: "Build a guard-protected, auditable five-state equipment rental machine using a RentalState Protocol and default-deny concrete state classes."
+bookId: "book-02"
+chapterId: "B02-C08"
+chapterNumber: 8
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project building AvailableState, ReservedState, CheckedOutState, InspectingState, and MaintenanceState behind a RentalState Protocol with strict borrower guards, immutable AuditEntry records, and pytest coverage."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Equipment Rental Lifecycle Machine** (`rental_state.py`) for **Kyoto Media Lab**, replacing brittle `if self.status == ...` chains with five cohesive State objects, strict validate-before-transition guards, and an immutable audit log.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model the five finite states using `StateName(StrEnum)`: `AVAILABLE`, `RESERVED`, `CHECKED_OUT`, `INSPECTING`, and `MAINTENANCE`. |
+| **R2** | Define a structural `RentalState` Protocol and a default-deny `_BaseRentalState` helper raising `InvalidStateTransitionError` for every disallowed operation. |
+| **R3** | Implement `AvailableState`, `ReservedState`, `CheckedOutState`, `InspectingState`, and `MaintenanceState` enforcing every legal transition in Figure 8.2. |
+| **R4** | Enforce **validate-before-mutate guards**: blank actor/issue/summary strings raise `ValueError`; mismatched borrower IDs on `cancel_reservation`, `checkout`, or `return_equipment` raise `PermissionError` **without mutating state or appending to the audit trail**. |
+| **R5** | Record every successful transition as a frozen `AuditEntry` dataclass and provide `render_audit_trail()` on `EquipmentRental`. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\book-02\ch08_rental_state
+cd D:\python-practice\book-02\ch08_rental_state
+```
+
+Files you will create:
+
+```text frame="none"
+ch08_rental_state/
+  rental_state.py        # Evolves across Milestones 1 -> 4
+  test_rental_state.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: `RentalState` Protocol, Default-Deny Base & Initial States
+
+**Goal:** Establish the `StateName` enum, `InvalidStateTransitionError`, the `RentalState` Protocol, `_BaseRentalState`, `AvailableState`, `ReservedState`, and the `EquipmentRental` context delegating `reserve()` and `cancel_reservation()`.
+
+<CodeFile
+  src="book-02/ch-08/project/m1_state_protocol_and_context.py"
+  title="rental_state.py (Milestone 1)"
+  mark={[21, 34, 52, 64, 78]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python rental_state.py
+```
+
+Verified output:
+
+```text frame="terminal"
+Initial: AVAILABLE
+Reserved: RESERVED by M-201
+Cancelled: AVAILABLE borrower= None
+```
+
+---
+
+## Milestone 2: Add `CheckedOutState` & `InspectingState` with Guards
+
+**Goal:** Extend the lifecycle through pickup (`checkout()`), return (`return_equipment()`), and quality check (`pass_inspection()`). Notice how `ReservedState.checkout()` validates `member_id.strip() != rental.borrower_id` **before** calling `rental._transition_to(CheckedOutState())`!
+
+<CodeFile
+  src="book-02/ch-08/project/m2_checkout_and_inspecting.py"
+  title="rental_state.py (Milestone 2)"
+  ins={[88, 99, 111]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python rental_state.py
+```
+
+Verified output:
+
+```text frame="terminal"
+Out: CHECKED_OUT
+Returned: INSPECTING
+Ready again: AVAILABLE
+```
+
+<Callout kind="checkpoint" title="Milestone 2 Checkpoint">
+  Notice how <code>EquipmentRental</code> itself still contains <strong>zero <code>if self._state == ...</code> statements</strong>! Every public method is a clean one-line delegation to <code>self._state</code>.
+</Callout>
+
+---
+
+## Milestone 3: Add `MaintenanceState` & Immutable `AuditEntry` Trail
+
+**Goal:** Add the damage-to-maintenance recovery path (`InspectingState.flag_damage` → `MaintenanceState.complete_repair` → `AvailableState`) and capture every validated transition automatically inside `EquipmentRental._transition_to()`.
+
+<CodeFile
+  src="book-02/ch-08/project/m3_maintenance_and_audit.py"
+  title="rental_state.py (Milestone 3)"
+  ins={[22, 146, 158, 194]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python rental_state.py
+```
+
+Verified output:
+
+```text frame="terminal"
+Final state: AVAILABLE (5 events)
+```
+
+---
+
+## Milestone 4: Complete Reference Machine & Audit Report Renderer
+
+**Goal:** Allow shelf staff to also flag damage directly from `AvailableState` (e.g., if a tripod breaks during storage), polish every error message, and add `render_audit_trail()` to produce a complete lifecycle timeline for equipment logs.
+
+<CodeFile
+  src="book-02/ch-08/project/rental_state.py"
+  title="rental_state.py (Complete Reference)"
+  ins={[123, 274]}
+/>
+
+Run the complete reference script:
+
+```powershell title="PowerShell"
+uv run python rental_state.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+AUDIT TRAIL — CAM-04 (4K Cinema Camera)
+------------------------------------------------------------------
+ 1. AVAILABLE   --(reserve)--> RESERVED    | by M-101
+ 2. RESERVED    --(checkout)--> CHECKED_OUT | by M-101
+ 3. CHECKED_OUT --(return_equipment)--> INSPECTING  | by M-101
+ 4. INSPECTING  --(flag_damage)--> MAINTENANCE | by STAFF-02 [Scratched ND filter]
+ 5. MAINTENANCE --(complete_repair)--> AVAILABLE   | by TECH-01 [Replaced ND filter & cleaned sensor]
+ 6. AVAILABLE   --(reserve)--> RESERVED    | by M-205
+ 7. RESERVED    --(checkout)--> CHECKED_OUT | by M-205
+ 8. CHECKED_OUT --(return_equipment)--> INSPECTING  | by M-205
+ 9. INSPECTING  --(pass_inspection)--> AVAILABLE   | by STAFF-02
+------------------------------------------------------------------
+Current State: AVAILABLE
+```
+
+---
+
+## Automated Verification Suite (`pytest`)
+
+Save and run the full verification suite covering happy paths, maintenance lockouts, failed-guard atomicity, illegal transitions, and the Debugging Lab reproduction:
+
+<CodeFile
+  src="book-02/ch-08/tests/test_b02_c08.py"
+  title="test_b02_c08.py"
+/>
+
+```powershell title="PowerShell"
+uv run ruff check .
+uv run pyright
+uv run pytest -v
+```
+
+---
+
+## Design Review & Independent Extension
+
+### Design Review
+1. **Centralized transition hook:** Because every state transitions via `rental._transition_to(next_state, action, actor, note)`, auditing is **impossible to forget**—no state can change without recording an immutable `AuditEntry`.
+2. **Stateless state objects:** Notice `AvailableState()`, `ReservedState()`, etc., hold zero instance attributes—in high-throughput systems you could even reuse singleton module-level state instances (`AVAILABLE = AvailableState()`) with zero risk of shared-state bugs!
+
+### Independent Extension Challenge
+Add a **terminal state** `RetiredState` (`StateName.RETIRED`) reachable via `retire(admin_id: str, reason: str)` from `AvailableState` or `MaintenanceState` (never while `CHECKED_OUT`!). Once `RETIRED`, **every** action raises `InvalidStateTransitionError`—proving terminal-state permanence with `pytest`.
+
+Continue to **[3. Exercises](/book-02/chapter-08/exercises/)**.

@@ -1,0 +1,169 @@
+---
+title: "Chapter 11 Exercises"
+subtitle: "Six exercises covering wrapper ordering, Python @decorator metadata, Proxy gatekeepers, TTL caching, and Chain of Responsibility."
+bookId: "book-02"
+chapterId: "B02-C11"
+chapterNumber: 11
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice Decorator vs. Proxy ordering, fixing @wraps and self-recursion bugs, implementing TTL Caching Proxy with an injected clock, and composing Chain of Responsibility middleware."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every question locally in VS Code **before** opening the Solutions page.
+
+---
+
+### Exercise 1 — Trace by Hand: Wrapper Order Changes the Price! <DifficultyBadge level="easy" />
+
+Using `BaseRoomPricing`, `MemberDiscountDecorator`, and `ConsumptionTaxDecorator` from Section 11.2, predict the **exact integer output** of both stacks below:
+
+```python title="trace_order.py"
+base = BaseRoomPricing({"STANDARD": 10_000})
+
+# Stack A: 10% discount first, then 10% tax
+stack_a = ConsumptionTaxDecorator(
+    MemberDiscountDecorator(base, percent_off=10),
+    tax_percent=10,
+)
+
+# Stack B: 10% tax first, then 10% discount
+stack_b = MemberDiscountDecorator(
+    ConsumptionTaxDecorator(base, tax_percent=10),
+    percent_off=10,
+)
+
+# Now repeat with base rate = 10_005 yen!
+odd_base = BaseRoomPricing({"ODD": 10_005})
+odd_a = ConsumptionTaxDecorator(
+    MemberDiscountDecorator(odd_base, percent_off=10), tax_percent=10
+)
+odd_b = MemberDiscountDecorator(
+    ConsumptionTaxDecorator(odd_base, tax_percent=10), percent_off=10
+)
+
+print(stack_a.price("STANDARD"), stack_b.price("STANDARD"))
+print(odd_a.price("ODD"), odd_b.price("ODD"))
+```
+
+<Hint label="Hint — Remember integer division // 100">
+  With <code>10_000</code>, both directions are exact multiples of 100. With <code>10_005</code>, trace <code>(10_005 * 10) // 100</code> carefully at each layer!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Decorator vs. Proxy vs. Chain of Responsibility <DifficultyBadge level="easy" />
+
+Classify each requirement below as **Python `@decorator`**, **GoF Object Decorator**, **Proxy**, or **Chain of Responsibility**, and justify each choice in 1–2 sentences:
+
+1. Retrying a flaky standalone `fetch_exchange_rate()` function up to 3 times on `TimeoutError`.
+2. Preventing non-admin users from calling `delete_booking()` on a `BookingService` `Protocol`.
+3. Passing an incoming HTTP webhook through signature verification → duplicate-event detection → schema validation → handler.
+4. Dynamically wrapping a `ReportExporter` at runtime with gzip compression and/or AES encryption depending on user preferences.
+
+<Hint label="Hint — Check intent and timing">
+  Ask: is it wrapping a single function at definition time, controlling access to a service, passing a request through a sequence of short-circuiting checkpoints, or dynamically layering transformations?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Three Broken Layers <DifficultyBadge level="medium" />
+
+The snippet below combines a Python `@decorator` and an Object Decorator, and contains **three bugs** (lost metadata, infinite recursion, and a security-ordering flaw). Identify all three and write the repaired version:
+
+```python title="buggy_layers.py"
+def count_calls(fn):
+    calls = 0
+    def inner(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return fn(*args, **kwargs)
+    return inner
+
+
+class LoggingProxy:
+    def __init__(self, target, log: list[str]) -> None:
+        self._target = target
+        self._log = log
+
+    def fetch(self, sku: str):
+        self._log.append(sku)
+        return self.fetch(sku)
+
+
+# Security wiring:
+# protected = CachingCatalogProxy(
+#     RoleProtectionProxy(source, caller_role="guest", allowed_roles=frozenset({"staff"}))
+# )
+```
+
+<Hint label="Hint — Check each block separately">
+  1. Missing <code>@functools.wraps(fn)</code> in <code>count_calls</code>. 2. Look at line 17 inside <code>LoggingProxy.fetch</code>. 3. In the commented wiring, what happens if a cache entry already exists when a guest calls <code>protected.fetch("TEA-01")</code>?
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Timed Python `@decorator` With `ParamSpec` <DifficultyBadge level="medium" />
+
+Write a reusable, fully typed Python 3.14 `@decorator` factory `record_calls(history: list[str])` that:
+- Uses PEP 695 `[**P, R]` typing and `@functools.wraps(fn)` so `__name__`, `__doc__`, and static argument types are preserved for Pyright.
+- Appends `f"{fn.__name__} -> {result!r}"` to `history` every time the decorated function succeeds.
+- Does **not** append to `history` if `fn` raises an exception (lets the exception propagate cleanly).
+- Verify with `pytest` on both a normal call and an exception path.
+
+<Hint label="Hint — Decorator factory takes history and returns a decorator">
+  Structure it as <code>def record_calls(history: list[str]):</code> returning <code>def decorator[**P, R](fn: Callable[P, R]) -&gt; Callable[P, R]:</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Deterministic `TtlCachingCatalogProxy` <DifficultyBadge level="hard" />
+
+Build a `TtlCachingCatalogProxy` implementing `CatalogLookup` from our Guided Project with **time-to-live (TTL) expiration**:
+- Constructor signature: `__init__(self, source: CatalogLookup, ttl_seconds: float, clock: Callable[[], float]) -> None`.
+- Reject `ttl_seconds <= 0` with `ValueError`.
+- Store `(item, expires_at)` in `self._cache`, where `expires_at = self._clock() + self._ttl_seconds`.
+- Treat an entry as valid only while `self._clock() < expires_at`. Once expired, treat the lookup as a **cache miss**, refetch from `self._source`, refresh `expires_at`, and increment `self.misses`.
+- Write a `pytest` test using a fake step-able clock (zero `time.sleep()`!) proving hits before expiry and automatic refresh at/after expiry.
+
+<Hint label="Hint — Injecting a fake clock makes time tests instant">
+  In your test, create a tiny closure or list <code>now = [100.0]</code> with <code>clock=lambda: now[0]</code>, then advance <code>now[0] += 60.0</code> to simulate expiration instantaneously!
+</Hint>
+
+---
+
+### Exercise 6 — Hard Design Challenge: Fluent `PipelineBuilder` for Chain of Responsibility <DifficultyBadge level="hard" />
+
+Notice in `proxy_chain.py` that constructing a 4-link chain manually requires reading inside-out (`RoleCheckFilter(..., RateLimitFilter(..., SkuFormatFilter(CatalogLookupHandler(...))))`).
+
+Design a clean `PipelineBuilder` that lets callers register filter factories in **top-to-bottom execution order** and bind the terminal handler at the end:
+
+```python
+pipeline = (
+    PipelineBuilder()
+    .add(lambda nxt: RoleCheckFilter(frozenset({"staff"}), nxt))
+    .add(lambda nxt: RateLimitFilter(3, nxt))
+    .add(SkuFormatFilter)
+    .build(terminal=CatalogLookupHandler(catalog))
+)
+```
+
+Requirements:
+- `.add(factory: Callable[[RequestHandler], RequestHandler]) -> Self` appends a filter factory.
+- `.build(terminal: RequestHandler) -> RequestHandler` folds the factories **in reverse** around `terminal` so the first-added filter runs first!
+- Write a `pytest` test verifying exact execution order (`RoleCheckFilter` runs before `RateLimitFilter`, which runs before `SkuFormatFilter`, which runs before `terminal`).
+
+<Hint label="Hint — Reverse fold over factories">
+  Start with <code>handler: RequestHandler = terminal</code>, then iterate <code>for factory in reversed(self._factories): handler = factory(handler)</code> and return <code>handler</code>!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have finished testing your answers locally, open <a href="/book-02/chapter-11/solutions/"><strong>4. Solutions</strong></a> to compare your implementations and trade-offs.
+</Callout>

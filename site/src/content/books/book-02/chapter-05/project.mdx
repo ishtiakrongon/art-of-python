@@ -1,0 +1,209 @@
+---
+title: "Chapter 5 Project: Multi-Algorithm Sorting Benchmark Engine"
+subtitle: "Build a Protocol-driven sorting engine that swaps Insertion Sort, Merge Sort, 3-way Quick Sort, and Timsort at runtime and measures exact comparisons."
+bookId: "book-02"
+chapterId: "B02-C05"
+chapterNumber: 5
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project building a typed SortStrategy[T] Protocol, four instrumented sorting algorithms, a runtime-swappable SortingEngine, a deterministic BenchmarkRunner, and a full pytest suite."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Multi-Algorithm Sorting Benchmark Engine** (`sorting_engine.py`): a standard-library-only Python `3.14+` harness that lets you plug in any sorting algorithm matching a generic `SortStrategy[T]` Protocol, swap strategies at runtime, verify exact sorted output, and compare deterministic **comparison counts** across four realistic input distributions.
+
+### Functional & Architectural Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Define a generic `SortStrategy[T: SupportsLt]` Protocol requiring a `.name` property and `sort(items: Sequence[T]) -> SortResult[T]`. |
+| **R2** | Return an immutable `@dataclass(frozen=True, slots=True)` `SortResult[T]` containing `algorithm`, `items` (as a `tuple[T, ...]`), `comparisons`, and `swaps_or_writes`. Never mutate the caller's input sequence. |
+| **R3** | Implement four pluggable strategies: `InsertionSortStrategy`, `MergeSortStrategy`, `QuickSortStrategy` (median-of-three + 3-way partition), and `TimsortStrategy` (wrapping built-in `sorted()` with a counted comparison box). |
+| **R4** | Implement `SortingEngine[T]` holding one active strategy via composition (`HAS-A`) with `set_strategy(...)` for runtime swapping. |
+| **R5** | Implement `BenchmarkRunner` to evaluate all registered strategies across deterministic fixtures (`nearly_sorted`, `reversed`, `random_seed42`, `few_unique`), assert correctness against `sorted()`, and render an aligned text report. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\book-02\ch05_sorting
+cd D:\python-practice\book-02\ch05_sorting
+```
+
+Files you will create:
+
+```text frame="none"
+ch05_sorting/
+  sorting_engine.py        # Evolves across Milestones 1 -> 4
+  test_sorting_engine.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Define `SortStrategy[T]` and Instrumented Insertion Sort
+
+**Goal:** Lock down the structural contract first (`SupportsLt`, `SortResult[T]`, `SortStrategy[T]`) using Python 3.14 PEP 695 generic syntax, then implement `InsertionSortStrategy` with exact comparison and write counters.
+
+<CodeFile
+  src="book-02/ch-05/project/m1_protocol_and_insertion.py"
+  title="sorting_engine.py (Milestone 1)"
+  mark={[11, 18, 27, 36]}
+/>
+
+Run it from PowerShell:
+
+```powershell title="PowerShell"
+uv run python sorting_engine.py
+```
+
+Verified output:
+
+```text frame="terminal"
+InsertionSort: [1, 3, 5, 7, 9]
+Comparisons: 9 | Writes: 11
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice two deliberate design choices: (1) <code>data = list(items)</code> copies the input sequence so callers never suffer surprise in-place mutation, and (2) <code>SortResult</code> returns a frozen <code>tuple</code> so benchmark results cannot be tampered with afterward.
+</Callout>
+
+---
+
+## Milestone 2: Plug In `MergeSortStrategy` and Median-of-Three `QuickSortStrategy`
+
+**Goal:** Add two `O(n log n)` divide-and-conquer strategies satisfying the exact same `SortStrategy[T]` contract—notice neither class inherits from `SortStrategy`; Pyright verifies structural conformance automatically!
+
+Look closely at the highlighted details:
+- In `MergeSortStrategy`, comparing `if right[j] < left[i]:` ensures equal keys always take `left[i]` first (**stability**).
+- In `QuickSortStrategy`, `median_of_three` inspects `seq[0]`, `seq[mid]`, and `seq[-1]` to choose a balanced pivot, and 3-way partitioning (`less`, `equal`, `greater`) skips re-sorting duplicate keys.
+
+<CodeFile
+  src="book-02/ch-05/project/m2_merge_and_quick.py"
+  title="sorting_engine.py (Milestone 2)"
+  ins={[54, 73, 98, 107, 130]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python sorting_engine.py
+```
+
+Verified output:
+
+```text frame="terminal"
+InsertionSort  | cmp= 18 | out=[8, 8, 17, 23, 31, 42, 54, 99]
+MergeSort      | cmp= 16 | out=[8, 8, 17, 23, 31, 42, 54, 99]
+QuickSort      | cmp= 38 | out=[8, 8, 17, 23, 31, 42, 54, 99]
+```
+
+---
+
+## Milestone 3: Wrap Python's Timsort & Add the `SortingEngine` Context
+
+**Goal:** Wrap Python's built-in `sorted()` inside `TimsortStrategy` using a lightweight `_CountedBox` key wrapper so we can measure Timsort's exact comparison count alongside our pure-Python algorithms, then add `SortingEngine[T]` to demonstrate runtime strategy swapping (`set_strategy`).
+
+<CodeFile
+  src="book-02/ch-05/project/m3_timsort_and_engine.py"
+  title="sorting_engine.py (Milestone 3)"
+  ins={[96, 105, 128, 137]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python sorting_engine.py
+```
+
+Verified output:
+
+```text frame="terminal"
+InsertionSort  -> cmp=10
+Timsort        -> cmp=15
+```
+
+Look at that result on the 10-element nearly-sorted list `[1, 2, 3, 4, 5, 6, 7, 9, 8, 10]`: Insertion Sort needed only **10 comparisons** (`9` adjacent checks + `1` shift check)!
+
+---
+
+## Milestone 4: Full `BenchmarkRunner` & Multi-Distribution Report
+
+**Goal:** Combine all four strategies, `SortingEngine[T]`, `BenchmarkRunner`, and `build_default_fixtures(size=120)` into the complete `sorting_engine.py`. Notice `run_suite` accepts `Mapping[str, Sequence[int]]` (covariant in values!) so callers can pass `dict[str, list[int]]` cleanly under strict Pyright checking.
+
+<CodeFile
+  src="book-02/ch-05/project/sorting_engine.py"
+  title="sorting_engine.py (Complete Reference)"
+  ins={[200, 210, 217, 257]}
+/>
+
+Run the finished benchmark suite:
+
+```powershell title="PowerShell"
+uv run python sorting_engine.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+Dataset        | Algorithm      |    N | Comparisons |  Writes | OK  
+---------------------------------------------------------------------
+nearly_sorted  | InsertionSort  |  120 |         124 |     125 | PASS
+nearly_sorted  | MergeSort      |  120 |         408 |     832 | PASS
+nearly_sorted  | QuickSort      |  120 |       1,143 |     665 | PASS
+nearly_sorted  | Timsort        |  120 |         426 |     120 | PASS
+reversed       | InsertionSort  |  120 |       7,140 |   7,259 | PASS
+reversed       | MergeSort      |  120 |         428 |     832 | PASS
+reversed       | QuickSort      |  120 |       1,227 |     663 | PASS
+reversed       | Timsort        |  120 |         119 |     120 | PASS
+random_seed42  | InsertionSort  |  120 |       3,422 |   3,425 | PASS
+random_seed42  | MergeSort      |  120 |         682 |     832 | PASS
+random_seed42  | QuickSort      |  120 |       1,302 |     753 | PASS
+random_seed42  | Timsort        |  120 |         664 |     120 | PASS
+few_unique     | InsertionSort  |  120 |       2,916 |   2,917 | PASS
+few_unique     | MergeSort      |  120 |         627 |     832 | PASS
+few_unique     | QuickSort      |  120 |         406 |     248 | PASS
+few_unique     | Timsort        |  120 |         596 |     120 | PASS
+```
+
+**Pause and read that table like a systems engineer:**
+- **`nearly_sorted`:** `InsertionSort` wins decisively (`124` comparisons—linear `O(n)`!).
+- **`reversed`:** `InsertionSort` explodes to `7,140` comparisons (`120 × 119 / 2 = O(n²)`), while `Timsort` detects one descending run and reverses it in **just `119` comparisons** (`n - 1`)!
+- **`random_seed42`:** `Timsort` (`664`) and `MergeSort` (`682`) crush `InsertionSort` (`3,422`).
+- **`few_unique`:** 3-way `QuickSort` (`406`) beats even `Timsort` (`596`) because equal keys exit recursion immediately.
+
+---
+
+## Automated Verification Suite (`pytest`)
+
+Save the contract test suite below to verify correctness across edge cases, sorting stability on tied keys, complexity trends, runtime strategy swapping, and our Debugging Lab's `RecursionError`:
+
+<CodeFile
+  src="book-02/ch-05/tests/test_b02_c05.py"
+  title="test_b02_c05.py"
+/>
+
+Run the full quality gate from PowerShell:
+
+```powershell title="PowerShell"
+uv run ruff check .
+uv run pyright
+uv run pytest -v
+```
+
+---
+
+## Design Review & Independent Extension
+
+### Design Review
+1. **Open-Closed Principle in action:** Notice `BenchmarkRunner` and `SortingEngine` never mention `InsertionSortStrategy` or `MergeSortStrategy` by name. You can add a brand-new `HeapSortStrategy` in a separate file and plug it straight into `BenchmarkRunner` with zero edits to existing code.
+2. **Deterministic telemetry over wall-clock noise:** Counting exact comparisons (`comparisons`) makes tests 100% deterministic across fast and slow laptops—unlike `time.perf_counter()`, which fluctuates under OS scheduling jitter.
+
+### Independent Extension Challenge
+Implement a **Hybrid Merge-Insertion Strategy** (`HybridMergeSortStrategy(cutoff: int = 16)`) that runs Merge Sort until a sublist's length is `<= cutoff`, then delegates that tiny sublist to Insertion Sort! Plug it into `BenchmarkRunner` and check whether a cutoff of `8`, `16`, or `32` reduces total comparisons on `random_seed42`.
+
+Next up: **[3. Exercises](/book-02/chapter-05/exercises/)**.

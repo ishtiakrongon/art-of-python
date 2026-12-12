@@ -1,0 +1,205 @@
+---
+title: "Chapter 15: Repositories, Unit of Work & Evolutionary Refactoring"
+subtitle: "Decouple domain orchestration from storage with collection-like Repositories, guarantee atomic multi-aggregate writes via Unit of Work, and rescue legacy code safely using characterization tests and ADRs."
+bookId: "book-02"
+chapterId: "B02-C15"
+chapterNumber: 15
+part: "Part IV — Design Synthesis & Book II Capstone"
+section: "theory"
+readingTime: "24 min read"
+pythonVersion: "Python 3.14+"
+description: "Learn how Repository Protocols hide storage mechanics behind collection semantics, how a Python Unit of Work context manager prevents partial commits, how characterization tests make evolutionary Strangler refactoring safe, and how ADRs document architectural trade-offs."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import UnitOfWorkBoundary from '@/components/diagrams/b02-c15/UnitOfWorkBoundary.astro';
+import StranglerRefactoringLoop from '@/components/diagrams/b02-c15/StranglerRefactoringLoop.astro';
+
+## 15.1 The 3 A.M. Phantom Reservation Incident
+
+At 3:12 a.m., the front desk at Sakura Inn calls your on-call phone. A guest just arrived holding a confirmed booking number (`RES-404`) for the last suite on the eighth floor—yet the room-inventory board insists `available_units == 0` and another guest is already asleep inside.
+
+You open the legacy booking script that has quietly powered the hotel for three years. Inside a single 90-line function (`legacy_book_room`), validation, multi-night discount math, nested dictionary mutations, and audit-log appends are braided tightly together. Worse, when a recent quick fix changed the write order, the script saved the reservation record *first* and only checked room availability *second*. The second step raised `ValueError("Room sold out")`, the caller caught the error and showed an apology screen—and nobody realized `RES-404` had **already been written** to storage!
+
+Your manager asks two urgent questions:
+1. *"Can we guarantee that a booking either updates the reservation, the room stock, and the audit log **all together**—or changes **nothing at all**?"*
+2. *"Can we refactor this legacy monster without breaking the subtle 10% three-night discount and whitespace-trimming rules our front desk relies on—and without halting operations for a risky six-week rewrite?"*
+
+This chapter answers both questions using four battle-tested architectural tools: **Repository Protocols**, the **Unit of Work** pattern, **Characterization Tests** for evolutionary Strangler refactoring, and **Architecture Decision Records (ADRs)**.
+
+---
+
+## 15.2 The Repository Pattern: A Collection Illusion With Zero Storage Leakage
+
+In Book I (Chapter 10) and Book II (Chapter 4), you used `Protocol` ports to invert dependencies so domain logic never imports concrete I/O modules. The **Repository pattern** takes that idea one step further: it gives your domain and application services the **illusion of an in-memory Python collection** of aggregates.
+
+Look closely at what a good Repository **does** and **does not** expose:
+
+<Callout kind="definition" title="Repository Contract Rules">
+  <ul>
+    <li><strong>Speak domain language:</strong> Methods look like <code>get(guest_id)</code>, <code>add(guest)</code>, <code>save(room)</code>, and <code>list_active()</code>—never <code>execute_sql(...)</code>, <code>read_json_rows(...)</code>, or <code>upsert_dict(...)</code>.</li>
+    <li><strong>Accept and return real domain objects:</strong> Callers pass and receive <code>Room</code>, <code>Reservation</code>, or <code>GuestProfile</code> instances, never raw nested dictionaries or database cursors.</li>
+    <li><strong>Stay structurally typed via <code>Protocol</code>:</strong> Concrete adapters (<code>InMemoryGuestRepository</code> today, a SQL adapter in Book III) need zero inheritance coupling to the port.</li>
+  </ul>
+</Callout>
+
+Here is a minimal, pure-Python `3.14+` Repository boundary:
+
+<CodeFile
+  src="book-02/ch-15/examples/repository_protocol_demo.py"
+  title="repository_protocol_demo.py"
+  mark={[19, 27, 49]}
+/>
+
+Run the script locally:
+
+```text frame="terminal"
+G-101: Hana Sato (vip)
+G-102: Kenji Mori (vip)
+```
+
+Notice what `register_vip_guest()` knows about persistence: **absolutely nothing**. It does not know whether `repo` stores guests in a dictionary, a JSON file, or a PostgreSQL table. Notice also what it *doesn't* have: a `commit()` method on `GuestRepository`.
+
+**Why shouldn't each Repository commit on its own?**
+Because a single hotel booking modifies **three** things: `ReservationRepository`, `RoomRepository`, and the audit log. If `ReservationRepository.add()` immediately commits to disk, and `RoomRepository.save()` fails two lines later, you are right back to the 3 a.m. phantom-reservation bug!
+
+---
+
+## 15.3 Unit of Work: Coordinating Atomic Multi-Repository Writes
+
+To make multi-aggregate operations **all-or-nothing**, we lift transaction control *out* of individual repositories into a dedicated **Unit of Work (UoW)** context manager (`__enter__` / `__exit__`).
+
+Think of a Unit of Work as an atomic envelope around a single use case:
+1. On **`__enter__()`**, the UoW begins a transaction boundary (in our in-memory implementation, it captures `copy.deepcopy` snapshots of every tracked store and sets `_committed = False`).
+2. Inside the `with uow:` block, your application service reads and mutates multiple repositories freely.
+3. Only if **every** rule succeeds does the service call **`uow.commit()`**.
+4. On **`__exit__()`**, if *any* exception escaped the `with` block **or** the code forgot to call `uow.commit()`, the UoW automatically executes **`rollback()`**, restoring every tracked repository back to its exact entry snapshot!
+
+<Figure
+  number="15.1"
+  caption="The Unit of Work context manager wraps multiple repository writes inside one atomic boundary: either commit() finalizes every change together, or __exit__() restores the entry snapshots with zero partial writes."
+>
+  <UnitOfWorkBoundary />
+</Figure>
+
+Inspect how cleanly Python's context-manager protocol expresses this pattern in under fifty lines:
+
+<CodeFile
+  src="book-02/ch-15/examples/uow_context_manager.py"
+  title="uow_context_manager.py"
+  mark={[23, 29, 36, 40]}
+/>
+
+Run the demonstration locally:
+
+```text frame="terminal"
+Rooms after crash: {'deluxe': 1}
+Reservations after crash: {}
+```
+
+Even though `uow.reservations["RES-900"]` was written and `uow.rooms["deluxe"]` was decremented to `0` *before* the simulated `RuntimeError`, `__exit__` restored **both** dictionaries back to their exact pre-transaction state.
+
+<Callout kind="under-the-hood" title="Why __exit__ Returns None and Why copy.deepcopy Has Real-World Limits">
+  <p>Two crucial details hide inside <code>InMemoryUnitOfWork</code>:</p>
+  <ol>
+    <li><strong>Never swallow exceptions in <code>__exit__</code>:</strong> Returning <code>None</code> (falsy) tells Python to re-raise the original exception <em>after</em> <code>self.rollback()</code> finishes. Callers still learn that the booking failed, while storage remains spotless.</li>
+    <li><strong>Honest concurrency caveat (Book III bridge!):</strong> An in-memory <code>copy.deepcopy</code> snapshot is <strong>single-process and single-threaded</strong>—it verifies atomic domain semantics in fast unit tests, NOT multi-user concurrency! If two HTTP workers simultaneously book the last suite against a real database, in-memory snapshots cannot stop a race condition. In <strong>Book III (ACID Transactions &amp; Isolation Levels)</strong> and <strong>Book IV (SQLAlchemy 2.x Sessions)</strong>, you will keep this exact <code>BookingUnitOfWork</code> Protocol intact and swap the adapter underneath for real database transactions with row-level locks.</li>
+  </ol>
+</Callout>
+
+<Callout kind="engineering-note" title="Read-Only @property Members on UnitOfWork Protocols">
+  When writing a <code>BookingUnitOfWork(Protocol)</code> that exposes <code>rooms: RoomRepository</code>, Pyright treats plain mutable attributes on a <code>Protocol</code> as <strong>invariant</strong>. That means a concrete class storing <code>self.rooms: InMemoryRoomRepository</code> would fail type checking! Declaring <code>@property def rooms(self) -&gt; RoomRepository: ...</code> on the <code>Protocol</code> makes the member read-only and <strong>covariant</strong>—so concrete subclasses with narrower repository types satisfy the Protocol seamlessly.
+</Callout>
+
+---
+
+## 15.4 Evolutionary Refactoring: Characterization Tests & the Strangler Loop
+
+Now for the manager's second question: how do you migrate a tangled legacy function (`legacy_book_room`) onto clean Repositories and a Unit of Work **without a high-risk big-bang rewrite**?
+
+Most failed rewrites die the same way: a team spends two months rebuilding from scratch, forgets three undocumented edge cases (like trimming whitespace on guest names or flooring integer yen on 10% three-night discounts), and breaks production on launch day.
+
+Senior engineers follow the **Strangler Fig / Characterization Refactoring Loop** instead:
+
+<Figure
+  number="15.2"
+  caption="Evolutionary refactoring locks existing legacy behavior with characterization tests first, introduces a typed Protocol seam and ADR, verifies side-by-side parity, and retires legacy code slice by slice."
+>
+  <StranglerRefactoringLoop />
+</Figure>
+
+1. **Do NOT edit the legacy code blind.** Treat it as a black box whose current quirks may be depended upon by billing, front desk, or downstream scripts.
+2. **Write Characterization Tests first.** Unlike normal TDD tests (which describe what code *should* do), a **characterization test** pins down what legacy code *actually does today*—exact totals, rounding behavior, whitespace cleanup, error types, and audit strings.
+3. **Preserve caller-facing compatibility during migration.** For example, if legacy callers catch `ValueError`, inherit your new `BookingError` hierarchy from `ValueError` (`class BookingError(ValueError): ...`) so existing `except ValueError:` handlers stay green while new code can catch specific `RoomSoldOutError` subclasses!
+4. **Extract the seam and run parity tests.** Run the exact same parametrized inputs through *both* `legacy_book_room()` and `ReservationService.book_room()` and assert identical totals, inventory counts, and audit entries.
+5. **Retire the legacy function only after every caller crosses the seam.**
+
+---
+
+## 15.5 Architecture Decision Records (ADRs): Capturing the *Why*
+
+Six months from now, a new teammate will open `booking_rescue.py` and ask: *"Why did we inherit `BookingError` from `ValueError`? Why is there an `InMemoryUnitOfWork` using `deepcopy` instead of writing straight to SQLite?"*
+
+Code comments explain *what* a line does; git commits explain *what* changed; **Architecture Decision Records (ADRs)** explain **why** a significant design decision was chosen over alternatives, and what trade-offs the team consciously accepted.
+
+A crisp, one-page ADR needs just four sections:
+
+| ADR Section | Example: `ADR-001 — Repository & InMemoryUnitOfWork Seam` |
+|---|---|
+| **Status & Date** | Accepted · 2026-Q4 |
+| **Context** | `legacy_book_room()` mutates raw nested dicts across rooms, reservations, and audit logs without rollback, causing orphan reservations whenever step #2 fails. |
+| **Decision** | Introduce `RoomRepository` and `ReservationRepository` Protocols coordinated by `BookingUnitOfWork` (`__enter__`/`__exit__`). Implement in-memory snapshot rollback now; keep `BookingError(ValueError)` for Strangler compatibility. |
+| **Consequences** | **Pros:** 100% deterministic rollback tests in milliseconds; zero SQL leakage in domain; seamless drop-in path for SQLAlchemy UoW in Book III. **Cons:** Deep-copy snapshots scale linearly with in-memory dataset size and do not provide multi-process isolation. |
+
+---
+
+## 15.6 Debugging Lab: Catching a Partial-Commit Corruption Bug
+
+Let's inspect the exact failure mode that triggered Sakura Inn's 3 a.m. incident. Look at `partial_commit_bug.py`, where `book_room_without_uow()` writes the reservation record first and checks room availability second—with **no Unit of Work rollback**:
+
+<CodeFile
+  src="book-02/ch-15/examples/errors/partial_commit_bug.py"
+  title="examples/errors/partial_commit_bug.py"
+  mark={[34, 38, 57]}
+/>
+
+Run it locally and read the traceback from bottom to top:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "code\book-02\ch-15\examples\errors\partial_commit_bug.py", line 65, in <module>
+    trigger_partial_commit_bug()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "code\book-02\ch-15\examples\errors\partial_commit_bug.py", line 59, in trigger_partial_commit_bug
+    raise AssertionError(
+        "Partial commit detected: RES-404 saved despite sold-out room!"
+    )
+AssertionError: Partial commit detected: RES-404 saved despite sold-out room!
+```
+
+<Callout kind="debugging" title="Why Reordering Two Lines Isn't Enough">
+  A junior engineer's first reflex is: <em>"Easy! Just check <code>room.available_units</code> before writing <code>reservations[reservation_id]</code>!"</em> That fixes one specific crash—but what if writing the audit log fails, or a downstream confirmation hook raises <code>RuntimeError</code> <strong>after</strong> you already decremented <code>room.available_units</code>? Now you have a missing room with no reservation! Only an explicit <strong>Unit of Work rollback boundary</strong> protects multi-step workflows against <em>any</em> failure at <em>any</em> step.
+</Callout>
+
+---
+
+## 15.7 Engineering Judgment: When NOT to Add Repository + Unit of Work
+
+Every abstraction carries a tax. Skip Repository + Unit of Work when:
+- **You have a pure read-only reporting script or single-table CRUD utility:** Direct queries or a thin function over `sqlite3` / SQLAlchemy are far clearer than four layers of indirection.
+- **Every operation touches only one isolated record:** If there are no cross-aggregate invariants to protect, a single Repository (or even a simple service function) is enough—no UoW ceremony needed.
+- **Your ORM already *is* a Unit of Work and you never plan to decouple:** SQLAlchemy's `Session` already implements the Unit of Work and Identity Map patterns natively. Wrapping a thin `Session` behind a tiny `Protocol` pays off when you have rich domain logic and want millisecond in-memory tests; wrapping a 50-line admin script just doubles your boilerplate.
+
+---
+
+## 15.8 Mastery Check
+
+Before moving to the Guided Project, make sure you can answer all four questions out loud:
+1. Why does a clean Repository `Protocol` omit `commit()` and `rollback()` methods?
+2. What happens in `InMemoryUnitOfWork.__exit__()` if the `with uow:` block finishes with **no exception**, but the developer forgot to call `uow.commit()`?
+3. How does a **characterization test** differ from a standard unit test, and why must you write it *before* extracting Repositories from legacy code?
+4. Why cannot `copy.deepcopy` snapshots replace a relational database's ACID transaction engine in multi-worker production servers?
+
+Ready to rescue Sakura Inn's legacy booking system step by step? Open the **Guided Project** tab!

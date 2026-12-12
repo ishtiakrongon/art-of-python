@@ -1,0 +1,121 @@
+---
+title: "Chapter 13 Exercises"
+subtitle: "Six exercises covering Composite iteration, BST ordering invariants, iterative stack traversals, range pruning, and cycle guards."
+bookId: "book-02"
+chapterId: "B02-C13"
+chapterNumber: 13
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice tracing explicit-stack BST traversal, verifying BST validity across subtrees, fixing Composite cycle bugs, and implementing pruned BST range queries and iterative preorder."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Work through every exercise locally in VS Code **before** opening the Solutions page.
+
+---
+
+### Exercise 1 — Trace by Hand: Explicit-Stack In-Order Walk <DifficultyBadge level="easy" />
+
+Insert keys `50, 25, 75, 10, 35, 60` in that exact order into an empty `BinarySearchTree`.
+1. Sketch the resulting tree structure (root, left/right children).
+2. Trace `inorder_iterative()` step by step, showing the **maximum size** the explicit `stack` reaches during traversal and the **exact sequence of yielded keys**.
+
+<Hint label="Hint — Follow the leftmost spine first">
+  Start at <code>50</code> and push <code>50 -&gt; 25 -&gt; 10</code> onto <code>stack</code> before the very first pop. How many nodes sit on the stack at that moment?
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Composite, Generators & BST Height <DifficultyBadge level="easy" />
+
+Answer each question in 2–3 crisp sentences:
+
+1. What advantage does `yield from member` in `DepartmentGroup.__iter__` have over building and returning a `list[StaffLeaf]` when a caller only wants the *first* matching staff member?
+2. Why does `BinarySearchTree.insert` use a `while True:` loop instead of recursion in our Guided Project?
+3. If you insert `n = 1,023` keys into a perfectly balanced BST versus inserting them in sorted order `1..1023`, compare the worst-case number of comparisons needed by `get(key)`.
+
+<Hint label="Hint — Recall powers of two">
+  Notice that <code>2^10 - 1 = 1,023</code>! What is the height of a perfectly balanced binary tree with 1,023 nodes versus a right-skewed chain?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: The Broken BST Validator <DifficultyBadge level="medium" />
+
+A teammate wrote `is_valid_bst(node)` to verify whether a binary tree satisfies the BST invariant. It looks reasonable—yet it returns **`True`** for the invalid tree `root=20, left=10, right=30, where 30.left = 15` (even though `15 < 20` sits in `20`'s **right** subtree!).
+
+Explain why the buggy code fails and write the corrected validator:
+
+```python title="buggy_bst_check.py"
+def is_valid_bst(node) -> bool:
+    if node is None:
+        return True
+    if node.left is not None and node.left.key >= node.key:
+        return False
+    if node.right is not None and node.right.key <= node.key:
+        return False
+    return is_valid_bst(node.left) and is_valid_bst(node.right)
+```
+
+<Hint label="Hint — Track ancestor bounds (low, high)">
+  Checking only immediate children misses violations against <em>grandparents</em>! Pass allowable open bounds <code>(low, high)</code> down each branch (or verify that <code>inorder_iterative()</code> produces strictly increasing keys!).
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Iterative Pre-Order Traversal & Tree Height <DifficultyBadge level="medium" />
+
+Add two **purely iterative** (zero recursion!) methods to `BinarySearchTree[K, V]`:
+1. `preorder_iterative(self) -> Iterator[tuple[K, V]]` yielding `(key, value)` in **Node → Left → Right** order using an explicit `list` stack.
+2. `height_iterative(self) -> int` returning the height of the tree (`0` for an empty tree, `1` for a single root node) using a `collections.deque` level-order (BFS) loop.
+3. Verify with `pytest` on both a balanced 7-node tree and a 1,500-node skewed tree (confirming `height_iterative() == 1_500` with zero `RecursionError`!).
+
+<Hint label="Hint — Push right BEFORE left for pre-order">
+  Because a stack is LIFO, popping <code>curr</code> and pushing <code>curr.right</code> first followed by <code>curr.left</code> ensures <code>curr.left</code> is visited immediately next!
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Pruned BST Range Query (`range_query`) <DifficultyBadge level="hard" />
+
+Add an iterative method `range_query(self, low: K, high: K) -> Iterator[tuple[K, V]]` to `BinarySearchTree[K, V]` that yields all `(key, value)` pairs with `low <= key <= high` in ascending sorted order:
+- Raise `ValueError` if `low > high`.
+- **Pruning requirement:** Do **not** blindly scan the whole tree! Skip descending into `node.left` whenever `node.key <= low`, and skip descending into `node.right` whenever `node.key >= high`.
+- Write a `pytest` test counting visited nodes (or testing on a large tree) confirming both exact inclusive bounds (`key == low`, `key == high`) and empty results when no keys fall in `[low, high]`.
+
+<Hint label="Hint — Guard both left push and right shift">
+  Modify <code>inorder_iterative</code>: only walk left while <code>curr is not None</code> AND stop descending left once <code>curr.key &lt;= low</code> (still push <code>curr</code> if <code>curr.key &gt;= low</code> so <code>curr.key == low</code> is yielded!). After popping, only set <code>curr = popped.right</code> if <code>popped.key &lt; high</code>!
+</Hint>
+
+---
+
+### Exercise 6 — Hard Design Challenge: Cycle-Safe `DepartmentGroup` & Indented Tree Renderer <DifficultyBadge level="hard" />
+
+In `tree_index.py`, what happens if someone writes:
+```python
+ops = DepartmentGroup("Operations")
+sub = DepartmentGroup("Front Desk")
+ops.add(sub)
+sub.add(ops)  # Accidental cycle!
+```
+Calling `ops.total_budget()` will recurse forever!
+
+Fix `DepartmentGroup` cleanly:
+1. Add a cycle guard inside `DepartmentGroup.add(node)` that raises `ValueError("Cycle detected in organization tree.")` if `node is self` OR if `self` is already reachable anywhere inside `node`!
+2. Add a standalone function `render_org_tree(root: OrgNode, indent: int = 0) -> str` (using a clean `children()` method or `OrgNode` inspection) that renders an indented outline showing each department's subtotal and each staff leaf's salary.
+3. Prove with `pytest` that both direct self-cycles (`ops.add(ops)`) and indirect cycles (`sub.add(ops)`) are blocked immediately at `.add(...)` time.
+
+<Hint label="Hint — Iterative reachability check before appending">
+  Before appending <code>node</code> to <code>self._members</code>, if <code>isinstance(node, DepartmentGroup)</code>, do a tiny iterative DFS/BFS stack walk starting at <code>node</code>; if you ever see <code>curr is self</code>, raise <code>ValueError</code> before mutating <code>self._members</code>!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have tested your answers locally, open <a href="/book-02/chapter-13/solutions/"><strong>4. Solutions</strong></a> to compare your tree traversals, pruned range queries, and cycle guards.
+</Callout>

@@ -12,7 +12,7 @@ const book5 = BOOKS.find((b) => b.id === 'book-05')!;
 
 <BaseLayout
   title="The Art of Python — From Rookie Python Explorer to Mastering Python Backend Engineering"
-  description="A pure-reading, visual digital textbook library for Python 3.14+. Revise Fundamentals 101, master Python OOP in Book I, and build locally in VS Code."
+  description="A pure-reading, visual digital textbook library for Python 3.14+. Revise Fundamentals 101, master Python OOP in Book I, design systems & algorithms in Book II, and build locally in VS Code."
 >
   <main id="main-content" data-pagefind-body>
     <!-- Hero Header -->
@@ -55,7 +55,7 @@ const book5 = BOOKS.find((b) => b.id === 'book-05')!;
         <div>
           <h2 id="series-showcase-heading">Your Learning Path — Volume by Volume</h2>
           <p>
-            Hover any unlocked slice to illuminate your next destination. Volumes II–V unlock sequentially as you progress.
+            Hover any unlocked slice to illuminate your next destination. Volumes III–V unlock sequentially as you progress.
           </p>
         </div>
       </div>
@@ -112,31 +112,31 @@ const book5 = BOOKS.find((b) => b.id === 'book-05')!;
           </a>
         </div>
 
-        <!-- ROW 2: LOCKED — Book II ⧸ Book III -->
+        <!-- ROW 2: Book II (UNLOCKED!) ⧸ Book III (LOCKED) -->
         <div class="slice-row">
-          <article class="slice-panel slice-left is-locked" aria-disabled="true">
+          <a class="slice-panel slice-left is-unlocked tone-coral" href="/book-02/">
             <div>
               <div class="slice-top-row">
-                <span class="slice-vol">{book2.roman} · System Design &amp; Algorithms</span>
-                <span class="slice-lock-pill">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <span class="slice-vol">{book2.roman} · Complete Volume</span>
+                <span class="slice-unlock-pill">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="3" y="11" width="18" height="11" rx="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
                   </svg>
-                  Locked · Coming Soon
+                  Unlocked
                 </span>
               </div>
-              <h3 class="slice-title">Object-Oriented System Design &amp; Patterns</h3>
+              <h3 class="slice-title">{book2.title}</h3>
               <p class="slice-desc">
                 Story-driven design principles, Pythonic patterns, and classic CS algorithms—sorting
-                engines, queue simulations, postfix evaluators, and Dijkstra routing.
+                engines, queue simulations, postfix evaluators, BSTs, and Dijkstra routing.
               </p>
             </div>
             <div class="slice-footer">
-              <span>16 Planned Chapters · Capstone Logistics System</span>
-              <span>Coming Soon</span>
+              <span>16 Full Chapters · Algorithms &amp; Patterns · Capstone</span>
+              <span class="slice-cta">Open Book II →</span>
             </div>
-          </article>
+          </a>
 
           <article class="slice-panel slice-right is-locked tone-slate-alt" aria-disabled="true">
             <div>

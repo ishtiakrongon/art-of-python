@@ -1,0 +1,45 @@
+---
+---
+<svg viewBox="0 0 820 306" width="820" height="306" role="img" aria-labelledby="b02-c13-f1-title b02-c13-f1-desc">
+  <title id="b02-c13-f1-title">Composite Organization Tree</title>
+  <desc id="b02-c13-f1-desc">Shows Sakura Hotel DepartmentGroup containing both Ren Takahashi StaffLeaf and an Operations DepartmentGroup, which in turn contains Front Desk and Housekeeping groups and their StaffLeaf entries, all conforming to OrgNode Protocol.</desc>
+
+  <!-- Root: Sakura Hotel -->
+  <rect x="276" y="16" width="268" height="52" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="410" y="38" text-anchor="middle" font-family="var(--font-mono)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">DepartmentGroup("Sakura Hotel")</text>
+  <text x="410" y="56" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">headcount=4 · budget=¥1,410,000</text>
+
+  <!-- Connectors Level 1 -> Level 2 -->
+  <line x1="340" y1="68" x2="180" y2="108" stroke="var(--svg-border)" stroke-width="1.8" />
+  <line x1="480" y1="68" x2="546" y2="108" stroke="var(--svg-accent)" stroke-width="1.8" />
+
+  <!-- Level 2 Left: Leaf -->
+  <rect x="44" y="108" width="272" height="52" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="180" y="130" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-emerald)">StaffLeaf(#101, "Ren Takahashi")</text>
+  <text x="180" y="148" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">LEAF · headcount=1 · ¥520,000</text>
+
+  <!-- Level 2 Right: Operations Composite -->
+  <rect x="416" y="108" width="260" height="52" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="546" y="130" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="800" fill="var(--svg-accent)">DepartmentGroup("Operations")</text>
+  <text x="546" y="148" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">COMPOSITE · headcount=3 · ¥890,000</text>
+
+  <!-- Connectors Level 2 -> Level 3 -->
+  <line x1="490" y1="160" x2="366" y2="196" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <line x1="600" y1="160" x2="668" y2="196" stroke="var(--svg-accent)" stroke-width="1.8" />
+
+  <!-- Level 3: Front Desk & Housekeeping -->
+  <rect x="210" y="196" width="312" height="72" rx="10" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.5" />
+  <text x="366" y="218" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="800" fill="var(--svg-violet)">DepartmentGroup("Front Desk") · ¥610,000</text>
+  <text x="366" y="238" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">• StaffLeaf(#104, "Hana Sato", ¥320,000)</text>
+  <text x="366" y="256" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">• StaffLeaf(#102, "Yuki Tanaka", ¥290,000)</text>
+
+  <rect x="542" y="196" width="262" height="72" rx="10" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.5" />
+  <text x="673" y="218" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="800" fill="var(--svg-violet)">DepartmentGroup("Housekeeping")</text>
+  <text x="673" y="240" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">• StaffLeaf(#105, "Kenji Mori")</text>
+  <text x="673" y="258" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">¥280,000</text>
+
+  <!-- Footer -->
+  <text x="410" y="294" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Leaves and nested groups implement the same OrgNode Protocol: total_budget(), headcount(), and lazy yield from __iter__().
+  </text>
+</svg>

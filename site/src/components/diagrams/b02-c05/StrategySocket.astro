@@ -1,0 +1,75 @@
+---
+---
+<svg viewBox="0 0 820 356" width="820" height="356" role="img" aria-labelledby="b02-c05-f1-title b02-c05-f1-desc">
+  <title id="b02-c05-f1-title">Strategy Pattern Socket: SortingEngine and SortStrategy Protocol</title>
+  <desc id="b02-c05-f1-desc">Architecture diagram showing SortingEngine holding a composed reference to the SortStrategy[T] Protocol socket, which accepts four interchangeable implementations: InsertionSortStrategy, MergeSortStrategy, QuickSortStrategy, and TimsortStrategy.</desc>
+  <defs>
+    <marker id="b02-c05-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c05-f1-impl" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Context Box -->
+  <rect x="16" y="34" width="234" height="156" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="2" />
+  <rect x="16" y="34" width="234" height="34" rx="12" fill="var(--svg-accent-soft)" />
+  <text x="133" y="56" text-anchor="middle" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-accent)">CONTEXT: SortingEngine[T]</text>
+  <line x1="16" y1="68" x2="250" y2="68" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="30" y="92" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">_strategy: SortStrategy[T]</text>
+  <line x1="28" y1="104" x2="238" y2="104" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="3 3" />
+  <text x="30" y="126" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">+ set_strategy(s) -&gt; None</text>
+  <text x="30" y="148" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">+ run(items) -&gt; SortResult</text>
+  <text x="30" y="174" font-family="var(--font-body)" font-size="10.5" font-weight="600" fill="var(--svg-muted)">Delegates work (HAS-A)</text>
+
+  <!-- Composition Arrow to Protocol -->
+  <line x1="250" y1="112" x2="316" y2="112" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c05-f1-arr)" />
+  <text x="283" y="102" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-accent)">HAS-A</text>
+
+  <!-- Protocol Socket Box -->
+  <rect x="324" y="34" width="224" height="156" rx="12" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="2" stroke-dasharray="6 3" />
+  <text x="436" y="56" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-violet)">&lt;&lt;Protocol&gt;&gt;</text>
+  <text x="436" y="76" text-anchor="middle" font-family="var(--font-display)" font-size="13" font-weight="800" fill="var(--svg-ink)">SortStrategy[T]</text>
+  <line x1="336" y1="88" x2="536" y2="88" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="338" y="112" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">@property name -&gt; str</text>
+  <text x="338" y="136" font-family="var(--font-mono)" font-size="11" fill="var(--svg-ink)">sort(items) -&gt; SortResult</text>
+  <text x="338" y="168" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">Structural typing: no base</text>
+  <text x="338" y="182" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">class inheritance required</text>
+
+  <!-- Concrete Strategies Column -->
+  <rect x="598" y="20" width="206" height="58" rx="10" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="612" y="43" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-emerald)">InsertionSortStrategy</text>
+  <text x="612" y="63" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">O(n) nearly sorted · Stable</text>
+
+  <rect x="598" y="92" width="206" height="58" rx="10" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="612" y="115" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-emerald)">MergeSortStrategy</text>
+  <text x="612" y="135" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">O(n log n) worst · Stable</text>
+
+  <rect x="598" y="164" width="206" height="58" rx="10" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="612" y="187" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-amber)">QuickSortStrategy</text>
+  <text x="612" y="207" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">Median-of-3 · 3-way partition</text>
+
+  <rect x="598" y="236" width="206" height="58" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="612" y="259" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-emerald)">TimsortStrategy</text>
+  <text x="612" y="279" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-ink)">Built-in sorted() · Adaptive</text>
+
+  <!-- Connector trunk from implementations to Protocol -->
+  <line x1="574" y1="49" x2="574" y2="265" stroke="var(--svg-emerald)" stroke-width="1.6" stroke-dasharray="4 3" />
+  <line x1="598" y1="49" x2="574" y2="49" stroke="var(--svg-emerald)" stroke-width="1.6" stroke-dasharray="4 3" />
+  <line x1="598" y1="121" x2="574" y2="121" stroke="var(--svg-emerald)" stroke-width="1.6" stroke-dasharray="4 3" />
+  <line x1="598" y1="193" x2="574" y2="193" stroke="var(--svg-emerald)" stroke-width="1.6" stroke-dasharray="4 3" />
+  <line x1="598" y1="265" x2="574" y2="265" stroke="var(--svg-emerald)" stroke-width="1.6" stroke-dasharray="4 3" />
+  <line x1="574" y1="112" x2="554" y2="112" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c05-f1-impl)" />
+
+  <!-- Pythonic shortcut callout box -->
+  <rect x="16" y="220" width="532" height="74" rx="10" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="32" y="244" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">PYTHONIC SHORTCUT: FIRST-CLASS FUNCTIONS</text>
+  <text x="32" y="265" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">When a strategy carries zero configuration or telemetry state, skip the class</text>
+  <text x="32" y="282" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">and accept <tspan font-family="var(--font-mono)" fill="var(--svg-violet)">Callable[[Sequence[T]], list[T]]</tspan> directly.</text>
+
+  <!-- Footer -->
+  <text x="410" y="332" text-anchor="middle" font-family="var(--font-body)" font-size="11.5" font-weight="600" fill="var(--svg-muted)">
+    Adding a new algorithm (e.g., HeapSortStrategy) adds one class—zero edits to SortingEngine or callers (Open-Closed Principle).
+  </text>
+</svg>

@@ -1,0 +1,77 @@
+---
+---
+<svg viewBox="0 0 820 390" width="820" height="390" role="img" aria-labelledby="b02-c16-f3-title b02-c16-f3-desc">
+  <title id="b02-c16-f3-title">End-to-End Inter-Branch Transfer Sequence</title>
+  <desc id="b02-c16-f3-desc">Sequence diagram tracing CampusLogisticsService.request_transfer through InMemoryUnitOfWork entry snapshot, BookCopy.dispatch_transfer, Dijkstra shortest_transfer_route, delivery recording, commit, and post-commit EventBus notifications to AuditLogObserver and TransferMetricsObserver, plus the rollback path on RouteNotFoundError.</desc>
+  <defs>
+    <marker id="b02-c16-f3-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c16-f3-arr-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b02-c16-f3-arr-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- Lifeline Headers -->
+  <rect x="16" y="14" width="132" height="38" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="82" y="37" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-accent)">Service</text>
+
+  <rect x="176" y="14" width="132" height="38" rx="8" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <text x="242" y="37" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-violet)">UnitOfWork</text>
+
+  <rect x="336" y="14" width="136" height="38" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="404" y="37" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-emerald)">BookCopy</text>
+
+  <rect x="500" y="14" width="136" height="38" rx="8" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="568" y="37" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-amber)">Dijkstra</text>
+
+  <rect x="664" y="14" width="140" height="38" rx="8" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.6" />
+  <text x="734" y="37" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">EventBus</text>
+
+  <!-- Vertical Lifelines -->
+  <line x1="82" y1="52" x2="82" y2="352" stroke="var(--svg-border)" stroke-width="1.5" stroke-dasharray="4 4" />
+  <line x1="242" y1="52" x2="242" y2="352" stroke="var(--svg-border)" stroke-width="1.5" stroke-dasharray="4 4" />
+  <line x1="404" y1="52" x2="404" y2="352" stroke="var(--svg-border)" stroke-width="1.5" stroke-dasharray="4 4" />
+  <line x1="568" y1="52" x2="568" y2="352" stroke="var(--svg-border)" stroke-width="1.5" stroke-dasharray="4 4" />
+  <line x1="734" y1="52" x2="734" y2="352" stroke="var(--svg-border)" stroke-width="1.5" stroke-dasharray="4 4" />
+
+  <!-- Step 1: Enter UoW -->
+  <line x1="82" y1="84" x2="234" y2="84" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c16-f3-arr)" />
+  <text x="158" y="76" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">1. __enter__() snap</text>
+
+  <!-- Step 2: Mutate BookCopy & Save -->
+  <line x1="82" y1="124" x2="396" y2="124" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c16-f3-arr)" />
+  <text x="242" y="116" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">2. dispatch_transfer(dest) -> IN_TRANSIT</text>
+
+  <line x1="82" y1="160" x2="234" y2="160" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c16-f3-arr)" />
+  <text x="158" y="152" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">3. catalog.save(item)</text>
+
+  <!-- Step 3: Dijkstra Route -->
+  <line x1="82" y1="198" x2="560" y2="198" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c16-f3-arr)" />
+  <text x="328" y="190" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">4. shortest_transfer_route(graph, origin, dest)</text>
+
+  <!-- Happy Path Box -->
+  <rect x="26" y="216" width="768" height="72" rx="9" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="42" y="235" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-emerald)">HAPPY PATH: Route found (e.g. MAIN -&gt; SCI -&gt; MED, 10m)</text>
+
+  <line x1="82" y1="254" x2="234" y2="254" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c16-f3-arr-em)" />
+  <text x="158" y="248" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-emerald)">5. deliveries + commit()</text>
+
+  <line x1="82" y1="276" x2="726" y2="276" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c16-f3-arr-em)" />
+  <text x="466" y="270" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-emerald)">6. publish(TransferDispatched) -&gt; AuditLog &amp; Metrics</text>
+
+  <!-- Failure Path Box -->
+  <rect x="26" y="298" width="768" height="52" rx="9" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.4" />
+  <text x="42" y="317" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-rose)">FAILURE PATH: RouteNotFoundError (e.g. isolated ARCH branch)</text>
+
+  <line x1="82" y1="336" x2="234" y2="336" stroke="var(--svg-rose)" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#b02-c16-f3-arr-rose)" />
+  <text x="480" y="339" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-rose)">__exit__ -&gt; rollback() restores AVAILABLE · EventBus NOT called!</text>
+
+  <!-- Footer -->
+  <text x="410" y="376" text-anchor="middle" font-family="var(--font-body)" font-size="11.5" font-weight="600" fill="var(--svg-muted)">
+    Publishing events strictly after uow.commit() guarantees observers never record rolled-back transfers.
+  </text>
+</svg>

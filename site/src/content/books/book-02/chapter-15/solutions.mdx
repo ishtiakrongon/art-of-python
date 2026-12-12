@@ -1,0 +1,174 @@
+---
+title: "Chapter 15 Solutions"
+subtitle: "Annotated reference answers, rollback explanations, and architectural trade-offs for Chapter 15 exercises."
+bookId: "book-02"
+chapterId: "B02-C15"
+chapterNumber: 15
+part: "Part IV — Design Synthesis & Book II Capstone"
+section: "solutions"
+readingTime: "20 min review"
+pythonVersion: "Python 3.14+"
+description: "Complete annotated solutions for Chapter 15 exercises covering Unit of Work context exits, Repository Protocol design, shallow-copy traps, characterization tests, atomic room upgrades, and ADR-002."
+---
+
+import Callout from '@/components/Callout.astro';
+
+### Solution 1 — Predict Output: Uncommitted Context Exit vs. Committed Exit
+
+**Exact output:**
+
+```text frame="terminal"
+1 ['R-2']
+```
+
+**Why:**
+1. During the first `with uow:` block, `rooms["STD"]` drops to `1` and `reservations["R-1"]` is added—but `uow.commit()` is **never called**. When the block exits normally, `__exit__` checks `if exc_type is not None or not self._committed:` → `True`, so `rollback()` restores `rooms["STD"] = 2` and `reservations = {}`.
+2. During the second `with uow:` block, a fresh snapshot is taken (`STD=2`, `{}`), `R-2` is booked (`STD=1`), and `uow.commit()` sets `_committed = True`. On exit, no rollback runs, leaving `1` and `['R-2']`.
+
+---
+
+### Solution 2 — Conceptual Audit: Clean Repository vs. Leaky Persistence
+
+**Three flaws in `BookingRepository`:**
+1. **Raw dictionary leakage (`get_row_dict`):** Returning `dict[str, object]` pushes schema parsing and string-key bugs into every caller instead of returning a typed `Reservation` domain object.
+2. **SQL storage leakage (`execute_sql_insert`):** Putting SQL strings and parameter tuples in a port destroys storage independence—an in-memory fake or JSON adapter cannot implement SQL execution cleanly.
+3. **Misplaced transaction boundary (`commit_transaction`):** Individual repositories should not own commits when a single business use case mutates multiple repositories atomically; transaction control belongs on a `UnitOfWork`.
+
+**Clean domain-facing rewrite:**
+
+```python title="clean_booking_repo.py"
+class BookingRepository(Protocol):
+    def get(self, reservation_id: str) -> Reservation | None: ...
+    def add(self, reservation: Reservation) -> None: ...
+    def save(self, reservation: Reservation) -> None: ...
+    def list_all(self) -> list[Reservation]: ...
+```
+
+---
+
+### Solution 3 — Bug Hunt: The Shallow-Copy Rollback Trap
+
+**1. Why `self._rooms.copy()` corrupts rollback:**
+`dict.copy()` creates a new dictionary mapping room codes to the **exact same `Room` object references** in memory. When `room = repo.get("SUITE")` runs and `room.reserve_unit()` executes `self.available_units -= 1` in place, that mutation modifies the shared `Room` object pointed to by **both** `self._rooms["SUITE"]` and `snapshot["SUITE"]`. Calling `restore(snapshot)` points `self._rooms` back to a dict whose `Room` object *still* has the decremented `available_units`!
+
+**2. Two valid fixes:**
+- **Fix A (mutable `Room`):** Use `copy.deepcopy(self._rooms)` in `snapshot()` (and `restore()`), duplicating both the dictionary and every mutable `Room` object inside it.
+- **Fix B (immutable `Room`):** Make `@dataclass(frozen=True, slots=True) class Room:` with `reserve_unit(self) -> Room` returning a *new* `Room` instance via `replace(self, available_units=self.available_units - 1)`. Because frozen objects are never mutated in place, a fast $O(n)$ shallow `dict.copy()` becomes 100% rollback-safe!
+
+<Callout kind="engineering-note" title="Immutable Entities Make In-Memory Snapshots Faster">
+  In Python, immutable value/entity models paired with <code>dataclasses.replace()</code> eliminate aliasing bugs entirely—making shallow dictionary snapshots safe and significantly faster than <code>copy.deepcopy()</code>.
+</Callout>
+
+---
+
+### Solution 4 — Characterization Tests for `calc_resort_fee`
+
+```python title="test_legacy_fee_characterization.py"
+import pytest
+
+
+@pytest.mark.parametrize(
+    ("nights", "tier", "promo", "expected"),
+    [
+        (0, "standard", None, 0),            # zero nights returns 0
+        (-2, "standard", "WINTER", 0),       # negative nights returns 0
+        (3, "standard", None, 4_500),        # regular rate: 3 * 1500
+        (5, "standard", None, 6_000),        # >= 5 nights gets 20% off
+        (4, "  ViP  ", "WINTER", 0),         # VIP stays 0; promo skipped
+        (1, "standard", "WINTER", 500),      # 1500 - 1000 promo
+        (2, "standard", "UNKNOWN", 3_000),   # unknown promo ignored
+    ],
+)
+def test_calc_resort_fee_characterization(
+    nights: int, tier: str, promo: str | None, expected: int
+) -> None:
+    assert calc_resort_fee(nights, tier, promo) == expected
+```
+
+Notice the subtle boundary case `(4, "  ViP  ", "WINTER", 0)`: because `base >= 1_000` is checked *after* VIP zeroes `base`, the result stays `0` instead of `-1_000`. Locking that quirk prevents regressions when you later refactor `calc_resort_fee` into clean pricing policies.
+
+---
+
+### Solution 5 — Atomic Room Upgrade With Multi-Room Rollback
+
+```python title="upgrade_reservation_solution.py"
+def upgrade_reservation(
+    self, reservation_id: str, new_room_code: str
+) -> Reservation:
+    with self._uow as uow:
+        existing = uow.reservations.get(reservation_id)
+        if existing is None:
+            raise ReservationNotFoundError(
+                f"Unknown reservation: {reservation_id}"
+            )
+        if existing.status == "CANCELLED":
+            raise BookingError("Cannot upgrade a cancelled reservation")
+        if existing.room_code == new_room_code:
+            raise BookingError("Reservation is already in that room type")
+
+        old_room = uow.rooms.get(existing.room_code)
+        new_room = uow.rooms.get(new_room_code)
+        if old_room is None:
+            raise RoomNotFoundError(f"Unknown room: {existing.room_code}")
+        if new_room is None:
+            raise RoomNotFoundError(f"Unknown room: {new_room_code}")
+
+        # Step 1: release old room unit
+        old_room.release_unit()
+        uow.rooms.save(old_room)
+
+        # Step 2: reserve new room unit (may raise RoomSoldOutError!)
+        new_room.reserve_unit()
+        uow.rooms.save(new_room)
+
+        # Step 3: update reservation & audit log
+        new_total = new_room.quote_stay(existing.nights)
+        upgraded = replace(
+            existing, room_code=new_room_code, total_yen=new_total
+        )
+        uow.reservations.save(upgraded)
+        uow.audit_log.append(
+            f"UPGRADED:{reservation_id}:{existing.room_code}"
+            f"->{new_room_code}:{new_total}"
+        )
+        uow.commit()
+        return upgraded
+```
+
+**Rollback test proving zero phantom inventory:**
+
+```python title="test_upgrade_rollback.py"
+def test_failed_upgrade_rolls_back_released_old_room() -> None:
+    rooms = InMemoryRoomRepository(
+        [Room("STD", 12_000, 1), Room("SUITE", 35_000, 0)]
+    )
+    res_repo = InMemoryReservationRepository()
+    uow = InMemoryUnitOfWork(rooms, res_repo)
+    service = ReservationService(uow)
+
+    service.book_room("RES-50", "Hana Sato", "STD", 2)
+    assert rooms.get("STD").available_units == 0
+
+    with pytest.raises(RoomSoldOutError):
+        service.upgrade_reservation("RES-50", "SUITE")
+
+    # Old STD unit was NOT left inflated at 1; reservation stays STD!
+    assert rooms.get("STD").available_units == 0
+    assert rooms.get("SUITE").available_units == 0
+    assert res_repo.get("RES-50").room_code == "STD"
+```
+
+---
+
+### Solution 6 — Reference `ADR-002`: Rejecting Shared JSON for Concurrent Multi-Desk Bookings
+
+- **Title:** `ADR-002 — Reject Shared-Folder JSON Unit of Work for Concurrent Front-Desk Terminals`
+- **Status:** Accepted
+- **Context:** Sakura Inn now operates two reception PCs concurrently against shared booking inventory. Both terminals may attempt to book the last available `SUITE` within the same second.
+- **Decision:** Keep `JsonFileUnitOfWork` strictly for single-process local prototypes and export/backup tooling. Implement multi-terminal production persistence using a real ACID transactional database (SQLite with WAL + `BEGIN IMMEDIATE`, or PostgreSQL with row-level `SELECT ... FOR UPDATE` in Book III) behind our existing `BookingUnitOfWork` Protocol.
+- **Consequences & Lost-Update Failure Trace:**
+  1. Desk A reads `bookings.json` (`SUITE.available = 1`, `reservations = {}`).
+  2. Desk B reads `bookings.json` (`SUITE.available = 1`, `reservations = {}`).
+  3. Desk A writes `SUITE.available = 0`, `reservations = {"RES-A": ...}` via atomic file replace.
+  4. Desk B writes `SUITE.available = 0`, `reservations = {"RES-B": ...}` via atomic file replace—**silently erasing `RES-A`** while double-booking the last suite!
+  Atomic file replacement (`Path.replace`) prevents *half-written corrupt files*, **not** lost updates across concurrent readers/writers. Because our application service depends only on `BookingUnitOfWork`, switching to a real SQL transaction engine in Book III requires **zero changes** to `Room`, `Reservation`, or `ReservationService`.

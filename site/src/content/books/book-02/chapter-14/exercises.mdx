@@ -1,0 +1,166 @@
+---
+title: "Chapter 14 Exercises"
+subtitle: "Six exercises spanning MVP event tracing, anti-pattern diagnosis, refactoring Smart Views, Composite Views, and architectural restraint."
+bookId: "book-02"
+chapterId: "B02-C14"
+chapterNumber: 14
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice tracing MVP Observer snapshots, diagnosing Pattern Fever and God Objects, refactoring Smart Views into MVP, and building a CompositeBookingView."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Trace by Hand: Counting Observer Snapshots in MVP <DifficultyBadge level="easy" />
+
+Using `BookingModel`, `RecordingTestView`, `StandardPricing`, and `BookingPresenter` from our Guided Project, trace the exact lengths of `view.snapshots`, `view.messages`, and `view.errors` after running:
+
+```python title="trace_mvp.py"
+model = BookingModel([RoomOffer("201", 10_000)])
+view = RecordingTestView()
+presenter = BookingPresenter(model, view, StandardPricing())
+
+presenter.on_refresh()
+presenter.on_book("201", "Hana", nights=2)
+presenter.on_book("201", "Kenji", nights=1)   # already booked
+presenter.on_book("999", "Aoi", nights=1)     # unknown room
+presenter.on_cancel("201")
+
+print(len(view.snapshots), len(view.messages), len(view.errors))
+print(view.snapshots[-1].total_revenue_yen)
+```
+
+<Hint label="Hint — Check which operations notify observers">
+  Failed calls (<code>already booked</code> and <code>unknown room</code>) raise before <code>_notify()</code> runs, so they append to <code>view.errors</code> without emitting a new snapshot!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Diagnose the Anti-Pattern <DifficultyBadge level="easy" />
+
+Name the exact anti-pattern (**Pattern Fever**, **God Object**, **Poltergeist Class**, **Leaky Abstraction**, or **Smart View**) illustrated by each situation, and describe the one-sentence cure:
+
+1. A `RoomRepository.find_by_id()` method forces callers in the domain layer to catch `sqlite3.IntegrityError` and unpack raw SQL tuples.
+2. An `EmailSenderHelperRunner` class has no attributes, is instantiated once per request, and only calls `smtp_client.send(...)`.
+3. A `HotelApp` class of 1,400 lines handles room pricing, CSV export, authentication, CLI prompting, and invoice layout.
+4. A developer creates `AbstractDiscountStrategy`, `DiscountStrategyFactory`, and `DiscountContext` when the hotel has only one fixed 5% member discount and zero plans to vary it.
+
+<Hint label="Hint — Match the smell to the table in Section 14.3">
+  Check whether the problem is <em>too much responsibility in one class</em>, <em>a stateless middleman class</em>, <em>storage details crossing a boundary</em>, or <em>speculative pattern layers</em>.
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Refactoring a Leaky Smart View <DifficultyBadge level="medium" />
+
+The class below mixes room availability, pricing arithmetic, and `print()` inside one untestable view—AND forgets to validate `nights <= 0`:
+
+```python title="buggy_smart_view.py"
+class QuickDeskUI:
+    def __init__(self) -> None:
+        self.rates = {"201": 12_000}
+        self.taken: set[str] = set()
+
+    def book_and_print(self, room: str, nights: int) -> None:
+        if room in self.taken:
+            print("Taken!")
+            return
+        cost = self.rates[room] * nights
+        self.taken.add(room)
+        print(f"Booked {room}: ¥{cost:,}")
+```
+
+Refactor `QuickDeskUI` into **three tiny, right-sized pieces**:
+1. A pure `DeskModel` (validating `nights > 0`, raising `KeyError`/`ValueError` cleanly, returning the integer cost).
+2. A `DeskView` `Protocol` (`show_success(room, cost)` and `show_error(message)`).
+3. A `DeskPresenter(model, view)` testable with a 6-line fake view and zero `redirect_stdout`!
+
+<Hint label="Hint — Keep it right-sized">
+  You do <em>not</em> need an Observer or Factory here—just separate pure domain state/validation from the passive View Protocol!
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: `CompositeBookingView` (Compound Pattern Upgrade!) <DifficultyBadge level="medium" />
+
+Combine **Chapter 13's Composite Pattern** with **Chapter 14's MVP** by writing a `CompositeBookingView` class that implements `BookingView`:
+- `__init__(self, views: list[BookingView]) -> None` stores a defensive copy of child views (`list(views)`).
+- `render_board(snapshot)`, `show_message(text)`, and `show_error(text)` delegate to every child view in order.
+- Write a `pytest` test wiring `CompositeBookingView([view_a, view_b])` into `BookingPresenter` and verifying that both child views receive every snapshot, message, and error identically!
+
+<Hint label="Hint — Uniform Protocol makes Composite effortless">
+  Because <code>CompositeBookingView</code> implements the exact same three methods as <code>RecordingTestView</code> and <code>TextConsoleView</code>, <code>BookingPresenter</code> does not change by a single character!
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Dynamic Strategy Swapping + `LongStayDiscountPricing` <DifficultyBadge level="hard" />
+
+Extend `BookingPresenter` from our Guided Project with:
+1. A `LongStayDiscountPricing(min_nights: int = 3, discount_percent: int = 10)` Strategy implementing `PricingPolicy` (validating `min_nights >= 1` and `0 <= discount_percent <= 100`).
+2. A `set_pricing_policy(self, pricing: PricingPolicy) -> None` method on `BookingPresenter` that swaps the active pricing policy at runtime and notifies the view via `show_message(...)`.
+3. Write a `pytest` test booking Room `201` (`¥12,000/night`) for `3` nights under `StandardPricing` (`¥36,000`), cancelling it, switching to `LongStayDiscountPricing(3, 10)`, and re-booking for `3` nights (`¥32,400`)—verifying every step via `RecordingTestView`!
+
+<Hint label="Hint — Integer floor division keeps yen exact">
+  When <code>nights &gt;= self._min_nights</code>, compute <code>base - (base * self._discount_percent) // 100</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Hard Architecture Review: De-Overengineering a Pattern-Fever Module <DifficultyBadge level="hard" />
+
+A teammate submitted this 45-line pull request to calculate a hotel cleaning fee (`¥2,000` flat fee, waived if `nights >= 5`):
+
+```python title="pr_cleaning_fee.py"
+from abc import ABC, abstractmethod
+
+
+class AbstractCleaningFeeStrategy(ABC):
+    @abstractmethod
+    def compute(self, nights: int) -> int: ...
+
+
+class StandardCleaningFeeStrategy(AbstractCleaningFeeStrategy):
+    def compute(self, nights: int) -> int:
+        return 0 if nights >= 5 else 2_000
+
+
+class CleaningFeeStrategyFactory:
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def get_strategy(self) -> AbstractCleaningFeeStrategy:
+        return StandardCleaningFeeStrategy()
+
+
+class CleaningFeeServiceFacade:
+    def calculate_for_stay(self, nights: int) -> int:
+        strategy = CleaningFeeStrategyFactory().get_strategy()
+        return strategy.compute(nights)
+```
+
+1. List **three distinct anti-patterns** present in this PR.
+2. Rewrite the entire module in **right-sized Python 3.14+** (preserving behavior and adding input validation for `nights <= 0`).
+3. Describe the exact concrete requirement change that *would* justify re-introducing a `CleaningFeePolicy` `Protocol` in the future.
+
+<Hint label="Hint — Count how many real variations exist today">
+  There is only <strong>one</strong> rule, wrapped in a speculative ABC Strategy, a pointless Singleton Factory, and a Poltergeist Facade!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have tested your solutions locally, open <a href="/book-02/chapter-14/solutions/"><strong>4. Solutions</strong></a> to compare your MVP refactors, Composite view, and architecture review.
+</Callout>

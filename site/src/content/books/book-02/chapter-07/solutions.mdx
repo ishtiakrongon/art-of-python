@@ -1,0 +1,225 @@
+---
+title: "Chapter 7 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and architectural trade-offs for Chapter 7 exercises."
+bookId: "book-02"
+chapterId: "B02-C07"
+chapterNumber: 7
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "solutions"
+readingTime: "15 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 7: non-commutative Postfix trace, Undo/Redo invariants, SafeDivCommand fix, SwapCommand and DupCommand, bounded deque history, and Shunting-Yard infix-to-postfix compiler."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Check exception safety and idempotency">
+  Every reversible command should leave the receiver untouched if <code>execute()</code> fails, and treat repeated <code>undo()</code> calls as safe no-ops.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand: `"50 10 4 - // 3 *"`
+
+| Step | Token | Action | Stack After |
+|---|---|---|---|
+| 1 | `50` | Push `50` | `[50]` |
+| 2 | `10` | Push `10` | `[50, 10]` |
+| 3 | `4` | Push `4` | `[50, 10, 4]` |
+| 4 | `-` | Pop `right=4`, `left=10` → push `10 - 4 = 6` | `[50, 6]` |
+| 5 | `//` | Pop `right=6`, `left=50` → push `50 // 6 = 8` | `[8]` |
+| 6 | `3` | Push `3` | `[8, 3]` |
+| 7 | `*` | Pop `right=3`, `left=8` → push `8 * 3 = 24` | `[24]` |
+
+- **Final result:** `24`
+- **Equivalent infix:** `(50 // (10 - 4)) * 3`
+
+---
+
+### Solution 2 — Why Undo Breaks With Plain Functions
+
+1. **`Callable[[], None]` vs. `Command` Protocol:** A plain zero-argument callable exposes only *one* entry point (`__call__`)—it has no clean slot for both `execute()` and `undo()`, nor for storing the popped `(left, right)` operands alongside an audit `.description`.
+2. **Why `_redo_stack.clear()` is mandatory:** Suppose you run `Push(3)`, `Push(4)`, undo `Push(4)` (`_redo_stack = [Push(4)]`, stack is `[3]`), then execute `Push(9)` (stack is `[3, 9]`). If `_redo_stack` wasn't cleared, calling `redo()` would replay `Push(4)` on top of `[3, 9]`, producing `[3, 9, 4]`—a corrupted timeline that never existed!
+3. **Nested `MacroCommand`s:** Because `MacroCommand` conforms structurally to the `Command` Protocol (`description`, `execute()`, `undo()`), it is an instance of the **Composite + Command** synergy: a macro can contain both primitive commands and sub-macros transparently.
+
+---
+
+### Solution 3 — Bug Hunt: `SafeDivCommand`
+
+```python title="fixed_div_cmd.py"
+class SafeDivCommand:
+    def __init__(self, stack: list[int]) -> None:
+        self._stack = stack
+        self._saved: tuple[int, int] | None = None
+
+    def execute(self) -> None:
+        if len(self._stack) < 2:
+            raise IndexError("Need 2 operands for division.")
+        right = self._stack.pop()
+        left = self._stack.pop()
+        if right == 0:
+            # Restore operands cleanly BEFORE raising!
+            self._stack.append(left)
+            self._stack.append(right)
+            raise ZeroDivisionError("Cannot divide by zero.")
+        self._saved = (left, right)
+        self._stack.append(left // right)
+
+    def undo(self) -> None:
+        if self._saved is None:
+            return
+        self._stack.pop()
+        left, right = self._saved
+        self._stack.append(left)
+        self._stack.append(right)
+        self._saved = None
+```
+
+---
+
+### Solution 4 — Reversible `SwapCommand` & `DupCommand`
+
+```python title="stack_extra_commands.py"
+from postfix_commands import CalculatorState, StackUnderflowError
+
+
+class SwapCommand:
+    def __init__(self, state: CalculatorState) -> None:
+        self._state = state
+        self._executed = False
+
+    @property
+    def description(self) -> str:
+        return "SWAP"
+
+    def execute(self) -> None:
+        if self._state.depth < 2:
+            raise StackUnderflowError("SWAP requires 2 operands.")
+        top = self._state.pop()
+        below = self._state.pop()
+        self._state.push(top)
+        self._state.push(below)
+        self._executed = True
+
+    def undo(self) -> None:
+        if not self._executed:
+            return
+        top = self._state.pop()
+        below = self._state.pop()
+        self._state.push(top)
+        self._state.push(below)
+        self._executed = False
+
+
+class DupCommand:
+    def __init__(self, state: CalculatorState) -> None:
+        self._state = state
+        self._executed = False
+
+    @property
+    def description(self) -> str:
+        return "DUP"
+
+    def execute(self) -> None:
+        value = self._state.peek()  # Raises StackUnderflowError if empty.
+        self._state.push(value)
+        self._executed = True
+
+    def undo(self) -> None:
+        if not self._executed:
+            return
+        self._state.pop()
+        self._executed = False
+```
+
+---
+
+### Solution 5 — Bounded History `CommandProcessor`
+
+```python title="bounded_processor.py"
+from collections import deque
+from postfix_commands import Command
+
+
+class BoundedCommandProcessor:
+    def __init__(self, max_history: int | None = None) -> None:
+        if max_history is not None and max_history <= 0:
+            raise ValueError("max_history must be positive or None.")
+        self._undo_stack: deque[Command] = deque(maxlen=max_history)
+        self._redo_stack: list[Command] = []
+
+    def execute(self, command: Command) -> None:
+        command.execute()
+        self._undo_stack.append(command)
+        self._redo_stack.clear()
+
+    def undo(self) -> bool:
+        if not self._undo_stack:
+            return False
+        cmd = self._undo_stack.pop()
+        cmd.undo()
+        self._redo_stack.append(cmd)
+        return True
+
+    def redo(self) -> bool:
+        if not self._redo_stack:
+            return False
+        cmd = self._redo_stack.pop()
+        cmd.execute()
+        self._undo_stack.append(cmd)
+        return True
+```
+
+Using `deque(maxlen=max_history)` keeps eviction strictly `O(1)`—far cleaner and faster than slicing `self._undo_stack = self._undo_stack[-max_history:]` (`O(k)` copy on every command).
+
+---
+
+### Solution 6 — Shunting-Yard Infix-to-Postfix Compiler
+
+```python title="shunting_yard.py"
+from postfix_commands import MalformedExpressionError, evaluate_postfix
+
+PRECEDENCE: dict[str, int] = {"+": 1, "-": 1, "*": 2, "//": 2}
+
+
+def infix_to_postfix(expression: str) -> str:
+    tokens = expression.split()
+    if not tokens:
+        raise MalformedExpressionError("Expression must not be empty.")
+    output: list[str] = []
+    op_stack: list[str] = []
+
+    for token in tokens:
+        if token in PRECEDENCE:
+            while (
+                op_stack
+                and op_stack[-1] in PRECEDENCE
+                and PRECEDENCE[op_stack[-1]] >= PRECEDENCE[token]
+            ):
+                output.append(op_stack.pop())
+            op_stack.append(token)
+        elif token == "(":
+            op_stack.append(token)
+        elif token == ")":
+            while op_stack and op_stack[-1] != "(":
+                output.append(op_stack.pop())
+            if not op_stack:
+                raise MalformedExpressionError("Mismatched closing ')'.")
+            op_stack.pop()  # Discard matching '('
+        else:
+            output.append(token)
+
+    while op_stack:
+        top = op_stack.pop()
+        if top == "(":
+            raise MalformedExpressionError("Unclosed '(' in expression.")
+        output.append(top)
+
+    return " ".join(output)
+
+
+assert evaluate_postfix(infix_to_postfix("( 3 + 4 ) * 2")).value == 14
+assert evaluate_postfix(infix_to_postfix("10 - 3 * 2")).value == 4
+```
+
+Notice how cleanly **compiler frontend (`infix_to_postfix`)** and **undoable execution backend (`evaluate_postfix`)** compose without either knowing the other's internals!

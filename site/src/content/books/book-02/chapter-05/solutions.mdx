@@ -1,0 +1,200 @@
+---
+title: "Chapter 5 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and algorithmic trade-offs for Chapter 5 exercises."
+bookId: "book-02"
+chapterId: "B02-C05"
+chapterNumber: 5
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "solutions"
+readingTime: "14 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 5: Insertion Sort trace, Callable vs. Protocol refactor, stable Merge Sort fix, SelectionSortStrategy, adaptive heuristic trap, and HybridMergeSortStrategy."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Verify by running locally">
+  Focus on invariants—stability on ties, non-mutation of caller inputs, and asymptotic behavior—rather than matching variable names verbatim.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand: Insertion Sort
+
+Starting list: `[5, 2, 4, 6, 1]`
+
+| Iteration | `current` | Comparisons (`current < data[j]`) | List After Pass |
+|---|---|---|---|
+| `i = 1` | `2` | `2 < 5` (True) → `j = -1` stops (**1** cmp) | `[2, 5, 4, 6, 1]` |
+| `i = 2` | `4` | `4 < 5` (True), `4 < 2` (False, breaks) (**2** cmps) | `[2, 4, 5, 6, 1]` |
+| `i = 3` | `6` | `6 < 5` (False, breaks immediately) (**1** cmp) | `[2, 4, 5, 6, 1]` |
+| `i = 4` | `1` | `1 < 6`, `1 < 5`, `1 < 4`, `1 < 2` (all True) → `j = -1` (**4** cmps) | `[1, 2, 4, 5, 6]` |
+
+**Total comparisons:** `1 + 2 + 1 + 4 = 8`.
+
+---
+
+### Solution 2 — `Callable` Function vs. `Protocol` Class
+
+1. **Why five classes are over-engineered:** None of those four text-sorting policies holds state, configuration, or extra methods—they are pure key/order functions. Wrapping stateless functions in classes adds boilerplate without reducing coupling.
+2. **Pythonic replacement:**
+
+```python title="pythonic_text_sort.py"
+from collections.abc import Callable
+from typing import Any
+
+KEY_POLICIES: dict[str, Callable[[str], Any]] = {
+    "default": lambda s: s,
+    "casefold": str.casefold,
+    "length": len,
+}
+
+
+def sort_words(
+    words: list[str], policy: str = "default", *, reverse: bool = False
+) -> list[str]:
+    return sorted(words, key=KEY_POLICIES[policy], reverse=reverse)
+```
+
+3. **When a `Protocol` + class earns its keep:** When the strategy bundles configuration (`HybridMergeSortStrategy(cutoff=16)`), carries metadata (`.name`, `.is_stable`), or collects structured telemetry (`SortResult` with exact comparisons and writes).
+
+---
+
+### Solution 3 — Bug Hunt: Unstable Merge & Mutated Input
+
+1. **Stability bug:** `if left[i][0] < right[j][0]:` sends equal keys into the `else` branch, appending `right[j]` *before* `left[i]` and flipping their original order (`[(14, "BK-02"), (14, "BK-01")]`). **Fix:** use `<=` (`if left[i][0] <= right[j][0]:`).
+2. **Aliasing/mutation bug:** `if len(items) <= 1: return items` returns the **exact same list object** passed in by the caller. Mutating the return value mutates the caller's list. **Fix:** `return list(items)`.
+
+```python title="fixed_merge.py"
+def merge_sort(items: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    if len(items) <= 1:
+        return list(items)
+    mid = len(items) // 2
+    left = merge_sort(items[:mid])
+    right = merge_sort(items[mid:])
+    merged: list[tuple[int, str]] = []
+    i = j = 0
+    while i < len(left) and j < len(right):
+        if left[i][0] <= right[j][0]:
+            merged.append(left[i])
+            i += 1
+        else:
+            merged.append(right[j])
+            j += 1
+    merged.extend(left[i:])
+    merged.extend(right[j:])
+    return merged
+```
+
+---
+
+### Solution 4 — `SelectionSortStrategy` Plugin
+
+```python title="selection_strategy.py"
+from collections.abc import Sequence
+from sorting_engine import SortResult, SupportsLt
+
+
+class SelectionSortStrategy[T: SupportsLt]:
+    @property
+    def name(self) -> str:
+        return "SelectionSort"
+
+    def sort(self, items: Sequence[T]) -> SortResult[T]:
+        data = list(items)
+        comparisons = 0
+        writes = 0
+        n = len(data)
+        for i in range(n - 1):
+            min_idx = i
+            for j in range(i + 1, n):
+                comparisons += 1
+                if data[j] < data[min_idx]:
+                    min_idx = j
+            if min_idx != i:
+                data[i], data[min_idx] = data[min_idx], data[i]
+                writes += 2
+        return SortResult(self.name, tuple(data), comparisons, writes)
+```
+
+**Why comparisons stay fixed while writes drop:**
+- For every input of size `n = 120`, Selection Sort performs `(n - 1) + (n - 2) + ... + 1 = n(n - 1) / 2 = 7,140` comparisons—it cannot detect existing order.
+- However, it performs **at most `n - 1` swaps** (`<= 238` writes!), whereas Insertion Sort on a reversed list shifts almost every element on every pass (`7,259` writes). Selection Sort is rarely used in RAM, but its `O(n)` write bound is helpful when writes are vastly more expensive than reads (e.g., certain flash memory constraints).
+
+---
+
+### Solution 5 — Lower Bound & Adaptive Heuristic Trap
+
+1. **Does it violate `Ω(n log n)`? No.** The `Ω(n log n)` bound applies to the **worst-case** (and average-case over all `n!` permutations) of any comparison sort. Being `O(n)` on a narrow subset of inputs (already-sorted lists) is completely compatible with an `Ω(n log n)` worst case—Timsort does the exact same thing!
+2. **The trap (`[1, 2, ..., 9999, 0]`):** There is only **1 adjacent inversion** (`9999 > 0`), so the heuristic routes to Insertion Sort—yet `0` is out of place by `9,999` positions. Worse, `[2, 3, ..., 9999, 0, 1]` has only 1 adjacent inversion and forces `2 × 9,999` shifts, while `[5000..9999, 0..4999]` has **only 1 adjacent inversion** (`9999 > 0`) yet triggers **`25,000,000` shifts (`O(n²)`)**!
+3. **The fix:** Do **not** rely on counting adjacent drops to prove an array is nearly sorted for Insertion Sort. Either (a) only use Insertion Sort for bounded small sizes (`n <= 32`), or (b) follow Timsort's approach: split into monotonic runs at every inversion and **merge** the two sorted runs `[5000..9999]` and `[0..4999]` in linear `O(n)` time!
+
+---
+
+### Solution 6 — `HybridMergeSortStrategy`
+
+```python title="hybrid_merge.py"
+from collections.abc import Sequence
+from sorting_engine import SortResult, SupportsLt
+
+
+class HybridMergeSortStrategy[T: SupportsLt]:
+    def __init__(self, cutoff: int = 16) -> None:
+        if cutoff < 1:
+            raise ValueError("cutoff must be at least 1.")
+        self._cutoff = cutoff
+
+    @property
+    def name(self) -> str:
+        return f"HybridMerge(k={self._cutoff})"
+
+    def sort(self, items: Sequence[T]) -> SortResult[T]:
+        comparisons = 0
+        writes = 0
+
+        def insertion_slice(seq: list[T]) -> list[T]:
+            nonlocal comparisons, writes
+            for i in range(1, len(seq)):
+                current = seq[i]
+                j = i - 1
+                while j >= 0:
+                    comparisons += 1
+                    if current < seq[j]:
+                        seq[j + 1] = seq[j]
+                        writes += 1
+                        j -= 1
+                    else:
+                        break
+                seq[j + 1] = current
+                writes += 1
+            return seq
+
+        def hybrid(seq: list[T]) -> list[T]:
+            nonlocal comparisons, writes
+            if len(seq) <= self._cutoff:
+                return insertion_slice(seq)
+            mid = len(seq) // 2
+            left = hybrid(seq[:mid])
+            right = hybrid(seq[mid:])
+            merged: list[T] = []
+            i = j = 0
+            while i < len(left) and j < len(right):
+                comparisons += 1
+                if right[j] < left[i]:
+                    merged.append(right[j])
+                    j += 1
+                else:
+                    merged.append(left[i])
+                    i += 1
+                writes += 1
+            merged.extend(left[i:])
+            merged.extend(right[j:])
+            writes += (len(left) - i) + (len(right) - j)
+            return merged
+
+        return SortResult(
+            self.name, tuple(hybrid(list(items))), comparisons, writes
+        )
+```
+
+Notice how `HybridMergeSortStrategy` eliminates the deepest recursion frames (where slice allocations dominate in Python) while remaining **strictly stable** and `O(n log n)` worst-case.

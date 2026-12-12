@@ -1,0 +1,274 @@
+---
+title: "Chapter 10 Project: Configurable Report & Document Builder"
+subtitle: "Build a multi-format report engine uniting a Factory Registry, a fluent validated Builder, and Dependency Injection across four milestones."
+bookId: "book-02"
+chapterId: "B02-C10"
+chapterNumber: 10
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "project"
+readingTime: "22 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: build ReportSpec, Markdown/JSON/CSV Exporters, an extensible ExporterRegistry, a fluent ReportBuilder with build() validation, and a DI-friendly ReportService."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Configurable Report & Document Builder** (`report_builder.py`), a zero-dependency Python 3.14+ reporting engine for hotel operations. Callers construct validated immutable reports using a fluent Builder and render them into Markdown, JSON, CSV—or any custom plugin format—through an injected Factory Registry.
+
+### Functional & Architectural Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model immutable `ReportSection` and `ReportSpec` value objects (`@dataclass(frozen=True, slots=True)`) using `tuple` collections so built reports cannot be mutated downstream. |
+| **R2** | Define an `Exporter` `Protocol` with `export(self, spec: ReportSpec) -> str` and implement `MarkdownExporter`, `JsonExporter`, and `CsvExporter`. |
+| **R3** | Implement `ExporterRegistry` supporting `register(format_name, factory)`, case-insensitive `create(format_name)`, duplicate-key rejection (`ValueError`), and unknown-key error (`KeyError`). |
+| **R4** | Implement a fluent `ReportBuilder` (`.title()`, `.author()`, `.add_section()`, `.with_tag()`, `.build()`) returning `Self`, deduplicating normalized tags, and rejecting incomplete specs at `.build()`. |
+| **R5** | Inject `ExporterRegistry` into `ReportService(registry)` (zero global mutable Singletons!) so tests can swap isolated registries freely. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b02_ch10_reports
+cd D:\python-practice\b02_ch10_reports
+```
+
+Create two files inside `b02_ch10_reports/`:
+
+```text frame="none"
+b02_ch10_reports/
+  report_builder.py        # Evolving implementation (Milestones 1 -> 4)
+  test_report_builder.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Frozen Report Value Objects & First Exporter
+
+**Goal:** Establish the core immutable data structures (`ReportSection`, `ReportSpec`), the structural `Exporter` `Protocol`, and our first concrete exporter (`MarkdownExporter`).
+
+<CodeFile
+  src="book-02/ch-10/project/m1_spec_and_exporters.py"
+  title="report_builder.py (Milestone 1)"
+  mark={[9, 15, 23, 27]}
+/>
+
+Run it from PowerShell:
+
+```powershell title="PowerShell"
+uv run python report_builder.py
+```
+
+Expected output:
+
+```text frame="terminal"
+# Night Audit Summary
+_Author: Hana Sato_
+Tags: finance, daily
+
+## Occupancy
+44 of 50 rooms occupied (88%).
+
+## Revenue
+Room revenue reached ¥640,000.
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice that <code>MarkdownExporter</code> never inherits from <code>Exporter</code>. Because <code>Exporter</code> is a <code>Protocol</code>, any class exposing <code>export(self, spec: ReportSpec) -&gt; str</code> satisfies it statically and at runtime.
+</Callout>
+
+---
+
+## Milestone 2: Multi-Format Exporters & Factory Registry
+
+**Goal:** Add `JsonExporter` and `CsvExporter`, and wire all three into an extensible `ExporterRegistry` (Requirement **R3**). Look closely at the highlighted registry methods:
+
+<CodeFile
+  src="book-02/ch-10/project/m2_factory_registry.py"
+  title="report_builder.py (Milestone 2)"
+  ins={[42, 55, 67, 70, 74, 82, 92, 96]}
+/>
+
+**Why `ExporterRegistry` is an instance instead of a global module dictionary:**
+- `build_default_registry()` constructs a fresh, pre-populated registry on demand.
+- Two tests can call `ExporterRegistry()` independently and register completely different fake exporters without ever stepping on each other's state!
+
+---
+
+## Milestone 3: Fluent `ReportBuilder` With `build()` Validation
+
+**Goal:** Make multi-section document assembly expressive while guaranteeing that no invalid or half-constructed `ReportSpec` ever escapes into the rest of the system (Requirement **R4**).
+
+<CodeFile
+  src="book-02/ch-10/project/m3_fluent_builder.py"
+  title="report_builder.py (Milestone 3)"
+  ins={[23, 30, 37, 44, 52, 60, 61, 67]}
+/>
+
+Notice two subtle safeguards inside `ReportBuilder`:
+1. **`tuple(self._sections)` and `tuple(self._tags)` inside `build()`:** Even if a caller reuses the builder and calls `.add_section(...)` *after* calling `.build()`, the already-created `ReportSpec` remains untouched.
+2. **Validation at both boundaries:** Individual setters reject blank strings immediately (fail fast at the exact faulty call), while `.build()` enforces completeness (must have title, author, and at least one section).
+
+---
+
+## Milestone 4: Complete Reference With Injected `ReportService`
+
+**Goal:** Unite `ReportBuilder`, `ExporterRegistry`, and all three exporters behind a clean, DI-friendly `ReportService` that owns zero global state.
+
+Replace `report_builder.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-02/ch-10/project/report_builder.py"
+  title="report_builder.py (Complete Reference)"
+  ins={[148, 151, 154, 168]}
+/>
+
+Run the complete script in PowerShell:
+
+```powershell title="PowerShell"
+uv run python report_builder.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+=== MARKDOWN ===
+# Night Audit Summary
+_Author: Hana Sato_
+Tags: finance, daily
+
+## Occupancy
+44 of 50 rooms occupied (88%).
+
+## Revenue
+Room revenue reached ¥640,000.
+
+=== CSV ===
+title,author,heading,body
+Night Audit Summary,Hana Sato,Occupancy,44 of 50 rooms occupied (88%).
+Night Audit Summary,Hana Sato,Revenue,"Room revenue reached ¥640,000."
+
+=== JSON ===
+{
+  "title": "Night Audit Summary",
+  "author": "Hana Sato",
+  "tags": [
+    "finance",
+    "daily"
+  ],
+  "sections": [
+    {
+      "heading": "Occupancy",
+      "body": "44 of 50 rooms occupied (88%)."
+    },
+    {
+      "heading": "Revenue",
+      "body": "Room revenue reached ¥640,000."
+    }
+  ]
+}
+```
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Write `test_report_builder.py` beside `report_builder.py` to test builder immutability, validation errors, all three exporters, duplicate/unknown format guards, and DI registry isolation:
+
+```python title="test_report_builder.py"
+import json
+import pytest
+from report_builder import (
+    ExporterRegistry,
+    ReportBuilder,
+    ReportService,
+    ReportSpec,
+    build_default_registry,
+)
+
+
+def test_builder_freezes_snapshot_and_deduplicates_tags() -> None:
+    builder = (
+        ReportBuilder()
+        .title("  Night Audit  ")
+        .author("Hana Sato")
+        .add_section("Occupancy", "88%")
+        .with_tag("Finance")
+        .with_tag("finance")
+        .with_tag("daily")
+    )
+    spec = builder.build()
+    assert spec.title == "Night Audit"
+    assert spec.tags == ("finance", "daily")
+
+    builder.add_section("Late Note", "Should not mutate spec")
+    assert len(spec.sections) == 1
+
+    with pytest.raises(AttributeError):
+        spec.title = "Changed"  # type: ignore[misc]
+
+
+def test_builder_rejects_incomplete_report() -> None:
+    with pytest.raises(ValueError, match="without a title"):
+        ReportBuilder().author("Hana").add_section("A", "B").build()
+    with pytest.raises(ValueError, match="at least one section"):
+        ReportBuilder().title("Audit").author("Hana").build()
+
+
+def test_all_default_formats_and_unknown_format() -> None:
+    service = ReportService(build_default_registry())
+    spec = (
+        ReportBuilder()
+        .title("Shift Report")
+        .author("Kenji Mori")
+        .add_section("Rooms", "42 ready")
+        .build()
+    )
+    assert "# Shift Report" in service.render(spec, "markdown")
+    assert json.loads(service.render(spec, "JSON"))["title"] == "Shift Report"
+    assert "Shift Report,Kenji Mori,Rooms,42 ready" in service.render(
+        spec, "csv"
+    )
+    with pytest.raises(KeyError, match="Unknown format"):
+        service.render(spec, "pdf")
+
+
+def test_di_registry_stays_isolated() -> None:
+    class StubExporter:
+        def export(self, spec: ReportSpec) -> str:
+            return f"STUB:{spec.title}"
+
+    reg = ExporterRegistry()
+    reg.register("stub", StubExporter)
+    service = ReportService(reg)
+    spec = (
+        ReportBuilder()
+        .title("Test")
+        .author("Aoi")
+        .add_section("S", "Body")
+        .build()
+    )
+    assert service.render(spec, "stub") == "STUB:Test"
+```
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Why Every Piece Pulls Its Weight">
+  Look at how cleanly the patterns cooperate: <strong>ReportBuilder</strong> absorbs multi-step assembly and freezes invariants; <strong>ExporterRegistry</strong> eliminates <code>if/elif</code> creation chains; and <strong>ReportService</strong> accepts the registry via constructor injection so zero hidden Singletons pollute tests.
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Extend `report_builder.py` on your own:
+1. Add a `HtmlExporter` that renders `<h1>`, `<p>`, and `<section>` tags (using `html.escape` so user text cannot inject raw HTML!) and register it under `"html"`.
+2. Add a `ReportBuilder.from_spec(spec: ReportSpec) -> ReportBuilder` classmethod so callers can clone an existing immutable report, append one extra section, and `.build()` a new version without mutating the original!

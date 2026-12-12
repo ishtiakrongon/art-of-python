@@ -1,0 +1,202 @@
+---
+title: "Chapter 16 Solutions"
+subtitle: "Annotated capstone solutions, Dijkstra traces, sorting stability implementations, and Book III SQLite migration notes."
+bookId: "book-02"
+chapterId: "B02-C16"
+chapterNumber: 16
+part: "Part IV — Design Synthesis & Book II Capstone"
+section: "solutions"
+readingTime: "22 min review"
+pythonVersion: "Python 3.14+"
+description: "Complete annotated solutions for Chapter 16 Capstone exercises covering dependency audits, Dijkstra routing traces, post-commit event ordering, Insertion Sort strategy, dynamic walkway closures, and SqliteUnitOfWork."
+---
+
+import Callout from '@/components/Callout.astro';
+
+### Solution 1 — Architectural Dependency Audit
+
+1. **REJECT:** Importing `JsonCatalogRepo` inside `service.py` couples the Application Service directly to concrete JSON file persistence. Concrete adapters should be wired strictly in the Composition Root (`cli.py`).
+2. **ACCEPT:** Adding `SqliteCatalogRepo` in `persistence.py` honors the Open/Closed Principle and Dependency Inversion—neither `domain.py` nor `service.py` changes by a single line.
+3. **REJECT:** Importing `json` inside `domain.py` violates the pure-domain boundary; serialization mechanics belong in `persistence.py` adapters calling `to_record()` / `from_record()`.
+4. **ACCEPT:** Subscribing a new `EventObserver` inside `cli.py`'s `build_service()` is the exact purpose of the Observer pattern + Composition Root—zero modifications to `service.py` or `events.py`.
+
+---
+
+### Solution 2 — Trace Dijkstra's Shortest Path (`ART` → `MED`)
+
+**1. Exact node finalization order from `heapq`:**
+1. Pop `(0, "ART")` → relax `MAIN` (`5`), `SCI` (`8`).
+2. Pop `(5, "MAIN")` → relax `ENG` (`5 + 4 = 9`); `SCI` via `MAIN` is `5 + 6 = 11` (worse than `8`, ignored).
+3. Pop `(8, "SCI")` → relax `MED` (`8 + 4 = 12`); `ENG` via `SCI` is `8 + 3 = 11` (worse than `9`, ignored).
+4. Pop `(9, "ENG")` → `MED` via `ENG` is `9 + 9 = 18` (worse than `12`, ignored).
+5. Pop `(12, "MED")` → **target reached, stop!**
+
+**2. Optimal result:**
+- `path = ("ART", "SCI", "MED")`
+- `total_minutes = 12`
+
+**3. Wait—check the trap in question 3!**
+`ART -> SCI -> MED` (`8 + 4 = 12` min) **IS** the winning path! Routing through `MAIN` gives `ART -> MAIN -> SCI -> MED` (`5 + 6 + 4 = 15` min) or `ART -> MAIN -> ENG -> SCI -> MED` (`5 + 4 + 3 + 4 = 16` min) or `ART -> MAIN -> ENG -> MED` (`5 + 4 + 9 = 18` min). Good catch if you verified the arithmetic instead of trusting the trick question—always verify Dijkstra weights by hand!
+
+---
+
+### Solution 3 — Bug Hunt: Phantom Audit Events on Rolled-Back Transfers
+
+**1. Corrupted state after `request_transfer("BK-003", "ARCH")` fails:**
+- `uow.catalog` rolled back cleanly (`BK-003` is `AVAILABLE` at `ART`).
+- `uow.deliveries` rolled back cleanly (`[]`).
+- **Corrupted observers:** `AuditLogObserver.entries` contains a **phantom** `"TRANSFER ..."` log entry, and `TransferMetricsObserver.transfers_dispatched` is **`1`** even though zero transfers actually happened!
+
+**2. Why post-commit publishing fixes it (and the Book V caveat):**
+Moving `self._bus.publish(...)` *outside* `with self._uow:` guarantees observers run only after `uow.commit()` succeeds.
+
+*Production caveat (Book V preview):* If the process crashes **in the millisecond between** `uow.commit()` writing to a real database and `event_bus.publish()` pushing to an external broker (like RabbitMQ or Kafka), the database commits while the external event is lost. Book V resolves that distributed edge case with the **Transactional Outbox** pattern—writing the event into an `outbox` table inside the *same* SQL transaction!
+
+---
+
+### Solution 4 — Stable `insertion_sort_books` Strategy & Parity Test
+
+```python title="insertion_sort_strategy.py"
+def insertion_sort_books(
+    copies: Sequence[BookCopy], key: SortKey
+) -> list[BookCopy]:
+    """Stable O(n^2) worst / O(n) nearly-sorted Insertion Sort."""
+    result = list(copies)
+    for i in range(1, len(result)):
+        current = result[i]
+        current_key = key(current)
+        j = i - 1
+        # Strict > preserves stability for equal sort keys
+        while j >= 0 and key(result[j]) > current_key:
+            result[j + 1] = result[j]
+            j -= 1
+        result[j + 1] = current
+    return result
+```
+
+**Triple-parity `pytest` verification:**
+
+```python title="test_three_sort_strategies.py"
+@pytest.mark.parametrize(
+    "strategy",
+    [insertion_sort_books, merge_sort_books, timsort_books],
+)
+def test_all_three_strategies_match_and_stay_stable(strategy) -> None:
+    copies = [
+        BookCopy("C3", Isbn("978-0-00-000103-1"), "zeta", "Mori", "SCI"),
+        BookCopy("C1", Isbn("978-0-00-000101-1"), "Alpha", "Sato", "MAIN"),
+        BookCopy("C2", Isbn("978-0-00-000102-1"), "alpha", "Ito", "ENG"),
+    ]
+    def by_title(item: BookCopy) -> tuple[str, ...]:
+        return (item.title.casefold(),)
+
+    ordered = strategy(copies, by_title)
+    assert [c.copy_id for c in ordered] == ["C1", "C2", "C3"]
+    # Input sequence was never mutated
+    assert [c.copy_id for c in copies] == ["C3", "C1", "C2"]
+```
+
+**Complexity trade-off:** Insertion Sort is $O(n^2)$ worst-case (poor for 50,000 shuffled books) but $O(n)$ with tiny constant overhead on nearly-sorted or very small lists (`n < 32`)—which is literally why Python's Timsort uses Insertion Sort internally on small runs!
+
+---
+
+### Solution 5 — Dynamic Walkway Closures & Re-Routing Tests
+
+```python title="close_walkway_method.py"
+def close_walkway(
+    self,
+    origin: str,
+    destination: str,
+    *,
+    bidirectional: bool = True,
+) -> None:
+    src = origin.upper()
+    dst = destination.upper()
+    if src not in self._branches or dst not in self._branches:
+        raise ValueError(
+            f"Both branches ({src}, {dst}) must be registered."
+        )
+    self._adjacency[src].pop(dst, None)
+    if bidirectional:
+        self._adjacency[dst].pop(src, None)
+```
+
+**Verification tests:**
+
+```python title="test_walkway_closures.py"
+def test_walkway_closure_reroutes_and_rolls_back_when_disconnected() -> None:
+    graph = build_default_campus_graph()
+    repo = InMemoryCatalogRepo()
+    uow = InMemoryUnitOfWork(repo)
+    bus = EventBus()
+    service = CampusLogisticsService(uow, graph, bus)
+
+    service.register_copy(
+        "BK-1", "978-0-00-000101-1", "Algorithms", "Ito", "MAIN"
+    )
+    # Close MAIN <-> SCI -> optimal path shifts to MAIN -> ENG -> SCI -> MED (11m)
+    graph.close_walkway("MAIN", "SCI")
+    delivery = service.request_transfer("BK-1", "MED")
+    assert delivery.route == ("MAIN", "ENG", "SCI", "MED")
+    assert delivery.total_minutes == 11
+
+    # Isolate MED completely -> next transfer fails & rolls back cleanly
+    service.register_copy(
+        "BK-2", "978-0-00-000202-2", "Graphs", "Sato", "MAIN"
+    )
+    graph.close_walkway("ENG", "SCI")
+    graph.close_walkway("ENG", "MED")
+    with pytest.raises(RouteNotFoundError):
+        service.request_transfer("BK-2", "MED")
+
+    still_main = service.get_copy("BK-2")
+    assert still_main.state == LoanState.AVAILABLE
+    assert still_main.branch_code == "MAIN"
+```
+
+---
+
+### Solution 6 — Book III Bridge: `SqliteUnitOfWork` Seam Design
+
+```python title="sqlite_uow_blueprint.py"
+class SqliteUnitOfWork:
+    def __init__(self, db_path: Path) -> None:
+        self._db_path = db_path
+        self._conn: sqlite3.Connection | None = None
+        self._committed = False
+
+    def __enter__(self) -> SqliteUnitOfWork:
+        self._committed = False
+        self._conn = sqlite3.connect(self._db_path, isolation_level=None)
+        # Acquire reserved write lock immediately to prevent lost updates
+        self._conn.execute("BEGIN IMMEDIATE")
+        self._catalog = SqliteCatalogRepo(self._conn)
+        self._deliveries = SqliteDeliveryStore(self._conn)
+        return self
+
+    def commit(self) -> None:
+        assert self._conn is not None
+        self._conn.execute("COMMIT")
+        self._committed = True
+
+    def rollback(self) -> None:
+        if self._conn is not None and self._conn.in_transaction:
+            self._conn.execute("ROLLBACK")
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        try:
+            if exc_type is not None or not self._committed:
+                self.rollback()
+        finally:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
+```
+
+1. **Why `BEGIN IMMEDIATE`:** Default SQLite `DEFERRED` transactions let two kiosks read the same `AVAILABLE` copy and then collide with `OperationalError: database is locked` when upgrading to a write lock. `BEGIN IMMEDIATE` acquires the write lock up front so concurrent kiosks serialize cleanly without lost updates.
+2. **Fail-closed cleanup:** Just like `InMemoryUnitOfWork`, omitting `commit()` or raising any exception triggers `ROLLBACK` before the `finally:` block closes the connection.
+3. **Zero core churn:** Because `CampusLogisticsService` depends strictly on the `LogisticsUnitOfWork` and `CatalogRepository` `Protocol`s, `domain.py`, `algorithms.py`, `events.py`, and `service.py` remain **100% untouched** when you plug in real relational persistence in Book III!
+
+<Callout kind="checkpoint" title="Book II Complete!">
+  Congratulations on completing <strong>Book II: Object-Oriented System Design, Pythonic Patterns &amp; Algorithms</strong>. Every seam you built in <code>campus_logistics/</code> carries straight into <strong>Book III: Backend Engineering Fundamentals</strong>, where you will bring HTTP APIs, real ACID SQL databases, security, and async I/O behind these exact boundaries.
+</Callout>

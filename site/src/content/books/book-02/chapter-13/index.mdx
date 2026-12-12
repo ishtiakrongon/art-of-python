@@ -1,0 +1,148 @@
+---
+title: "Chapter 13: Iterator, Composite & Binary Search Tree Traversals"
+subtitle: "Treat single leaves and nested hierarchies uniformly with Composite, stream trees lazily with yield from, and traverse Binary Search Trees safely without RecursionError."
+bookId: "book-02"
+chapterId: "B02-C13"
+chapterNumber: 13
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "theory"
+readingTime: "24 min read"
+pythonVersion: "Python 3.14+"
+description: "Master the Composite Pattern, Pythonic __iter__ and yield from tree iterators, Binary Search Tree invariants, and explicit-stack iterative traversal avoiding RecursionError on skewed trees."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import CompositeOrgTree from '@/components/diagrams/b02-c13/CompositeOrgTree.astro';
+import BstOrderingInorder from '@/components/diagrams/b02-c13/BstOrderingInorder.astro';
+import BalancedVsSkewedBst from '@/components/diagrams/b02-c13/BalancedVsSkewedBst.astro';
+
+## 13.1 The Opening Tension: Nested Trees & `isinstance` Branching
+
+Every growing domain eventually encounters **trees**:
+- A hotel org chart where `Sakura Hotel` contains both the General Manager (an individual) and `Operations` (a department), which in turn contains `Front Desk` and `Housekeeping`.
+- A café menu where `Morning Set` contains both individual dishes (`Tamago Sando`) and nested sub-menus (`Drinks`).
+- A directory of files and nested folders whose total byte size must be summed.
+
+If you write client code that checks `if isinstance(node, StaffLeaf): ... elif isinstance(node, DepartmentGroup): ...`, every new operation (budget sum, headcount, directory listing) duplicates recursive tree-walking boilerplate everywhere.
+
+Two classic patterns—**Composite** and **Iterator**—erase that distinction completely, and pairing them with **Binary Search Tree (BST) traversals** equips you to index and sort hierarchical data cleanly.
+
+---
+
+## 13.2 Composite + Pythonic Iterator (`__iter__` & `yield from`)
+
+The **Composite Pattern** composes objects into tree structures so **individual leaves and nested groups obey the exact same `Protocol`**.
+
+Meanwhile, in Java or C++, implementing the **Iterator Pattern** over a tree used to mean writing a separate `CompositeIterator` class with manual stack management and `hasNext()`/`next()` boilerplate. In Python, the **Iterator Protocol** (`__iter__`) plus **`yield from`** turns lazy depth-first tree traversal into **three lines of crystal-clear code**:
+
+<CodeFile
+  src="book-02/ch-13/examples/composite_menu.py"
+  title="composite_menu.py"
+  mark={[10, 14, 24, 34, 37, 38, 39]}
+/>
+
+Look at lines 24–25 and 37–39:
+- On a leaf (`MenuItem`), `__iter__` simply executes `yield self`.
+- On a composite (`MenuGroup`), `__iter__` loops over its children and runs `yield from child`—delegating lazily to either a leaf or another nested `MenuGroup`!
+- Callers can write `for item in component:` whether `component` is a single `MenuItem` or a five-level-deep `MenuGroup`.
+
+<Figure
+  number="13.1"
+  caption="Both StaffLeaf and DepartmentGroup satisfy OrgNode. Calling total_budget(), headcount(), or iterating with for staff in node works identically on a single person or the entire hotel."
+>
+  <CompositeOrgTree />
+</Figure>
+
+---
+
+## 13.3 Binary Search Trees (BST) & In-Order Traversal
+
+A **Binary Search Tree** organizes `(key, value)` nodes under one strict **ordering invariant**:
+- Every key in `node.left`'s subtree is **strictly less** than `node.key`.
+- Every key in `node.right`'s subtree is **strictly greater** than `node.key`.
+
+That invariant gives you two superpowers:
+1. **Fast lookup (`O(h)`):** At each step, compare `key` to `curr.key` and discard half the remaining tree (when balanced, `h = O(log n)`).
+2. **Sorted iteration (`O(n)`):** Visiting nodes in **in-order** (**Left → Node → Right**) yields every entry in strictly ascending key order—without calling `sorted()`!
+
+Compare the classic **recursive** in-order generator with the **explicit-stack iterative** version:
+
+<CodeFile
+  src="book-02/ch-13/examples/bst_traversals.py"
+  title="bst_traversals.py"
+  mark={[36, 44, 45, 47, 48, 51, 52]}
+/>
+
+<Figure
+  number="13.2"
+  caption="Left: every left descendant is smaller than its ancestor and every right descendant is larger. Right: the iterative loop pushes the left spine onto a Python list, pops to yield in sorted order, and shifts to the right subtree."
+>
+  <BstOrderingInorder />
+</Figure>
+
+<Callout kind="under-the-hood" title="Why Both Traversals Use O(h) Space—Yet Behave Differently in Python">
+  Mathematically, recursive and iterative in-order traversal both hold at most <code>h</code> pending ancestors (where <code>h</code> is tree height). The crucial practical difference is <strong>where</strong> that stack lives: recursion stores frames on Python's bounded call stack (default limit <code>sys.getrecursionlimit() == 1000</code>), whereas our iterative traversal stores node references in an ordinary heap-allocated <code>list</code> that scales smoothly to millions of nodes!
+</Callout>
+
+---
+
+## 13.4 Debugging Lab: Recursive Traversal Hitting `RecursionError` on a Skewed BST
+
+What happens if you build an unbalanced BST from **already-sorted employee IDs** (`0, 1, 2, ..., 1499`)—a pattern that happens *all the time* when loading auto-increment database primary keys?
+
+Every new key is larger than the previous one, so every node attaches to `.right`, degenerating the tree into a linked list of height `h = n = 1500`!
+
+<CodeFile
+  src="book-02/ch-13/examples/errors/recursive_bst_overflow_bug.py"
+  title="recursive_bst_overflow_bug.py (Intentional Bug)"
+  mark={[18, 28, 30, 34]}
+/>
+
+Calling `trigger_bug(depth=1_500)` immediately crashes CPython:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  ...
+  File "recursive_bst_overflow_bug.py", line 30, in collect_recursive
+    collect_recursive(node.right, out)
+  [Previous line repeated 996 more times]
+RecursionError: maximum recursion depth exceeded
+```
+
+<Figure
+  number="13.3"
+  caption="Inserting balanced keys keeps height near log2(n) (~10 for 1,000 nodes). Inserting sorted keys collapses an unbalanced BST into a height-n chain that overflows Python's call stack."
+>
+  <BalancedVsSkewedBst />
+</Figure>
+
+**Never "fix" this with `sys.setrecursionlimit(100_000)`**—raising the recursion limit recklessly can overflow the underlying C stack and crash the Python interpreter with a segfault! Instead:
+1. Write **iterative `insert`, `get`, and `inorder_iterative`** using an explicit `list` stack (zero recursion limit!).
+2. For production sorted indexes that must stay `O(log n)` even on sorted inputs, use a self-balancing tree (AVL, Red-Black, or B-Tree, such as PostgreSQL's B-Tree index in Book III).
+
+---
+
+## 13.5 Engineering Judgment: When NOT to Use Composite or a Hand-Rolled BST
+
+<Callout kind="engineering-note" title="Know Your Standard Library & Database Tools">
+  <ul>
+    <li><strong>Skip Composite</strong> when your hierarchy is strictly flat (two fixed levels like <code>Order -&gt; LineItem</code> never nested inside another <code>LineItem</code>). A simple parent class holding <code>list[LineItem]</code> is clearer than a recursive Composite.</li>
+    <li><strong>Don't replace Python's <code>dict</code> or <code>bisect</code> blindly with a hand-rolled BST:</strong> For exact key lookup without ordering, Python's hash table (<code>dict</code>) is expected <code>O(1)</code>. For mostly-static sorted tables, a sorted <code>list</code> with <code>bisect</code> is cache-friendlier in CPython. Build or use balanced trees when you need dynamic inserts <em>plus</em> sorted range queries (<code>min</code>, <code>max</code>, <code>[low..high]</code>).</li>
+  </ul>
+</Callout>
+
+---
+
+## 13.6 Chapter Summary & Mastery Check
+
+Verify you can answer these five questions out loud before starting the Guided Project:
+
+1. **Composite Goal:** What kind of brittle client branching does implementing a shared `OrgNode` `Protocol` on both `StaffLeaf` and `DepartmentGroup` eliminate?
+2. **Pythonic Iterator:** Why does `yield from child` make tree iteration both concise and **lazy** (not building an intermediate list of all leaves)?
+3. **BST Invariant:** Why must every key in the left subtree—not just the immediate `node.left` child—be strictly less than `node.key`?
+4. **Skewed Degradation:** What input order turns an unbalanced BST into `O(n)` height, and why does recursive traversal fail around ~1,000 nodes?
+5. **Explicit Stack Mechanics:** In `inorder_iterative`, why does the inner `while curr is not None:` loop walk strictly down `.left` pointers before popping and moving to `.right`?
+
+Ready to code? Open **2. Guided Project** to build the **Composite Org Tree & Iterative BST Index**!

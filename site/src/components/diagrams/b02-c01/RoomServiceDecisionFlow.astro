@@ -1,0 +1,60 @@
+---
+---
+<svg viewBox="0 0 820 340" width="820" height="340" role="img" aria-labelledby="b02-c01-f2-title b02-c01-f2-desc">
+  <title id="b02-c01-f2-title">Room Service Ordering Use-Case and Error-Path Decision Flow</title>
+  <desc id="b02-c01-f2-desc">Decision pipeline showing four precondition gates (kitchen hours, occupied room, item availability and positive quantity, minimum subtotal) leading either to explicit typed rejections on the right or an accepted RoomOrder postcondition at the bottom.</desc>
+  <defs>
+    <marker id="b02-c01-f2-arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b02-c01-f2-arr-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- Column labels -->
+  <text x="230" y="24" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">MAIN SUCCESS PATH (PRECONDITIONS)</text>
+  <text x="640" y="24" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-rose)">EXPLICIT FAILURE PATHS (NO STATE MUTATION)</text>
+
+  <!-- Gate 1 -->
+  <rect x="30" y="38" width="400" height="44" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="48" y="65" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">Gate 1: 6 &lt;= hour_24 &lt; 23 (Kitchen Open?)</text>
+  <line x1="430" y1="60" x2="492" y2="60" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#b02-c01-f2-arr-err)" />
+  <text x="460" y="52" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-rose)">NO</text>
+  <rect x="500" y="38" width="290" height="44" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5" />
+  <text x="645" y="64" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-rose)">raise QuietHoursError</text>
+  <line x1="230" y1="82" x2="230" y2="100" stroke="var(--svg-emerald)" stroke-width="1.8" marker-end="url(#b02-c01-f2-arr-ok)" />
+
+  <!-- Gate 2 -->
+  <rect x="30" y="106" width="400" height="44" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="48" y="133" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">Gate 2: room_number in occupied_rooms?</text>
+  <line x1="430" y1="128" x2="492" y2="128" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#b02-c01-f2-arr-err)" />
+  <text x="460" y="120" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-rose)">NO</text>
+  <rect x="500" y="106" width="290" height="44" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5" />
+  <text x="645" y="132" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-rose)">raise InvalidRoomError</text>
+  <line x1="230" y1="150" x2="230" y2="168" stroke="var(--svg-emerald)" stroke-width="1.8" marker-end="url(#b02-c01-f2-arr-ok)" />
+
+  <!-- Gate 3 -->
+  <rect x="30" y="174" width="400" height="44" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="48" y="201" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">Gate 3: All items available &amp; qty &gt;= 1?</text>
+  <line x1="430" y1="196" x2="492" y2="196" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#b02-c01-f2-arr-err)" />
+  <text x="460" y="188" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-rose)">NO</text>
+  <rect x="500" y="174" width="290" height="44" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5" />
+  <text x="645" y="200" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-rose)">raise ItemUnavailableError / ValueError</text>
+  <line x1="230" y1="218" x2="230" y2="236" stroke="var(--svg-emerald)" stroke-width="1.8" marker-end="url(#b02-c01-f2-arr-ok)" />
+
+  <!-- Gate 4 -->
+  <rect x="30" y="242" width="400" height="44" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="48" y="269" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">Gate 4: subtotal_yen &gt;= ¥1,200 minimum?</text>
+  <line x1="430" y1="264" x2="492" y2="264" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#b02-c01-f2-arr-err)" />
+  <text x="460" y="256" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-rose)">NO</text>
+  <rect x="500" y="242" width="290" height="44" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5" />
+  <text x="645" y="268" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-rose)">raise MinimumOrderError</text>
+
+  <!-- Postcondition box -->
+  <line x1="230" y1="286" x2="230" y2="300" stroke="var(--svg-emerald)" stroke-width="1.8" marker-end="url(#b02-c01-f2-arr-ok)" />
+  <rect x="30" y="304" width="760" height="30" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="410" y="323" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-emerald)">
+    POSTCONDITION: Fee computed (¥0 if subtotal &gt;= ¥3,000 else ¥300) · Immutable RoomOrder stored &amp; returned
+  </text>
+</svg>

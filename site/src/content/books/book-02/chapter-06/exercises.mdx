@@ -1,0 +1,127 @@
+---
+title: "Chapter 6 Exercises"
+subtitle: "Six varied exercises covering FIFO queue tracing, EventBus safety, memory-leak debugging, filtered subscriptions, and Observer extensions."
+bookId: "book-02"
+chapterId: "B02-C06"
+chapterNumber: 6
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice tracing discrete-event queue ticks, diagnosing live-list mutation and phantom-observer leaks, adding filtered event topics, and building new independent Observer plugins."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions page.
+
+---
+
+### Exercise 1 — Trace by Hand: Two-Desk Queue Timeline <DifficultyBadge level="easy" />
+
+Trace `DeskQueueSimulator(bus, desk_count=2, sla_wait_limit=2)` by hand on these four arrivals:
+- `G-01`: arrives at `t=0`, service `4m`
+- `G-02`: arrives at `t=0`, service `2m`
+- `G-03`: arrives at `t=1`, service `3m`
+- `G-04`: arrives at `t=2`, service `2m`
+
+Determine:
+1. Exact start minute, assigned desk (`D1` or `D2`), and wait time for each guest.
+2. Peak queue length (`peak_queue_length`).
+3. Number of `SLA_BREACHED` events (`wait > 2`) and the final `clear_minute`.
+
+<Hint label="Hint — Desk 2 finishes first!">
+  At <code>t=0</code>, Desk 1 takes <code>G-01</code> (free at <code>t=4</code>) and Desk 2 takes <code>G-02</code> (free at <code>t=2</code>). Remember phase 1 completes Desk 2 at <code>t=2</code> before phase 3 assigns waiting guests!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Push vs. Pull & `deque` Complexity <DifficultyBadge level="easy" />
+
+Answer all three questions concisely:
+1. In our Guided Project, `EventBus` uses the **Push model** (sending a frozen `CheckInEvent` dataclass) instead of the **Pull model** (passing `simulator` and letting observers call `simulator.get_queue()`). Name **two concrete advantages** of Push here.
+2. Why would replacing `collections.deque` with a plain Python `list` (`queue.pop(0)`) degrade a 100,000-guest simulation from `O(n)` to `O(n²)`?
+3. When is a direct function call strictly better than introducing an `EventBus`?
+
+<Hint label="Hint — Think about mutability and contiguous memory">
+  Consider what happens if an observer accidentally pops from <code>simulator._queue</code> in a Pull design, and remember how a Python <code>list</code> lays out pointers in memory.
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Fault-Intolerant EventBus & Duplicate Subscriptions <DifficultyBadge level="medium" />
+
+Look at this `EventBus` written by a teammate. It suffers from **two production bugs**: (1) subscribing the same observer twice causes duplicate billing/alerts, and (2) if Observer 1 raises `RuntimeError`, Observer 2 never receives the event! Spot both flaws and rewrite `subscribe()` and `publish()` so every observer receives the event and any exceptions are collected and returned (or logged) without blocking downstream listeners:
+
+```python title="fragile_bus.py"
+class FragileBus:
+    def __init__(self) -> None:
+        self._observers: list[object] = []
+
+    def subscribe(self, obs: object) -> None:
+        self._observers.append(obs)
+
+    def publish(self, event: object) -> None:
+        for obs in tuple(self._observers):
+            obs.on_event(event)  # type: ignore[attr-defined]
+```
+
+<Hint label="Hint — Isolate each observer call">
+  Deduplicate in <code>subscribe()</code> with <code>if obs not in self._observers:</code>, and wrap each <code>obs.on_event(event)</code> call inside <code>try ... except Exception as exc:</code> inside <code>publish()</code>.
+</Hint>
+
+---
+
+### Exercise 4 — Programming Challenge: `DeskUtilizationMetrics` Observer <DifficultyBadge level="medium" />
+
+Without editing `DeskQueueSimulator` or `EventBus` in `queue_sim.py`, write a brand-new observer class `DeskUtilizationMetrics` that tracks:
+1. For each `desk_id` seen in `SERVICE_STARTED` / `SERVICE_COMPLETED`, the total busy minutes (`completed_minute - started_minute`).
+2. The last event minute seen (`total_minutes`).
+3. A method `utilization_percent(desk_id: int) -> float` returning `(busy_minutes / total_minutes) * 100.0` (or `0.0` if `total_minutes == 0`).
+
+Verify with `pytest` on the 3-guest single-desk fixture (`G-01` 4m, `G-02` 3m, `G-03` 2m) that Desk 1 has `100.0%` utilization (`9 / 9` minutes busy)!
+
+<Hint label="Hint — Record start minute per desk">
+  Store <code>self._active_start: dict[int, int] = &#123;&#125;</code>. On <code>SERVICE_STARTED</code>, save <code>event.minute</code> for <code>event.desk_id</code>; on <code>SERVICE_COMPLETED</code>, pop it and add <code>event.minute - start</code> to <code>self._busy_minutes[desk_id]</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Programming Challenge: Context-Managed Scoped Subscription <DifficultyBadge level="hard" />
+
+To eliminate the Debugging Lab's **phantom listener bug** structurally, add a helper method `scoped_subscription(observer: EventObserver)` to `EventBus` using `@contextlib.contextmanager` so callers can write:
+
+```python
+with bus.scoped_subscription(temp_monitor):
+    sim.run(arrivals)
+# temp_monitor is GUARANTEED unsubscribed here—even if sim.run() raises!
+```
+
+Write the implementation and a `pytest` test proving that even when an exception occurs inside the `with` block, `bus.subscriber_count` returns to `0` and subsequent `bus.publish(...)` calls never reach `temp_monitor`.
+
+<Hint label="Hint — try...finally inside a generator">
+  Inside <code>@contextmanager</code>, call <code>self.subscribe(observer)</code>, then wrap <code>yield observer</code> in <code>try: ... finally: self.unsubscribe(observer)</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Architectural Extension: Topic-Filtered `EventBus` <DifficultyBadge level="hard" />
+
+Right now, `SlaAlertListener` receives **every** event (`GUEST_ARRIVED`, `SERVICE_STARTED`, `SERVICE_COMPLETED`, `SLA_BREACHED`) and ignores 75% of them with an `if` check. Extend `EventBus` with optional **topic filtering**:
+1. Update `subscribe(self, observer: EventObserver, kinds: set[EventKind] | None = None) -> None`:
+   - If `kinds is None`, the observer receives **all** event kinds (backward compatible!).
+   - If `kinds` is a non-empty set (e.g., `{EventKind.SLA_BREACHED}`), deliver only matching events.
+2. Keep `unsubscribe(observer)` idempotent and snapshot-safe during `publish()`.
+3. Explain the trade-off: when is topic filtering in the bus cleaner than filtering inside each observer?
+
+<Hint label="Hint — Store observer -> allowed kinds">
+  A dictionary <code>self._subscriptions: dict[EventObserver, frozenset[EventKind] | None] = &#123;&#125;</code> preserves insertion order in Python 3.7+, deduplicates observers automatically, and lets <code>publish()</code> iterate over <code>tuple(self._subscriptions.items())</code>!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare Your Work?">
+  After running your code and tests locally, open <a href="/book-02/chapter-06/solutions/"><strong>4. Solutions</strong></a> to compare your answers and design reasoning.
+</Callout>

@@ -1,0 +1,50 @@
+---
+---
+<svg viewBox="0 0 820 272" width="820" height="272" role="img" aria-labelledby="b02-c11-f1-title b02-c11-f1-desc">
+  <title id="b02-c11-f1-title">Onion-Layer Object Decorator Stack</title>
+  <desc id="b02-c11-f1-desc">Shows nested runtime wrappers all implementing the CatalogLookup Protocol: AuditCatalogDecorator wraps CachingCatalogProxy which wraps SlowCatalogSource. Calls travel inward and return values travel outward.</desc>
+  <defs>
+    <marker id="b02-c11-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c11-f1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Caller -->
+  <rect x="16" y="88" width="124" height="82" rx="10" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="78" y="114" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">Caller</text>
+  <text x="78" y="136" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-accent)">fetch("TEA-01")</text>
+  <text x="78" y="156" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-muted)">CatalogLookup</text>
+
+  <!-- Outer Onion Layer: AuditCatalogDecorator -->
+  <rect x="176" y="16" width="628" height="218" rx="16" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <text x="196" y="40" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-violet)">AuditCatalogDecorator (outer wrapper · implements CatalogLookup)</text>
+  <text x="196" y="220" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">Post-hook: appends "FETCH TEA-01 → ¥2,400" to audit_log</text>
+
+  <!-- Middle Layer: CachingCatalogProxy -->
+  <rect x="256" y="54" width="526" height="146" rx="14" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.7" />
+  <text x="276" y="78" font-family="var(--font-mono)" font-size="11.2" font-weight="700" fill="var(--svg-accent)">CachingCatalogProxy (middle layer · implements CatalogLookup)</text>
+  <text x="276" y="186" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-muted)">Checks self._cache; increments hits or misses</text>
+
+  <!-- Inner Core: SlowCatalogSource -->
+  <rect x="366" y="92" width="394" height="74" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="563" y="118" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">SlowCatalogSource (real target)</text>
+  <text x="563" y="140" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">Returns CatalogItem("TEA-01", "Matcha Gift Tin", 2400)</text>
+
+  <!-- Inward Request Arrows -->
+  <line x1="140" y1="114" x2="174" y2="114" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c11-f1-arr)" />
+  <line x1="210" y1="114" x2="254" y2="114" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c11-f1-arr)" />
+  <line x1="312" y1="114" x2="364" y2="114" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c11-f1-arr)" />
+
+  <!-- Outward Return Arrows -->
+  <line x1="364" y1="146" x2="314" y2="146" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c11-f1-em)" />
+  <line x1="254" y1="146" x2="212" y2="146" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c11-f1-em)" />
+  <line x1="174" y1="146" x2="142" y2="146" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c11-f1-em)" />
+
+  <!-- Footer note -->
+  <text x="410" y="258" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Every layer exposes fetch(sku) -&gt; CatalogItem, so callers never know how many wrappers surround the core.
+  </text>
+</svg>

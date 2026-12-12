@@ -1,0 +1,228 @@
+---
+title: "Chapter 5: Strategy Pattern & Pluggable Sorting Engines"
+subtitle: "Encapsulate varying algorithms behind a clean Protocol or Callable—and compare Insertion Sort, Merge Sort, Quick Sort, and Timsort head-to-head."
+bookId: "book-02"
+chapterId: "B02-C05"
+chapterNumber: 5
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "theory"
+readingTime: "22 min read"
+pythonVersion: "Python 3.14+"
+description: "Learn the Strategy Pattern the Pythonic way (Callable vs. Protocol), implement and analyze Insertion Sort, Merge Sort, Quick Sort, and Timsort, understand stability and the Omega(n log n) lower bound, and debug Quick Sort's O(n^2) worst-case recursion crash."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import StrategySocket from '@/components/diagrams/b02-c05/StrategySocket.astro';
+import MergeVsInsertion from '@/components/diagrams/b02-c05/MergeVsInsertion.astro';
+import SortingComplexityMatrix from '@/components/diagrams/b02-c05/SortingComplexityMatrix.astro';
+
+## 5.1 The Opening Tension: When One `if mode == ...` Swallows Your Engine
+
+Imagine you maintain the nightly reservation-export service for **Kamo Grand Hotel**. On week one, operations asks for bookings sorted by check-in hour. You write a tidy 15-line function.
+
+Then reality arrives:
+- Front-desk staff export **tiny, nearly-sorted** arrival lists every 5 minutes and want minimal allocations.
+- Finance runs a **100,000-row nightly audit** and demands guaranteed worst-case latency (`O(n log n)`) *plus* **stability** so reservations with the same check-in hour never flip their booking IDs.
+- Analytics wants to benchmark a custom **3-way Quick Sort** against Python's built-in **Timsort** on datasets heavy with duplicate room rates.
+
+A teammate reaches for the first two instincts every developer tries—and both turn painful fast:
+1. **The Giant Branching Monolith:** stuffing every algorithm into one `if mode == "insertion_by_hour": ... elif mode == "merge": ...` function. Every new algorithm forces you to open and re-test the same fragile function (violating the **Open-Closed Principle**).
+2. **The Subclass Explosion:** creating `InsertionSortedExporter(Exporter)`, `MergeSortedExporter(Exporter)`, `QuickSortedExporter(Exporter)`—and then doubling the class count again the moment you add CSV vs. JSON output!
+
+Look at the rigid branching version before we fix it:
+
+<CodeFile
+  src="book-02/ch-05/examples/rigid_inheritance.py"
+  title="rigid_inheritance.py (Before Strategy)"
+  mark={[18, 28, 30]}
+/>
+
+Running it works for today's two modes:
+
+```text frame="terminal"
+BK-101 | 14:00 | ¥18,000
+BK-102 | 14:00 | ¥31,000
+BK-103 | 15:00 | ¥24,000
+```
+
+**Feel the design smell:** the *export workflow* stays stable, while the *sorting algorithm* varies constantly. Yet both are glued together inside one function.
+
+---
+
+## 5.2 The Strategy Pattern: Encapsulate What Varies (HAS-A Beats IS-A)
+
+The first principle in *Head First Design Patterns* solves this tension in one sentence:
+
+> **Identify the aspects of your application that vary, and separate them from what stays the same.**
+
+Instead of making `SortingEngine` *inherit* an algorithm (`IS-A`), give `SortingEngine` a pluggable **socket** that *holds* a sorting strategy (`HAS-A`). Callers can plug in Insertion Sort, Merge Sort, Quick Sort, or Timsort—or swap strategies at runtime—without touching a single line inside `SortingEngine`.
+
+<Callout kind="definition" title="The Strategy Pattern">
+  <strong>Strategy</strong> defines a family of interchangeable algorithms, encapsulates each one behind a common contract, and lets the algorithm vary independently from the context that uses it.
+</Callout>
+
+<Figure
+  number="5.1"
+  caption="SortingEngine delegates sorting through a structural SortStrategy[T] Protocol socket. Any class matching the name property and sort() signature plugs in without inheriting from a shared base class."
+>
+  <StrategySocket />
+</Figure>
+
+### Pythonic Strategy: First-Class `Callable` vs. `Protocol` Class
+
+In 1990s Java, you *had* to write an interface and a class wrapper even for a three-line strategy, because functions weren't first-class objects. **In Python 3.14+, functions ARE objects.**
+
+Before creating a class hierarchy, ask: *does this strategy need configuration, telemetry, or multiple methods?*
+
+<CodeFile
+  src="book-02/ch-05/examples/callable_vs_protocol.py"
+  title="callable_vs_protocol.py"
+  mark={[9, 15, 25, 37]}
+/>
+
+Running this produces:
+
+```text frame="terminal"
+Ascending: [74, 82, 88, 91, 95]
+Descending: [95, 91, 88, 82, 74]
+Top 3: [95, 91, 88]
+```
+
+Notice the rule of thumb:
+- **Zero state, single operation?** Use a plain function typed with `Callable[[list[int]], list[int]]` (just like Python's own `sorted(items, key=...)`!).
+- **Needs configuration, metadata (`.name`), or instrumentation?** Define a structural `Protocol` (or callable object with `__call__`) like `SortStrategy[T]` in our Guided Project.
+
+---
+
+## 5.3 Four Classic Sorting Engines Under the Microscope
+
+Strategy gives us the **architectural socket**; classic computer science gives us **real algorithms** worth plugging into it. Let's analyze the four algorithms you will build and benchmark in the Guided Project.
+
+### 1. Insertion Sort — The Nearly-Sorted Champion
+Insertion Sort grows a **sorted prefix** from left to right. At index `i`, it picks `current = data[i]` and shifts larger elements in the sorted prefix one slot to the right until `current` drops into place.
+
+- **Best case `O(n)`:** On an already-sorted or nearly-sorted list, the inner `while` loop stops on its very first comparison!
+- **Worst case `O(n²)`:** On a strictly reversed list of `n` elements, every element shifts past the entire prefix: `n(n - 1) / 2` comparisons (for `n = 120`, that's `7,140` comparisons!).
+- **Space & Stability:** `O(1)` extra space (in-place) and **stable** (we stop shifting when `current >= data[j]`, never jumping over equal keys).
+
+### 2. Merge Sort — Divide-and-Conquer Certainty
+Merge Sort recursively splits the sequence in half until every slice has length `<= 1` (trivially sorted), then **merges** pairs of sorted halves into one sorted output.
+
+- **Time `O(n log n)` everywhere:** Halving creates `log₂(n)` recursion levels; each level merges all `n` elements in linear time `O(n)`. Worst case, average case, and best case are all `O(n log n)`—no adversarial input can ambush it.
+- **Space `O(n)`:** Merging requires allocating temporary output lists.
+- **Stability:** **Stable**, provided tie-breaking prefers the left half (`if right[j] < left[i]:` takes `right`, otherwise `left`).
+
+<Figure
+  number="5.2"
+  caption="Merge Sort divides down to single-element leaves and merges sorted pairs in O(n log n) guaranteed time. Insertion Sort works in place by shifting elements across a growing sorted prefix—blazing fast when few shifts are needed, quadratic when reversed."
+>
+  <MergeVsInsertion />
+</Figure>
+
+### 3. Quick Sort — Partitioning & Pivot Discipline
+Quick Sort picks a **pivot**, partitions elements into `less`, `equal`, and `greater`, and recursively sorts `less` and `greater`.
+
+- **Average case `O(n log n)`:** Balanced splits halve the work at every level, with tiny constants.
+- **3-way partitioning (`less` / `equal` / `greater`):** When inputs contain many duplicate keys (such as hotel room tiers `10, 20, 30, 40`), equal elements drop out of recursion immediately—shrinking work dramatically!
+- **The Danger (`O(n²)` worst case):** If you always pick a bad pivot (e.g., the smallest element on every recursive step), partitions become `[0]` and `[n - 1]`. Using **median-of-three** (median of first, middle, and last element) or a randomized pivot neutralizes sorted and reversed inputs cleanly.
+- **Stability:** Standard in-place Quick Sort is **not stable** (long-distance swaps jump equal elements past one another).
+
+### 4. Timsort — Python's Built-In Hybrid (`sorted()`)
+Python's `list.sort()` and `sorted()` run **Timsort** (engineered by Tim Peters specifically for real-world data):
+1. It scans the input for naturally occurring **runs** (already ascending or strictly descending subsequences, reversing descending runs in place!).
+2. Short runs are extended to a minimum run length using **binary Insertion Sort**.
+3. Runs are merged bottom-up using a galloping **Merge Sort** with an invariant stack.
+
+Result: **`O(n)` on already-sorted or reversed inputs** (just `n - 1` comparisons!), **guaranteed `O(n log n)` worst case**, **stable**, and executed at native C speed inside CPython.
+
+---
+
+## 5.4 Why Sorting Stability & the `Ω(n log n)` Bound Matter
+
+### Why Stability Is a Real Business Requirement
+Suppose reservations arrive already ordered by `booking_id` (`BK-01`, `BK-02`, `BK-03`, `BK-04`), and you sort them by `checkin_hour`:
+
+<CodeFile
+  src="book-02/ch-05/examples/stability_demo.py"
+  title="stability_demo.py"
+  mark={[25, 26]}
+/>
+
+Output:
+
+```text frame="terminal"
+14:00 -> BK-02 (Kenji)
+14:00 -> BK-04 (Sora)
+15:00 -> BK-01 (Hana)
+15:00 -> BK-03 (Yuki)
+```
+
+Notice `BK-02` stayed ahead of `BK-04` (both at `14:00`), and `BK-01` stayed ahead of `BK-03` (both at `15:00`). **Stability** makes multi-column table sorting work: sort by secondary key first, then stably sort by primary key.
+
+<Callout kind="under-the-hood" title="Why No Comparison Sort Can Beat Ω(n log n)">
+  Any algorithm that learns order purely by asking yes/no questions (<code>a &lt; b</code>) forms a binary <strong>decision tree</strong>. Because <code>n</code> distinct items have <code>n!</code> possible starting permutations, the tree must have at least <code>n!</code> leaves. A binary tree of height <code>h</code> has at most <code>2^h</code> leaves, so <code>h &gt;= log2(n!)</code>, which by Stirling's approximation is <strong>Ω(n log n)</strong>. Only non-comparison sorts (like Counting Sort or Radix Sort on bounded integer keys) can break that barrier.
+</Callout>
+
+<Figure
+  number="5.3"
+  caption="At-a-glance comparison of the four sorting strategies across time complexity, auxiliary space, stability, and ideal workload."
+>
+  <SortingComplexityMatrix />
+</Figure>
+
+---
+
+## 5.5 Debugging Lab: Naive Quick Sort's `RecursionError` on Sorted Data
+
+Here is one of the most famous performance bugs in software engineering. Look at `naive_quick_sort` below—it passes every small random unit test you throw at it:
+
+<CodeFile
+  src="book-02/ch-05/examples/errors/naive_quicksort_bug.py"
+  title="naive_quicksort_bug.py (Intentional Bug)"
+  del={[10]}
+/>
+
+Now feed it an **already-sorted** list of `1,200` integers (one of the *most common* inputs in production databases!). Python 3.14 immediately crashes:
+
+```text frame="terminal"
+  File "naive_quicksort_bug.py", line 14, in naive_quick_sort
+    return naive_quick_sort(less) + [pivot] + naive_quick_sort(greater)
+                                              ~~~~~~~~~~~~~~~~^^^^^^^^^
+  [Previous line repeated 995 more times]
+RecursionError: maximum recursion depth exceeded
+```
+
+**Why did a sorted list crash Quick Sort?**
+- Line 10 picks `pivot = items[0]`, which is the **minimum** element of `0..1199`.
+- `less` is `[]` (size `0`), and `greater` has size `1,199`!
+- Next call: `less = []`, `greater` has size `1,198`—creating a skewed chain of **1,200 nested stack frames** that blasts past Python's default recursion limit (`1,000`) and degrades time complexity to `O(n²)`!
+
+**The fix:** Choose the pivot using **median-of-three** (`median(seq[0], seq[len(seq)//2], seq[-1])`) or a random element, and use 3-way partitioning (`less`, `equal`, `greater`) so sorted, reversed, and all-equal inputs split evenly in `O(log n)` stack depth.
+
+---
+
+## 5.6 Engineering Judgment: When NOT to Use Strategy (or Hand-Rolled Sorts)
+
+<Callout kind="engineering-note" title="Don't Over-Engineer — and Don't Beat Timsort for Fun">
+  <ul>
+    <li><strong>In everyday Python production code, always default to <code>sorted()</code> / <code>list.sort()</code>.</strong> CPython's C-level Timsort is stable, adaptive, battle-tested, and 20–50x faster than any pure-Python loop. You implement Insertion, Merge, and Quick Sort to understand complexity, stability, and pluggable engines—not to replace <code>sorted()</code> in a CRUD endpoint.</li>
+    <li><strong>Don't create a Strategy Protocol for a single fixed behavior.</strong> If there is only one algorithm and zero evidence a second one is coming, write a clean function and move on.</li>
+    <li><strong>Prefer a <code>Callable</code> over a Strategy class</strong> whenever the strategy has no internal state, no configuration parameters, and no extra metadata methods.</li>
+  </ul>
+</Callout>
+
+---
+
+## 5.7 Mastery Check
+
+Before opening the **Guided Project**, make sure you can answer each question without peeking:
+
+1. Why does composition (`SortingEngine` **HAS-A** `SortStrategy`) beat inheritance (`MergeSortedEngine` **IS-A** `SortingEngine`) when sorting rules and export formats vary independently?
+2. When should a Python engineer pass a plain function (`Callable`) instead of defining a `Protocol` and strategy classes?
+3. Why does Insertion Sort beat Merge Sort on a nearly-sorted list of 120 integers, yet collapse on a reversed list?
+4. What exact comparison condition (`<` vs. `<=`) preserves stability inside Merge Sort's merge loop?
+5. Why does naive Quick Sort (`pivot = items[0]`) crash with `RecursionError` on `list(range(1200))`?
+
+Ready to build and benchmark all four sorting strategies head-to-head? Open **[2. Guided Project](/book-02/chapter-05/project/)**.

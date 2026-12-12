@@ -1,0 +1,171 @@
+---
+title: "Chapter 2 Solutions"
+subtitle: "Annotated answers, verified code, and domain-modeling trade-offs for all six Chapter 2 exercises."
+bookId: "book-02"
+chapterId: "B02-C02"
+chapterNumber: 2
+part: "Part I — System Modeling & Design Principles"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 2 exercises covering Entity vs. Value Object classification, set/hash tracing, frozen key fixes, UML TimeRange overlap invariants, overdue/hold aggregate extensions, and bounded-context modeling."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Domain Modeling Principle">
+  There is no universal "always an Entity" or "always a Value Object" rule—the right choice always depends on what invariants and lifecycles <em>your</em> system actually tracks.
+</Callout>
+
+---
+
+### Solution 1 — Classify Entity vs. Value Object
+
+1. **Physical Bicycle → Entity:** Tracked individually by frame serial number as battery level and maintenance state mutate over time.
+2. **GPS Coordinate → Value Object:** Completely defined by `(latitude, longitude)`; two identical coordinates are interchangeable.
+3. **Rental Receipt Amount → Value Object:** Immutable money value (`amount_yen`, `currency`) with no independent identity.
+4. **Student Rider → Entity:** Identified by `student_id` even if their name or suspension status changes.
+5. **Time Slot → Value Object:** Immutable `(start_time, end_time)` span compared by value.
+6. **Docking Station → Entity:** Identified by `station_id` with live mutable occupancy over time.
+
+---
+
+### Solution 2 — Predict Output: Hashing & Identity Trap
+
+**Exact output:**
+
+```text frame="terminal"
+1 1
+True False
+```
+
+**Why:**
+- `Tag("CS") == Tag("CS")` and hashes match, so `tags` contains **1** element.
+- `a1` and `a2` share `asset_id == "A-1"`, so `a1 == a2` is **`True`** and `hash(a1) == hash(a2)`. Therefore `assets` deduplicates them to **1** element—even though their `label` strings differ!
+- `a1 is a2` is **`False`** because they are still two distinct Python objects allocated separately in memory.
+
+---
+
+### Solution 3 — Bug Hunt: The Mutable Dictionary Key
+
+**Two serious bugs:**
+1. **Mutating a hashed key breaks dictionary lookup:** `lookup_demo()` returns **`False`**! The key was stored in the bucket for `"9784000001014"`, then `key.digits` mutated to `"9784000002028"`. Searching `key in titles` hashes the new digits, looks in a completely different bucket, and claims the key is missing—leaving an unreachable ghost entry inside `titles`!
+2. **Missing validation:** `IsbnKey` accepts arbitrary strings without checking 13 digits or checksum.
+
+**Fixed Value Object:**
+
+```python title="fixed_isbn_key.py"
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class IsbnKey:
+    digits: str
+
+    def __post_init__(self) -> None:
+        cleaned = self.digits.replace("-", "").replace(" ", "")
+        if len(cleaned) != 13 or not cleaned.isdigit():
+            raise ValueError(f"Invalid ISBN-13: {self.digits!r}")
+        object.__setattr__(self, "digits", cleaned)
+```
+
+With `frozen=True`, Python automatically synthesizes a safe `__hash__` and raises `FrozenInstanceError` if anyone tries to mutate `key.digits`.
+
+---
+
+### Solution 4 — UML Multiplicities to Python Invariants
+
+```python title="meeting_rooms.py"
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class TimeRange:
+    start_hour: int
+    end_hour: int
+
+    def __post_init__(self) -> None:
+        if not (8 <= self.start_hour < self.end_hour <= 21):
+            raise ValueError(
+                "TimeRange must satisfy 8 <= start_hour < end_hour <= 21."
+            )
+
+    def overlaps(self, other: TimeRange) -> bool:
+        return (
+            self.start_hour < other.end_hour
+            and other.start_hour < self.end_hour
+        )
+
+
+class MeetingRoom:
+    def __init__(self, room_code: str) -> None:
+        if not room_code.strip():
+            raise ValueError("room_code must not be blank.")
+        self.room_code = room_code.strip()
+        self._bookings: dict[str, TimeRange] = {}
+
+    def reserve(self, booking_id: str, slot: TimeRange) -> None:
+        if booking_id in self._bookings:
+            raise ValueError(f"Duplicate booking_id: {booking_id!r}")
+        for existing_id, existing_slot in self._bookings.items():
+            if existing_slot.overlaps(slot):
+                raise ValueError(
+                    f"Slot {slot} overlaps existing booking {existing_id}."
+                )
+        self._bookings[booking_id] = slot
+```
+
+Notice that `TimeRange(9, 10).overlaps(TimeRange(10, 11))` cleanly returns `False` because `9 < 11 and 10 < 10` is `False`.
+
+---
+
+### Solution 5 — Overdue Audit & FIFO Hold Queue
+
+```python title="catalog_holds.py"
+from collections import deque
+from datetime import date
+
+# Inside LibraryCatalog.__init__:
+#   self._holds_by_isbn: dict[Isbn, deque[str]] = {}
+
+
+def overdue_loans(catalog, today: date):
+    overdue = [
+        loan
+        for member in catalog._members_by_id.values()
+        for loan in member._active_loans.values()
+        if loan.window.is_overdue(today)
+    ]
+    return sorted(
+        overdue, key=lambda loan: (loan.window.due_on, loan.copy_id)
+    )
+
+
+def place_hold(catalog, isbn, member_id: str) -> None:
+    if catalog.find_title(isbn) is None:
+        raise ValueError(f"Unknown ISBN: {isbn.digits}")
+    if member_id not in catalog._members_by_id:
+        raise ValueError(f"Unknown member: {member_id!r}")
+    if catalog.available_copies(isbn):
+        raise ValueError("Cannot place hold while copies are available.")
+    queue: deque[str] = catalog._holds_by_isbn.setdefault(isbn, deque())
+    if member_id in queue:
+        raise ValueError(f"Member {member_id!r} already holds a queue spot.")
+    queue.append(member_id)
+
+
+def next_hold_member(catalog, isbn) -> str | None:
+    queue: deque[str] | None = catalog._holds_by_isbn.get(isbn)
+    return queue[0] if queue else None
+```
+
+*(In production inside `LibraryCatalog`, expose `member.active_loans()` as a read-only `tuple[LoanRecord, ...]` rather than reading private `member._active_loans` directly.)*
+
+---
+
+### Solution 6 — Bounded Context: Value Object vs. Entity for `Address`
+
+- **Engineer A (E-commerce Orders) should model `ShippingAddress` as a frozen Value Object.** An order invoice is a historical record: *"Where did we ship Order #8821 on March 4?"* If an order points to a shared mutable `Address` Entity and the customer later moves from Tokyo to Osaka and edits their profile address, **every historical order silently rewrites history** to claim past boxes were shipped to Osaka! Copying an immutable `ShippingAddress` snapshot onto each order prevents this corruption completely.
+- **Engineer B (Postal-Carrier Route DB) should model `DeliveryPoint` / `Address` as an Entity.** Here the physical building itself has a permanent municipal identity whose gate code, locker availability, and driver instructions evolve over years. Two records with the same street string still refer to one persistent physical stop whose operational history must stay unified.
+
+**Key design lesson:** Entity vs. Value Object is not an inherent property of English nouns—it is a property of **your domain's lifecycle and invariants**.

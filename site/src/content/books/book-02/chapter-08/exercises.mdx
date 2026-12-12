@@ -1,0 +1,125 @@
+---
+title: "Chapter 8 Exercises"
+subtitle: "Six targeted problems covering state machine tracing, Strategy vs. State judgment, guard bug hunting, terminal states, and persistence hydration."
+bookId: "book-02"
+chapterId: "B02-C08"
+chapterNumber: 8
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice tracing EquipmentRental transitions, distinguishing State vs. Strategy and transition tables, fixing guard ordering bugs, adding terminal states, and rehydrating State objects from stored enums."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Work through every problem locally in VS Code **before** opening the Solutions page.
+
+---
+
+### Exercise 1 — Trace by Hand: Legal Moves vs. Guard Rejections <DifficultyBadge level="easy" />
+
+Starting from `gear = EquipmentRental("MIC-02", "Boom Mic")`, trace the **exact outcome** (new `state_name`, `borrower_id`, or exact exception type raised) for each step in sequence:
+1. `gear.reserve("M-10")`
+2. `gear.reserve("M-20")`
+3. `gear.checkout("M-20")`
+4. `gear.checkout("M-10")`
+5. `gear.flag_damage("STAFF-1", "Bent clip")`
+6. `gear.return_equipment("M-10")`
+7. `gear.flag_damage("STAFF-1", "Bent clip")`
+
+<Hint label="Hint — Distinguish PermissionError vs. InvalidStateTransitionError">
+  Step 3 is a <em>legal action</em> for the state (<code>RESERVED</code>) that fails a <strong>guard</strong> (wrong borrower). Step 5 is an <em>illegal action</em> for the state (<code>CHECKED_OUT</code>).
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: State vs. Strategy vs. Transition Table <DifficultyBadge level="easy" />
+
+For each of the three scenarios below, pick the **cleanest Pythonic design** (**Plain Transition Table**, **Polymorphic State Objects**, or **Strategy Pattern**) and justify your choice in 2–3 sentences:
+1. A blog post moving between `DRAFT → SCHEDULED → PUBLISHED → ARCHIVED` with no custom per-state behavior beyond validating legal jumps.
+2. A shipping-cost calculator letting callers plug in `StandardShipping`, `ExpressShipping`, or `PickupFree` at checkout.
+3. A bank escrow contract moving through `FUNDED → UNDER_DISPUTE → RELEASED / REFUNDED`, where each state enforces distinct authorization guards, fee calculations, and rollback rules.
+
+<Hint label="Hint — Ask two questions">
+  Question 1: Does the <em>caller</em> pick the behavior freely, or does the <em>lifecycle</em> govern transitions? Question 2: Do states carry rich guards/behavior or just status labels?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: The Stale Borrower Leak <DifficultyBadge level="medium" />
+
+Look closely at this simplified `CheckedOutState` and `AvailableState`. There is a subtle **state-cleanup bug** that causes a later `reserve()` or audit check to see stale data, plus a **guard-order bug** in `cancel_reservation()`. Spot and fix both:
+
+```python title="buggy_states.py"
+class CheckedOutState:
+    def return_equipment(self, rental: object, member_id: str) -> None:
+        if member_id != rental.borrower_id:
+            raise PermissionError("Wrong borrower.")
+        # BUG 1: What happened to rental.borrower_id?
+        rental._transition_to(InspectingState())
+
+
+class ReservedState:
+    def cancel_reservation(self, rental: object, member_id: str) -> None:
+        rental._set_borrower(None)
+        if member_id != rental.borrower_id:
+            raise PermissionError("Wrong borrower.")
+        rental._transition_to(AvailableState())
+```
+
+<Hint label="Hint — Trace ReservedState.cancel_reservation line by line!">
+  In <code>cancel_reservation</code>, line 11 sets <code>borrower_id = None</code> <em>before</em> line 12 compares <code>member_id != rental.borrower_id</code>—so EVERY member (even the rightful owner!) triggers <code>PermissionError</code> AND wipes <code>borrower_id</code> to <code>None</code>!
+</Hint>
+
+---
+
+### Exercise 4 — Programming Challenge: Terminal `RetiredState` <DifficultyBadge level="medium" />
+
+Extend `rental_state.py` to support permanent asset retirement:
+1. Add `StateName.RETIRED = "RETIRED"` and `RetiredState(_BaseRentalState)` (which overrides **zero** transition methods—so every action raises `InvalidStateTransitionError`!).
+2. Add `retire(rental, admin_id: str, reason: str) -> None` to `RentalState`, `_BaseRentalState`, and `EquipmentRental`.
+3. Permit `retire()` ONLY from `AvailableState` and `MaintenanceState` (rejecting blank `admin_id` or `reason` with `ValueError`).
+4. Write `pytest` tests verifying that retiring a `CHECKED_OUT` asset raises `InvalidStateTransitionError`, while retiring from `MAINTENANCE` locks the asset permanently in `RETIRED`.
+
+<Hint label="Hint — Terminal states are effortless with default-deny!">
+  Because <code>_BaseRentalState</code> rejects every action by default, <code>RetiredState</code> needs literally two lines: <code>class RetiredState(_BaseRentalState): name = StateName.RETIRED</code>!
+</Hint>
+
+---
+
+### Exercise 5 — Programming Challenge: Rehydrating a State Machine from Persisted Data <DifficultyBadge level="hard" />
+
+In a real backend (Book III–IV), you don't keep `EquipmentRental` objects in RAM forever—you save `(asset_id, title, state_name.value, borrower_id)` to a database row and reconstruct the object on the next HTTP request!
+Write an alternative constructor `@classmethod def from_snapshot(cls, asset_id: str, title: str, state_name: str, borrower_id: str | None) -> EquipmentRental`:
+1. Map `StateName(state_name)` via a lookup dictionary `STATE_REGISTRY: dict[StateName, type[_BaseRentalState]]` back to the exact concrete state object (raising `ValueError` on unknown state names).
+2. Enforce **cross-field invariants** during hydration:
+   - `RESERVED` and `CHECKED_OUT` **must** have a non-blank `borrower_id`.
+   - `AVAILABLE`, `INSPECTING`, and `MAINTENANCE` **must** have `borrower_id is None`.
+3. Verify with `pytest` that a rehydrated `RESERVED` rental immediately enforces borrower guards on `checkout()`.
+
+<Hint label="Hint — Never trust raw database strings blindly">
+  Check <code>StateName(state_name)</code> first, validate the <code>borrower_id</code> invariant for that state, and assign <code>rental._state = STATE_REGISTRY[parsed_state]()</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Architectural Refactor: Event-Emitting State Machine (Ch 6 + Ch 8 Synthesis) <DifficultyBadge level="hard" />
+
+Combine **Chapter 6 (Observer)** with **Chapter 8 (State)**!
+Modify `EquipmentRental` to accept an optional callback `on_transition: Callable[[AuditEntry], None] | None = None`:
+1. Inside `_transition_to()`, immediately after appending `entry` to `self._audit`, invoke `self._on_transition(entry)` if provided.
+2. Demonstrate how a downstream `MaintenanceAlertListener` automatically triggers a repair ticket whenever `entry.to_state is StateName.MAINTENANCE`, without `InspectingState` or `MaintenanceState` knowing anything about repair ticketing!
+3. Why is calling `self._on_transition(entry)` **after** updating `self._state` (not before!) critical?
+
+<Hint label="Hint — Check what the listener sees if it queries rental.state_name">
+  If a listener inspects <code>rental.state_name</code> inside the callback before <code>self._state = next_state</code> runs, it would observe the stale previous state!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare Solutions?">
+  After testing your answers locally, open <a href="/book-02/chapter-08/solutions/"><strong>4. Solutions</strong></a> to review the reference implementations and design trade-offs.
+</Callout>

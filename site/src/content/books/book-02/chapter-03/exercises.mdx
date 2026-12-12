@@ -1,0 +1,175 @@
+---
+title: "Chapter 3 Exercises"
+subtitle: "Six GRASP & SOLID exercises covering responsibility assignment, ISP/DIP refactoring, LSP bug hunting, and Pythonic callable trade-offs."
+bookId: "book-02"
+chapterId: "B02-C03"
+chapterNumber: 3
+part: "Part I — System Modeling & Design Principles"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice diagnosing SOLID violations, assigning GRASP Information Expert roles, refactoring bloated Protocols under ISP, catching subtle LSP bugs, and choosing between Protocols and Callables."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every question locally before opening the Solutions page.
+
+---
+
+### Exercise 1 — Identify the SOLID / GRASP Violation <DifficultyBadge level="easy" />
+
+Match each code smell below to the **primary principle** being violated (**SRP**, **OCP**, **LSP**, **ISP**, **DIP**, or **GRASP Information Expert**) and state why in one sentence:
+
+1. A `ShippingCalculator` class has a 90-line `if carrier == "yamato": ... elif carrier == "sagawa": ... elif carrier == "jp_post": ...` chain edited every time a new courier joins.
+2. A `PrinterDevice` `Protocol` defines `print_page()`, `scan_pdf()`, and `send_fax()`, forcing a receipt printer class to implement `scan_pdf()` by raising `NotImplementedError`.
+3. `BillingService.__init__` hardcodes `self._mailer = SmtpMailer("smtp.hotel.local")` directly inside the constructor.
+4. `CheckoutController` reaches into `cart._items` to sum `item.price * item.qty` instead of asking `cart.subtotal()`.
+
+<Hint label="Hint — Match each smell to its exact symptom">
+  Editing an existing switch chain on every new variant points to <strong>OCP</strong>; forcing unused methods with <code>NotImplementedError</code> points to <strong>ISP</strong>; reaching into another object's internals points to <strong>Information Expert</strong>.
+</Hint>
+
+---
+
+### Exercise 2 — Trace OCP Structural Subtyping With `Protocol` <DifficultyBadge level="easy" />
+
+Without running Python, answer both questions about the snippet below:
+
+```python title="trace_protocol.py"
+from typing import Protocol
+
+
+class DiscountRule(Protocol):
+    def apply(self, subtotal_yen: int) -> int: ...
+
+
+class FlatCoupon:
+    def __init__(self, off_yen: int) -> None:
+        self.off_yen = off_yen
+
+    def apply(self, subtotal_yen: int) -> int:
+        return max(0, subtotal_yen - self.off_yen)
+
+
+def checkout(subtotal: int, rule: DiscountRule) -> int:
+    return rule.apply(subtotal)
+
+
+print(checkout(3000, FlatCoupon(500)))
+print(issubclass(FlatCoupon, DiscountRule))
+```
+
+1. What does line 20 print?
+2. What happens on line 21 (`issubclass(FlatCoupon, DiscountRule)`) at runtime—and why?
+
+<Hint label="Hint — Check @runtime_checkable">
+  By default, a <code>typing.Protocol</code> is checked statically by Pyright, NOT via runtime <code>isinstance()</code> / <code>issubclass()</code> unless decorated with <code>@runtime_checkable</code>!
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: The Classic Square-Inherits-Rectangle LSP Trap <DifficultyBadge level="medium" />
+
+Look at this classic OOP inheritance bug written in Python:
+
+```python title="lsp_trap.py"
+class Rectangle:
+    def __init__(self, width: int, height: int) -> None:
+        self._width = width
+        self._height = height
+
+    def set_width(self, w: int) -> None:
+        self._width = w
+
+    def set_height(self, h: int) -> None:
+        self._height = h
+
+    def area(self) -> int:
+        return self._width * self._height
+
+
+class Square(Rectangle):
+    def set_width(self, w: int) -> None:
+        self._width = w
+        self._height = w
+
+    def set_height(self, h: int) -> None:
+        self._width = h
+        self._height = h
+
+
+def resize_banner(rect: Rectangle) -> int:
+    rect.set_width(5)
+    rect.set_height(4)
+    return rect.area()
+```
+
+1. What does `resize_banner(Rectangle(1, 1))` return vs. `resize_banner(Square(1, 1))`?
+2. Explain **why** `Square` breaks **LSP** even though mathematically every square is a rectangle.
+3. Show how making `Rectangle` and `Square` **immutable frozen dataclasses** behind a narrow `HasArea(Protocol)` eliminates the LSP violation completely!
+
+<Hint label="Hint — Mutability creates the behavioral conflict">
+  <code>Rectangle</code>'s mutable contract promises that <code>set_height(4)</code> leaves <code>width</code> unchanged. Immutable shapes have no conflicting setters!
+</Hint>
+
+---
+
+### Exercise 4 — Split a Fat Interface Using ISP <DifficultyBadge level="medium" />
+
+A teammate wrote this bloated `ScreeningStore` `Protocol`:
+
+```python title="fat_protocol.py"
+from typing import Protocol
+
+
+class ScreeningStore(Protocol):
+    def get_remaining_seats(self, screening_id: str) -> int: ...
+    def reserve_seats(self, screening_id: str, seats: list[str]) -> None: ...
+    def export_daily_csv(self) -> str: ...
+    def purge_expired_screenings(self) -> int: ...
+```
+
+A lobby display screen only needs to read remaining seats, and a nightly cleanup job only purges expired screenings. Refactor this into **three narrow, consumer-owned `Protocol`s** (or explain if one can be a simple callable) and write a tiny lobby-display function `format_lobby_badge(screening_id: str, reader: ...)` typed against the narrowest possible contract.
+
+<Hint label="Hint — Name Protocols after the consumer's capability">
+  Try <code>SeatAvailabilityReader</code>, <code>SeatReserver</code>, and <code>ExpiredScreeningPurger</code>—each with just 1 focused method.
+</Hint>
+
+---
+
+### Exercise 5 — Refactor a Pricing & Loyalty Pipeline With Composition <DifficultyBadge level="hard" />
+
+Using Chapter 3's `TicketPricing` `Protocol`, write a composable wrapper class `CappedDiscountPricing`:
+- Constructor takes an inner `base_policy: TicketPricing` and `max_discount_yen: int` (reject `< 0`).
+- It computes `standard_total = base_price_yen * seat_count` and `inner_total = self.base_policy.quote_total_yen(base_price_yen, seat_count)`.
+- If `inner_total` discounts more than `max_discount_yen` off `standard_total`, clamp the discount to `max_discount_yen` (i.e., return `max(inner_total, standard_total - self.max_discount_yen)`).
+- Reject negative `inner_total` with `ValueError` so LSP is never violated.
+- Prove with **three `pytest` tests** that `CappedDiscountPricing` wraps `MatineePricing` seamlessly and plugs directly into `ReservationController.reserve()` with zero edits to the controller!
+
+<Hint label="Hint — Composition wraps any TicketPricing">
+  Because <code>CappedDiscountPricing</code> also implements <code>quote_total_yen(base_price_yen, seat_count) -&gt; int</code>, it satisfies <code>TicketPricing</code> structurally!
+</Hint>
+
+---
+
+### Exercise 6 — Engineering Judgment: Protocol vs. `Callable` vs. Plain `if/elif` <DifficultyBadge level="hard" />
+
+Suppose your cinema only has **two** ticket types (`adult = ¥1,800` and `child = ¥1,000`), and the owner says prices haven't changed in five years. Compare three designs:
+1. A simple function `ticket_price(is_child: bool) -> int`
+2. A `Callable[[int, int], int]` pricing function passed into `reserve(...)`
+3. A `TicketPricing` `Protocol` with separate `@dataclass` policy classes
+
+In 3–4 crisp sentences per option, explain **when each design is the right choice**—and what concrete business trigger should make you upgrade from (1) → (2) → (3).
+
+<Hint label="Hint — Watch for stateful configuration and variation frequency">
+  Option (1) wins when rules are tiny and static; Option (2) wins when callers want swappable stateless rules; Option (3) wins when policies carry configuration state (like <code>discount_yen</code>, <code>min_seats</code>) or multiple cohesive methods.
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Check Your Work?">
+  Compare your answers and refactors in <a href="/book-02/chapter-03/solutions/"><strong>4. Solutions</strong></a>.
+</Callout>

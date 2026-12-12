@@ -1,0 +1,264 @@
+---
+title: "Chapter 4 Project: Pluggable Notification Gateway"
+subtitle: "Build a pure NotificationPolicy behind a DeliveryPort Protocol with swappable Memory, Console, File, and Flaky adapters wired at a single Composition Root."
+bookId: "book-02"
+chapterId: "B02-C04"
+chapterNumber: 4
+part: "Part I — System Modeling & Design Principles"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14+"
+description: "Build gateway.py in Python 3.14+ with AlertMessage, DeliveryPort Protocol, NotificationPolicy (quiet hours & critical retries), swappable adapters, build_notification_service() Composition Root, and shared contract pytest tests."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Boundary Specification
+
+You are building `gateway.py`, a **Pluggable Notification Gateway** that separates alert routing/retry policies cleanly from concrete delivery transports.
+
+### Requirements & Boundary Guarantees
+
+| ID | Layer | Requirement |
+|---|---|---|
+| **B1** | Domain Values | `Severity` (`StrEnum`: `INFO`, `WARNING`, `CRITICAL`), frozen `AlertMessage` (reject blank recipient/subject/body), and frozen `DeliveryReceipt`. |
+| **B2** | Outbound Port | `DeliveryPort` `Protocol` declares `channel_name: str` and `deliver(message: AlertMessage) -> str`. Zero concrete I/O imports inside `NotificationPolicy`. |
+| **B3** | Pure Policy | `NotificationPolicy.dispatch(message, hour_24)`: suppress `INFO` alerts during quiet hours (`hour_24 >= 22 or hour_24 < 7`) with `attempts = 0`; retry `CRITICAL` alerts up to `critical_retries` times (default `3`) on `DeliveryError`; fail fast (`1` attempt) for `WARNING`/`INFO`. |
+| **B4** | Swappable Adapters | Implement `InMemoryDeliveryAdapter`, `ConsoleDeliveryAdapter`, `FileDeliveryAdapter` (`pathlib.Path` UTF-8 append), and `FlakyDeliveryAdapter` (for deterministic retry tests). |
+| **B5** | Composition Root & Contract | Wire concrete modes (`"memory"`, `"console"`, `"file"`) once in `build_notification_service()` and prove adapter parity with a parametrized shared contract test in `pytest`. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b02_ch04_gateway
+cd D:\python-practice\b02_ch04_gateway
+```
+
+```text frame="none"
+b02_ch04_gateway/
+  gateway.py       # Evolves from Milestone 1 -> Milestone 4
+  test_gateway.py  # Pure policy tests + shared adapter contract tests
+```
+
+---
+
+## Milestone 1: Domain Records & Consumer-Owned `DeliveryPort`
+
+**Goal:** Define the immutable value objects (`Severity`, `AlertMessage`, `DeliveryReceipt`) and the narrow `DeliveryPort` `Protocol` before writing any transport code.
+
+Write Milestone 1 in `gateway.py`:
+
+<CodeFile
+  src="book-02/ch-04/project/m1_alert_and_port.py"
+  title="gateway.py (Milestone 1)"
+  ins={[8, 14, 28, 36]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python gateway.py
+```
+
+Exact output:
+
+```text frame="terminal"
+[CRITICAL] Elevator #1 Fault -> ops@sakura-hotel.jp
+```
+
+---
+
+## Milestone 2: Pure `NotificationPolicy` & `InMemoryDeliveryAdapter`
+
+**Goal:** Implement quiet-hours suppression for `INFO` alerts and retry loops for `CRITICAL` alerts inside `NotificationPolicy`, tested against a zero-I/O `InMemoryDeliveryAdapter`.
+
+Update `gateway.py`:
+
+<CodeFile
+  src="book-02/ch-04/project/m2_policy_and_memory.py"
+  title="gateway.py (Milestone 2)"
+  ins={[8, 41, 54, 70, 82]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python gateway.py
+```
+
+Exact output:
+
+```text frame="terminal"
+INFO @23h: suppressed=True
+CRIT @23h: id=mem-0001, attempts=1
+```
+
+<Callout kind="checkpoint" title="Milestone 2 Checkpoint">
+  Check the imports at the top of Milestone 2: <code>dataclasses</code>, <code>enum</code>, and <code>typing</code>—not a single file, network, or stdout import inside <code>NotificationPolicy</code>! Every policy branch is 100% deterministic.
+</Callout>
+
+---
+
+## Milestone 3: Concrete `ConsoleDeliveryAdapter` & `FileDeliveryAdapter`
+
+**Goal:** Build real edge adapters conforming structurally to `DeliveryPort`, using `pathlib.Path` with explicit `encoding="utf-8"` for reliable Windows file writes.
+
+Update `gateway.py`:
+
+<CodeFile
+  src="book-02/ch-04/project/m3_file_adapter.py"
+  title="gateway.py (Milestone 3)"
+  ins={[24, 44, 56]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python gateway.py
+```
+
+Exact output:
+
+```text frame="terminal"
+Wrote file-0001 -> file-0001 | WARNING | ops@sakura-hotel.jp | Chiller Alert: Temp 18C
+```
+
+---
+
+## Milestone 4: Complete `gateway.py` With Composition Root
+
+**Goal:** Unite `NotificationPolicy`, all four adapters (`InMemoryDeliveryAdapter`, `ConsoleDeliveryAdapter`, `FileDeliveryAdapter`, `FlakyDeliveryAdapter`), the single `build_notification_service()` **Composition Root**, and `render_dispatch_log()`.
+
+Replace `gateway.py` with the finished reference implementation:
+
+<CodeFile
+  src="book-02/ch-04/project/gateway.py"
+  title="gateway.py (Complete Reference)"
+  ins={[170, 187, 190, 212]}
+/>
+
+Run it from PowerShell:
+
+```powershell title="PowerShell"
+uv run python gateway.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+[CRITICAL] ops@sakura-hotel.jp | Boiler Pressure: Exceeded 9.2 bar
+
+NOTIFICATION DISPATCH LOG
+------------------------------------------------------
+SUPPRESSED | console | ops@sakura-hotel.jp  | SUPPRESSED
+con-0001   | console | ops@sakura-hotel.jp  | OK (1 try)
+```
+
+---
+
+## Step 5: Policy Tests & Parametrized Shared Contract Suite With `pytest`
+
+Create `test_gateway.py` beside `gateway.py`:
+
+```python title="test_gateway.py"
+from pathlib import Path
+import pytest
+from gateway import (
+    AlertMessage,
+    ConsoleDeliveryAdapter,
+    DeliveryError,
+    FileDeliveryAdapter,
+    FlakyDeliveryAdapter,
+    InMemoryDeliveryAdapter,
+    NotificationPolicy,
+    Severity,
+    build_notification_service,
+)
+
+
+@pytest.mark.parametrize("kind", ["memory", "console", "file"])
+def test_shared_delivery_port_contract(kind: str, tmp_path: Path) -> None:
+    if kind == "memory":
+        adapter = InMemoryDeliveryAdapter()
+    elif kind == "console":
+        adapter = ConsoleDeliveryAdapter(echo=False)
+    else:
+        adapter = FileDeliveryAdapter(tmp_path / "contract.log")
+
+    m1 = AlertMessage("ops@hotel.jp", "Disk 85%", "Host A", Severity.WARNING)
+    m2 = AlertMessage("ops@hotel.jp", "Disk 95%", "Host A", Severity.CRITICAL)
+    id1 = adapter.deliver(m1)
+    id2 = adapter.deliver(m2)
+
+    assert adapter.channel_name
+    assert id1 and id2 and id1 != id2
+
+
+def test_quiet_hours_info_suppressed_critical_sent() -> None:
+    spy = InMemoryDeliveryAdapter()
+    policy = NotificationPolicy(port=spy)
+
+    r_info = policy.dispatch(
+        AlertMessage("ops@hotel.jp", "Digest", "OK", Severity.INFO),
+        hour_24=23,
+    )
+    r_crit = policy.dispatch(
+        AlertMessage("ops@hotel.jp", "Fire Panel", "Floor 3", Severity.CRITICAL),
+        hour_24=23,
+    )
+    assert r_info.suppressed is True and r_info.attempts == 0
+    assert r_crit.suppressed is False and r_crit.attempts == 1
+    assert len(spy.delivered) == 1
+
+
+def test_critical_retries_while_warning_fails_fast() -> None:
+    flaky_crit = FlakyDeliveryAdapter(failures_before_success=2)
+    policy_crit = NotificationPolicy(port=flaky_crit, critical_retries=3)
+    receipt = policy_crit.dispatch(
+        AlertMessage("ops@hotel.jp", "Outage", "Power", Severity.CRITICAL),
+        hour_24=14,
+    )
+    assert receipt.attempts == 3
+
+    flaky_warn = FlakyDeliveryAdapter(failures_before_success=1)
+    policy_warn = NotificationPolicy(port=flaky_warn, critical_retries=3)
+    with pytest.raises(DeliveryError):
+        policy_warn.dispatch(
+            AlertMessage("ops@hotel.jp", "Slow DB", "900ms", Severity.WARNING),
+            hour_24=14,
+        )
+    assert flaky_warn.attempts == 1
+
+
+def test_composition_root_file_mode(tmp_path: Path) -> None:
+    log_path = tmp_path / "alerts.log"
+    svc = build_notification_service("file", log_path=log_path)
+    receipt = svc.dispatch(
+        AlertMessage("ops@hotel.jp", "Chiller", "High temp", Severity.WARNING),
+        hour_24=10,
+    )
+    assert receipt.channel == "file"
+    assert "Chiller" in log_path.read_text(encoding="utf-8")
+```
+
+Run your verification suite in PowerShell:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Part I Milestone Complete!">
+  Look at what you built across Part I: numbered requirements &amp; executable specs (Ch 1), crisp Entities/Value Objects/Aggregates (Ch 2), GRASP &amp; SOLID Pythonic responsibilities (Ch 3), and Hexagonal Ports, Adapters &amp; Composition Root (Ch 4). Every pattern in Part II—Strategy, Observer, Command, State, and Template Method—snaps effortlessly onto these exact foundations!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Add a **Fallback Composite Adapter** to your local `gateway.py`:
+- Create `FallbackDeliveryAdapter(primary: DeliveryPort, backup: DeliveryPort)` that satisfies `DeliveryPort` (`channel_name = f"{primary.channel_name}+{backup.channel_name}"`).
+- When `deliver(message)` runs, try `primary.deliver(message)`; if `primary` raises `DeliveryError`, automatically fall back to `backup.deliver(message)`.
+- Add `"fallback"` to your shared contract test in `pytest` and prove it works inside `NotificationPolicy` with zero changes to `NotificationPolicy`!

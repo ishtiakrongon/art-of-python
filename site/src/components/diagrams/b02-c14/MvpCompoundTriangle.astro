@@ -1,0 +1,57 @@
+---
+---
+<svg viewBox="0 0 820 310" width="820" height="310" role="img" aria-labelledby="b02-c14-f1-title b02-c14-f1-desc">
+  <title id="b02-c14-f1-title">MVP Compound Pattern Triangle</title>
+  <desc id="b02-c14-f1-desc">Shows how Model-View-Presenter composes three patterns: BookingModel emits frozen BookingSnapshot updates via Observer, BookingPresenter delegates pricing via PricingPolicy Strategy, and drives any Passive BookingView Protocol (TextConsoleView or RecordingTestView).</desc>
+  <defs>
+    <marker id="b02-c14-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c14-f1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b02-c14-f1-vi" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-violet)" />
+    </marker>
+  </defs>
+
+  <!-- Top: BookingModel (Observer Subject) -->
+  <rect x="256" y="16" width="308" height="84" rx="12" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="410" y="40" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">MODEL (Pure Domain + Observer)</text>
+  <text x="410" y="62" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">BookingModel</text>
+  <text x="410" y="82" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-muted)">Owns inventory &amp; emits frozen BookingSnapshot</text>
+
+  <!-- Bottom-Left: BookingPresenter (+ Strategy) -->
+  <rect x="24" y="176" width="332" height="94" rx="12" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="190" y="200" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">PRESENTER (Coordinator + Strategy)</text>
+  <text x="190" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">BookingPresenter</text>
+  <text x="190" y="242" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-accent)">on_book() · on_cancel() · PricingPolicy</text>
+  <text x="190" y="258" text-anchor="middle" font-family="var(--font-body)" font-size="9.8" fill="var(--svg-muted)">Zero print()/input() — 100% unit-testable</text>
+
+  <!-- Bottom-Right: Passive View Protocol -->
+  <rect x="464" y="176" width="332" height="94" rx="12" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <text x="630" y="200" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-violet)">PASSIVE VIEW (Protocol Boundary)</text>
+  <text x="630" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">BookingView Protocol</text>
+  <text x="630" y="242" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-violet)">TextConsoleView | RecordingTestView</text>
+  <text x="630" y="258" text-anchor="middle" font-family="var(--font-body)" font-size="9.8" fill="var(--svg-muted)">Renders snapshots &amp; messages; zero domain math</text>
+
+  <!-- Presenter -> Model (Commands) -->
+  <line x1="210" y1="176" x2="318" y2="104" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#b02-c14-f1-arr)" />
+  <text x="206" y="132" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-accent)">create_booking()</text>
+  <text x="206" y="148" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">cancel_booking()</text>
+
+  <!-- Model -> View (Observer Snapshot) -->
+  <line x1="502" y1="104" x2="610" y2="176" stroke="var(--svg-emerald)" stroke-width="2.2" marker-end="url(#b02-c14-f1-em)" />
+  <text x="626" y="132" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-emerald)">Observer notify</text>
+  <text x="626" y="148" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">render_board(snap)</text>
+
+  <!-- Presenter -> View (Status & Error feedback) -->
+  <line x1="356" y1="224" x2="460" y2="224" stroke="var(--svg-violet)" stroke-width="2.2" marker-end="url(#b02-c14-f1-vi)" />
+  <text x="410" y="212" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-violet)">show_message()</text>
+  <text x="410" y="242" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">show_error()</text>
+
+  <!-- Footer -->
+  <text x="410" y="296" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    MVC/MVP is not one giant class—it is Observer + Strategy + Protocol-separated Views working in harmony.
+  </text>
+</svg>

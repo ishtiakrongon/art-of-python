@@ -1,0 +1,159 @@
+---
+title: "Chapter 4 Solutions"
+subtitle: "Annotated answers, verified Python 3.14+ adapters, and architectural trade-offs for all six Chapter 4 exercises."
+bookId: "book-02"
+chapterId: "B02-C04"
+chapterNumber: 4
+part: "Part I — System Modeling & Design Principles"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 4 exercises covering Hexagonal layer classification, fixing leaky Ports, replacing Service Locators with Composition Roots, ClockPort injection, JSONL adapter contract tests, and avoiding over-architecture."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Boundaries Serve Simplicity">
+  Every boundary you draw should earn its keep by either isolating real I/O / non-determinism or enabling genuinely swappable implementations.
+</Callout>
+
+---
+
+### Solution 1 — Classify Core, Port, Adapter, or Composition Root
+
+1. **`PaymentPort(Protocol)` → Port:** Consumer-owned contract specifying the capability without naming Stripe or HTTP.
+2. **`StripeHttpPaymentAdapter` → Adapter:** Concrete external HTTP transport implementing the Port.
+3. **`CancellationPolicy` → Domain Core:** Pure business policy with zero I/O dependencies.
+4. **`build_booking_app(env)` → Composition Root:** Single startup boundary reading environment config and wiring concrete adapters into domain services.
+5. **`InMemoryPaymentSpy` → Adapter:** Swappable test-double adapter conforming to `PaymentPort`.
+
+---
+
+### Solution 2 — Fixing the Leaky Port
+
+**Two abstraction leaks:**
+1. The method name `write_alert_to_file` hardcodes a file-storage metaphor into the domain vocabulary.
+2. Requiring `file_path: Path` forces callers inside the domain core to know about filesystem paths—and makes SMS, Slack, or in-memory adapters awkward or nonsensical. Also returning raw `int` byte count leaks low-level file-write mechanics.
+
+**Clean domain-owned Port:**
+
+```python title="clean_port.py"
+from typing import Protocol
+
+
+class DeliveryPort(Protocol):
+    def deliver(self, subject: str, body: str) -> str: ...
+```
+
+The concrete file path belongs inside `FileDeliveryAdapter.__init__(self, log_path: Path)`—configured once at the Composition Root, completely invisible to the domain core!
+
+---
+
+### Solution 3 — Replacing the Global Service Locator
+
+**Why `SERVICE_LOCATOR` breaks tests:**
+- Dependencies are **invisible** from `OnboardingService`'s constructor signature—callers crash with `KeyError` at runtime if they forget to populate the global dictionary first.
+- Mutating module-level globals causes **test-order pollution** and race conditions when tests run in parallel (`pytest -n auto`).
+
+**Refactored with Constructor Injection & Composition Root:**
+
+```python title="clean_onboarding.py"
+from typing import Protocol
+
+
+class Mailer(Protocol):
+    def send(self, to: str, text: str) -> None: ...
+
+
+class OnboardingService:
+    def __init__(self, mailer: Mailer) -> None:
+        self._mailer = mailer
+
+    def welcome_guest(self, email: str) -> None:
+        if not email.strip():
+            raise ValueError("email must not be blank.")
+        self._mailer.send(email.strip(), "Welcome to Sakura Hotel!")
+
+
+class ConsoleMailer:
+    def send(self, to: str, text: str) -> None:
+        print(f"[MAIL -> {to}] {text}")
+
+
+def build_onboarding_service(mailer: Mailer | None = None) -> OnboardingService:
+    return OnboardingService(mailer=mailer or ConsoleMailer())
+```
+
+---
+
+### Solution 4 — Injecting `ClockPort` for Deterministic Quiet Hours
+
+```python title="clock_port.py"
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+
+
+class ClockPort(Protocol):
+    def current_hour_24(self) -> int: ...
+
+
+@dataclass(frozen=True, slots=True)
+class FixedClock:
+    hour_24: int
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.hour_24 <= 23:
+            raise ValueError("hour_24 must be 0..23.")
+
+    def current_hour_24(self) -> int:
+        return self.hour_24
+
+
+class SystemClock:
+    def current_hour_24(self) -> int:
+        return datetime.now().hour
+```
+
+Inside `NotificationPolicy.__init__(self, port: DeliveryPort, clock: ClockPort)`, calling `hour = self._clock.current_hour_24()` inside `dispatch(message)` keeps callers clean while letting tests inject `FixedClock(23)` for instant, deterministic quiet-hours verification! *(Note: a plain `clock: Callable[[], int]` is an equally idiomatic Pythonic alternative!)*
+
+---
+
+### Solution 5 — `JsonLinesDeliveryAdapter` & Shared Contract Test
+
+```python title="jsonl_adapter.py"
+import json
+from pathlib import Path
+
+
+class JsonLinesDeliveryAdapter:
+    channel_name = "jsonl"
+
+    def __init__(self, log_path: Path) -> None:
+        self._log_path = log_path
+        self._seq = 0
+
+    def deliver(self, message) -> str:
+        self._seq += 1
+        delivery_id = f"jsonl-{self._seq:04d}"
+        self._log_path.parent.mkdir(parents=True, exist_ok=True)
+        record = {
+            "id": delivery_id,
+            "severity": str(message.severity),
+            "recipient": message.recipient,
+            "subject": message.subject,
+            "body": message.body,
+        }
+        line = json.dumps(record, ensure_ascii=False) + "\n"
+        with self._log_path.open("a", encoding="utf-8") as handle:
+            handle.write(line)
+        return delivery_id
+```
+
+**Parametrized contract verification:** Running `adapter.deliver(AlertMessage("ops@hotel.jp", "点検", "東京ホテル 402", Severity.INFO))` across `"memory"`, `"file"`, and `"jsonl"` confirms every adapter returns unique non-empty IDs and safely handles Unicode on Windows without `cp1252` crashes.
+
+---
+
+### Solution 6 — Avoiding Hexagonal Over-Architecture
+
+> **Sample Review:** *"Keeping sorting logic separate from CSV file reading is a great instinct! For a 45-line CLI, however, splitting six files and two Protocols adds way more ceremony than value. Instead, use **Functional Core, Imperative Shell** in one file: put the pure transformation in `def format_room_summary(rooms: list[str]) -> str` (unit-tested directly with a plain Python list!) and let a 6-line `main()` read the CSV and call `print()`. Introduce a `Protocol` Port only if this script later grows into a service that needs swappable data sources (like reading from both PostgreSQL and S3) or stateful retry/transaction boundaries."*

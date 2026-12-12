@@ -1,0 +1,153 @@
+---
+title: "Chapter 10 Exercises"
+subtitle: "Six exercises spanning factory registries, Abstract Factory alignment, fluent builders, and diagnosing hidden Singleton leaks."
+bookId: "book-02"
+chapterId: "B02-C10"
+chapterNumber: 10
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice Pythonic Factory Registries, Abstract Factories, fluent Builders with frozen value objects, and refactoring mutable Singletons into Dependency Injection."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise in your local VS Code workspace **before** opening the Solutions tab. Expand hints only if you get stuck.
+
+---
+
+### Exercise 1 — Trace by Hand: Builder Snapshot Isolation <DifficultyBadge level="easy" />
+
+Without running Python, predict the **exact output** of the snippet below using `ReportBuilder` from our Guided Project:
+
+```python title="trace_builder.py"
+builder = (
+    ReportBuilder()
+    .title("Daily Brief")
+    .author("Aoi Ito")
+    .add_section("Arrivals", "18 guests")
+    .with_tag("Ops")
+)
+
+first = builder.build()
+builder.with_tag("ops").with_tag("VIP").add_section("Alerts", "None")
+second = builder.build()
+
+print(len(first.sections), first.tags)
+print(len(second.sections), second.tags)
+print(first is second)
+```
+
+<Hint label="Hint — Check what build() copies">
+  Notice that <code>build()</code> converts <code>self._sections</code> and <code>self._tags</code> into fresh <code>tuple</code>s, and <code>with_tag()</code> lowercases and deduplicates tags.
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Choosing the Right Creational Tool <DifficultyBadge level="easy" />
+
+For each scenario below, pick the **lightest appropriate tool** (**plain `@dataclass`**, **Factory Registry `dict`**, **Abstract Factory**, or **Fluent Builder**) and justify your choice in 2–3 sentences:
+
+1. Creating a `RoomKey(room_number: str, expires_at: str)` value object with two required fields.
+2. Instantiating a payment gateway (`"stripe"`, `"paypay"`, `"bank"`) selected by a string in `config.toml`.
+3. Building a PDF/HTML invoice where the header, line-item table, and footer **must** all come from the same rendering theme.
+4. Assembling a multi-clause SQL/search query dynamically inside loops before validating that at least one filter exists.
+
+<Hint label="Hint — Match the force to the pattern">
+  Ask: is the problem <em>selecting one type by key</em>, <em>aligning multiple related types</em>, <em>staging conditional multi-step construction</em>, or <em>none of the above</em>?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: The Leaky Singleton Tax Calculator <DifficultyBadge level="medium" />
+
+A teammate wrote this Singleton-backed tax helper. Explain **both** bugs (one test-isolation hazard and one subtle initialization bug when passing arguments on the second call), then refactor it cleanly using a frozen `TaxPolicy` dataclass and Dependency Injection:
+
+```python title="buggy_tax_singleton.py"
+class TaxConfig:
+    _instance: "TaxConfig | None" = None
+
+    def __new__(cls, rate_percent: int = 10) -> "TaxConfig":
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+            cls._instance.rate_percent = rate_percent
+        return cls._instance
+
+
+def total_with_tax(subtotal: int) -> int:
+    cfg = TaxConfig()
+    return subtotal + (subtotal * cfg.rate_percent) // 100
+```
+
+<Hint label="Hint 1 — Trace TaxConfig(8) after TaxConfig(10)">
+  What happens if Test 1 calls <code>TaxConfig(10)</code> and Test 2 calls <code>TaxConfig(8)</code> expecting an 8% rate? Look closely at the <code>if cls._instance is None:</code> branch!
+</Hint>
+
+<Hint label="Hint 2 — Eliminate __new__ altogether">
+  Replace <code>TaxConfig</code> with <code>@dataclass(frozen=True, slots=True) class TaxPolicy: rate_percent: int = 10</code> and pass <code>policy: TaxPolicy</code> explicitly into <code>total_with_tax(subtotal, policy)</code>.
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Decorator-Based Plugin Registration <DifficultyBadge level="medium" />
+
+Extend `ExporterRegistry` from the Guided Project with a method `register_class(self, format_name: str)` that returns a **class decorator**, allowing plugin authors to register exporters cleanly at class definition time:
+
+```python
+registry = ExporterRegistry()
+
+
+@registry.register_class("tsv")
+class TsvExporter:
+    def export(self, spec: ReportSpec) -> str:
+        ...
+```
+
+Requirements:
+- `register_class` must return the **original class unchanged** so `TsvExporter()` can still be instantiated directly.
+- It must reuse `self.register(format_name, cls)` so duplicate-key and blank-key validation still fires automatically.
+- Write a `pytest` check verifying both `registry.create("tsv")` and direct `TsvExporter()` instantiation.
+
+<Hint label="Hint — Write a tiny typed wrapper">
+  Use a PEP 695 generic helper function <code>def decorator[T: type[Exporter]](cls: T) -&gt; T:</code> inside <code>register_class</code> that calls <code>self.register(format_name, cls)</code> and returns <code>cls</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Abstract Factory for Notification Families <DifficultyBadge level="hard" />
+
+Design an **Abstract Factory** for two notification channels—**Email** and **SMS**—where every channel requires a matching pair of objects:
+1. A `MessageFormatter` (`format(recipient: str, body: str) -> str`), and
+2. A `LengthValidator` (`validate(message: str) -> None`, raising `ValueError` if a formatted message exceeds the channel limit: `160` characters for SMS, `2000` characters for Email).
+
+Requirements:
+- Define `MessageFormatter`, `LengthValidator`, and `NotificationFactory` as `Protocol`s.
+- Implement `SmsNotificationFactory` and `EmailNotificationFactory`.
+- Write a channel-agnostic function `prepare_notification(recipient: str, body: str, factory: NotificationFactory) -> str` that formats, validates, and returns the payload.
+- Prove with `pytest` that a 200-character body succeeds under `EmailNotificationFactory` and raises `ValueError` under `SmsNotificationFactory`.
+
+<Hint label="Hint — Keep the client blind to concrete classes">
+  <code>prepare_notification</code> should call only <code>factory.create_formatter()</code> and <code>factory.create_validator()</code>—no <code>if/isinstance</code> checks anywhere.
+</Hint>
+
+---
+
+### Exercise 6 — Hard Design Challenge: Immutable Clone Builder (`from_spec`) & Validated Sub-Builder <DifficultyBadge level="hard" />
+
+Add a `@classmethod def from_spec(cls, spec: ReportSpec) -> Self:` to `ReportBuilder` so engineers can derive modified reports from an existing frozen `ReportSpec` without mutating the original. Then design a subclass `SignedReportBuilder(ReportBuilder)` that:
+- Adds a fluent `.signed_by(approver: str) -> Self` method (rejecting blank names),
+- Overrides `build()` to require a signature (`ValueError` if missing) and append a final `ReportSection("Approval", f"Signed by {approver}")` to the returned `ReportSpec`.
+- Verify that `SignedReportBuilder.from_spec(base_spec).signed_by("Yuki Tanaka").build()` passes **Pyright** with zero errors (thanks to `Self`!) and leaves `base_spec` completely unchanged.
+
+<Hint label="Hint — Why Self shines here">
+  Because <code>from_spec</code>, <code>title</code>, <code>add_section</code>, and <code>signed_by</code> all return <code>Self</code>, Pyright knows <code>SignedReportBuilder.from_spec(spec)</code> produces a <code>SignedReportBuilder</code>, not a plain <code>ReportBuilder</code>!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have written and tested your solutions locally, open <a href="/book-02/chapter-10/solutions/"><strong>4. Solutions</strong></a> to review annotated reference code and design trade-offs.
+</Callout>

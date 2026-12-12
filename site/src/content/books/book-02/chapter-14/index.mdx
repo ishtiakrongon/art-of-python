@@ -1,0 +1,138 @@
+---
+title: "Chapter 14: Compound Patterns (MVC/MVP) & Anti-Patterns"
+subtitle: "See how MVC and MVP emerge by uniting Observer, Strategy, and Passive Views—and build an engineer's radar for Pattern Fever, God Objects, and Leaky Abstractions."
+bookId: "book-02"
+chapterId: "B02-C14"
+chapterNumber: 14
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "theory"
+readingTime: "22 min read"
+pythonVersion: "Python 3.14+"
+description: "Understand MVC and MVP as compound patterns uniting Observer, Strategy, and Passive View Protocols, and diagnose five major OOP anti-patterns including Pattern Fever and Smart Views."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import MvpCompoundTriangle from '@/components/diagrams/b02-c14/MvpCompoundTriangle.astro';
+import RightSizedPatternDecision from '@/components/diagrams/b02-c14/RightSizedPatternDecision.astro';
+
+## 14.1 The Opening Tension: Patterns Together vs. Pattern Fever
+
+Over Chapters 5 through 13, you built a rich design vocabulary: Strategy, Observer, Command, State, Template Method, Factory Registry, Builder, Decorator, Proxy, Chain of Responsibility, Adapter, Facade, Composite, and Iterator.
+
+Now two opposing traps wait for every engineer who finishes a patterns syllabus:
+1. **Treating patterns as isolated islands:** Real applications rarely use *one* pattern in a vacuum—architectures like **MVC (Model-View-Controller)** and **MVP (Model-View-Presenter)** are actually **Compound Patterns** where two or three simple patterns lock together cleanly.
+2. **Pattern Fever:** Freshly armed with twenty pattern names, an engineer writes an `AbstractGreetingStrategyFactoryFacade` for a three-line string formatter!
+
+This chapter teaches **both halves of senior architectural judgment**: how patterns harmonize inside **MVP/MVC**, and how to recognize—and cure—the five most common design **anti-patterns**.
+
+---
+
+## 14.2 MVC & MVP Are Compound Patterns
+
+Strip away the framework mythology. **Model-View-Controller (MVC)** and **Model-View-Presenter (MVP)** are simply three patterns you already know working as a team:
+
+1. **Observer Pattern (Model → View):** The **Model** holds pure domain state and business invariants (`BookingModel`). Whenever state changes, it pushes an immutable snapshot (`BookingSnapshot`) to subscribed observers—never importing or knowing *how* the UI renders.
+2. **Strategy Pattern (Presenter / Controller):** The **Presenter** (`BookingPresenter`) interprets user actions (`on_book`, `on_cancel`) and delegates variable rules (like `StandardPricing` vs. `WeekendSurchargePricing`) to an injected Strategy `Protocol`.
+3. **Passive View Protocol (plus Composite UI):** The **View** (`BookingView` `Protocol`) owns rendering only—whether it is a terminal printer (`TextConsoleView`), a nested Composite GUI screen, or an in-memory `RecordingTestView` for instant `pytest` verification!
+
+Watch all three lock together in fifty clean lines:
+
+<CodeFile
+  src="book-02/ch-14/examples/compound_mvp_mini.py"
+  title="compound_mvp_mini.py"
+  mark={[15, 23, 29, 44, 52, 55]}
+/>
+
+<Figure
+  number="14.1"
+  caption="MVP splits domain state (Model + Observer), interaction coordination (Presenter + Strategy), and display formatting (Passive View Protocol) into three calm, independently testable roles."
+>
+  <MvpCompoundTriangle />
+</Figure>
+
+<Callout kind="under-the-hood" title="MVC vs. MVP: One Practical Difference">
+  In classic desktop <strong>MVC</strong>, the View can query the Model directly while the Controller translates raw input events. In <strong>MVP (Passive View)</strong>—which shines in Python CLI apps, web services, and testable UIs—the View is completely passive and implements a tiny <code>Protocol</code> (<code>render_board</code>, <code>show_message</code>, <code>show_error</code>). That single tweak lets you test 100% of presentation logic with a zero-I/O <code>RecordingTestView</code>!
+</Callout>
+
+---
+
+## 14.3 Field Guide to Five Design Anti-Patterns
+
+An **anti-pattern** is a tempting shortcut—or misapplied pattern—that feels clever on Monday and turns maintenance into quicksand by Friday:
+
+| Anti-Pattern | Symptom in Code | Right-Sized Python Fix |
+|---|---|---|
+| **1. Pattern Fever** | Four indirection classes (`Factory`, `Strategy`, `Facade`) wrapping one 3-line function that has only one implementation | Delete the ceremony; start with a plain `def` function or `@dataclass` until a **second** real variation arrives |
+| **2. God Object** | One 900-line `HotelManager` class owning rooms, pricing, CSV parsing, SQL queries, and `print()` menus | Split along cohesion seams: Domain Model, Repository/Adapter, Pricing Strategy, Passive View |
+| **3. Poltergeist Classes** | Short-lived, stateless "controller" or "helper" classes instantiated solely to call one method on another object | Replace with a module-level function or direct method call |
+| **4. Anemic Over-Abstraction** | Wrapping every trivial data object in getters, setters, and single-implementation `BaseXInterface` ABCs | Use frozen `@dataclass(frozen=True, slots=True)` and structural `Protocol`s only at real seams |
+| **5. Leaky Abstraction** | A `BookingRepository` `Protocol` whose callers still have to catch `sqlite3.OperationalError` or pass raw SQL strings | Translate storage errors and schemas inside the Adapter before crossing the boundary |
+
+Look at **Pattern Fever** side by side with right-sized Python:
+
+<CodeFile
+  src="book-02/ch-14/examples/pattern_fever_before_after.py"
+  title="pattern_fever_before_after.py"
+  del={[9, 13, 18, 23]}
+  ins={[32, 33, 34, 35, 36]}
+/>
+
+Notice lines 9–28 versus lines 32–36: **20 lines of 4-class boilerplate doing less validation than a 5-line function!**
+
+<Figure
+  number="14.2"
+  caption="Earn every abstraction: start with a plain function, step up to a dataclass when state and invariants appear, and introduce Protocols and GoF patterns only when real variation or an I/O test boundary demands it."
+>
+  <RightSizedPatternDecision />
+</Figure>
+
+---
+
+## 14.4 Debugging Lab: Business Logic Trapped Inside a "Smart View"
+
+Why did we separate `BookingModel`, `BookingPresenter`, and `BookingView` in Section 14.2? Watch what happens when an engineer takes the "quick shortcut" of putting room availability and long-stay discount math directly inside a console printing method:
+
+<CodeFile
+  src="book-02/ch-14/examples/errors/fat_view_anti_pattern_bug.py"
+  title="fat_view_anti_pattern_bug.py (Intentional Anti-Pattern)"
+  mark={[16, 22, 23, 24, 27, 37]}
+/>
+
+Look at what happens the moment a designer makes a completely harmless UI wording improvement (`"Total:"` → `"Amount Due:"`):
+
+```text frame="terminal"
+AssertionError: Brittle stdout-scraping test broke after harmless UI edit!
+  Expected 'Confirmed room 301 | Total: ¥27,000',
+  got 'Confirmed room 301 | Amount Due: ¥27,000'
+```
+
+**Three structural failures live inside `SmartConsoleBookingView`:**
+1. Because `handle_book_click` returns `None` and only calls `print()`, tests have to hijack `sys.stdout` with `redirect_stdout` just to verify a 10% discount!
+2. Any cosmetic UI copy edit breaks business-logic tests.
+3. Reusing the exact same booking rules in a FastAPI HTTP endpoint (Book IV) is impossible without copy-pasting the math out of the CLI view.
+
+**The cure:** Move state and invariants into `BookingModel`, move pricing into a `PricingPolicy` Strategy, and keep `TextConsoleView` strictly passive behind `BookingView`!
+
+---
+
+## 14.5 Engineering Judgment: The Rule of Three for Abstractions
+
+<Callout kind="engineering-note" title="Refactoring INTO Patterns Beats Designing Patterns Up Front">
+  Senior engineers rarely sit down on Day 1 and draw a 14-box UML diagram. Instead, they write clean, typed, cohesive code first, keep <strong>I/O strictly separated from domain logic</strong>, and introduce a GoF pattern the moment real change pressure appears—a second pricing rule earns a <code>Strategy</code>, a second output target earns an <code>Observer</code>, a legacy feed earns an <code>Adapter</code>.
+</Callout>
+
+---
+
+## 14.6 Chapter Summary & Mastery Check
+
+Verify you can answer these five questions out loud before starting the Guided Project:
+
+1. **Compound Architecture:** Which three individual patterns combine to form MVP (`BookingModel`, `BookingPresenter`, `BookingView`)?
+2. **Passive View Benefit:** Why can we test 100% of `BookingPresenter` without calling `redirect_stdout` or mocking `print()`?
+3. **Smart View Hazard:** Why do tests break on harmless UI wording changes when business math lives inside a console/HTML View?
+4. **Diagnosing Pattern Fever:** What concrete question separates a justified `Protocol` + Strategy from speculative over-abstraction?
+5. **Leaky Abstraction:** Give one example of a storage or external API detail leaking across a boundary `Protocol`, and explain how an Adapter plugs the leak.
+
+Ready to put everything together? Switch to **2. Guided Project** to build the **Decoupled Booking Console (MVP)**!

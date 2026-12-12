@@ -1,0 +1,227 @@
+---
+title: "Chapter 1 Solutions"
+subtitle: "Annotated answers, verified Python 3.14+ implementations, and design trade-offs for all six Chapter 1 exercises."
+bookId: "book-02"
+chapterId: "B02-C01"
+chapterNumber: 1
+part: "Part I — System Modeling & Design Principles"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 1 exercises covering FR/NFR classification, precondition tracing, atomic mutation fixes, late-checkout domain exceptions, promo code executable specs, and right-sized specification rigor."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="How to Review Reference Solutions">
+  Business rules often allow more than one valid design (such as capping a discount vs. rejecting it). Focus on whether your code makes every rule <strong>explicit</strong>, enforces preconditions before mutating state, and locks each rule down with a readable test.
+</Callout>
+
+---
+
+### Solution 1 — Classify FR, NFR, or Scope Exclusion
+
+1. **FR** — Specifies an observable rejection behavior on invalid input.
+2. **NFR** — Constrains numeric representation and precision across the system.
+3. **OUT** — Explicitly defers loyalty stamps out of the current release scope.
+4. **FR** — Defines a concrete user action and business cutoff rule.
+5. **NFR** — Defines a latency/performance constraint rather than a business workflow.
+6. **OUT** — Explicitly declares an external system boundary excluded from this module.
+
+---
+
+### Solution 2 — Trace Precondition Order & Side Effects
+
+- **Call A:** Raises **`QuietHoursError`** — Gate 1 (`hour_24 = 23`) executes *before* Gate 2 (room occupancy), so quiet hours fails first even though room `"999"` is also invalid. `self._next_seq` stays **`1`**.
+- **Call B:** Raises **`MinimumOrderError`** — `1 * 650 = ¥650 < ¥1,200`. `self._next_seq` stays **`1`**.
+- **Call C:** **Succeeds!** `2 * 650 = ¥1,300 >= ¥1,200` (delivery fee `¥300`, total `¥1,600`), issuing `RS-0001`. `self._next_seq` advances to **`2`**.
+
+**Takeaway:** Because `self._next_seq += 1` executes only *after* every precondition passes, failed attempts never burn order IDs.
+
+---
+
+### Solution 3 — Bug Hunt: The Half-Mutated Counter
+
+The three defects were:
+1. **Non-atomic ID mutation:** `self._next_id += 1` ran before validation, burning IDs on every rejected order.
+2. **Using `assert` for input validation:** Running `python -O` disables `assert qty > 0`, letting `qty = 0` or `-5` through.
+3. **Incomplete hour bounds + raw `KeyError`:** `hour_24 <= 22` accepts negative hours like `-5` and `0..5`, and `self._prices[item]` crashes with raw `KeyError` on unknown items.
+
+**Repaired implementation:**
+
+```python title="fixed_cafe_service.py"
+class CafeOrderError(Exception):
+    """Base error for cafe pre-order rejections."""
+
+
+class CafeClosedError(CafeOrderError):
+    """Raised outside operating hours (07:00-22:59)."""
+
+
+class UnknownDrinkError(CafeOrderError):
+    """Raised when the drink key is not on the menu."""
+
+
+class FixedCafeService:
+    def __init__(self, prices: dict[str, int]) -> None:
+        self._prices = dict(prices)
+        self._next_id = 1
+        self.orders: list[tuple[int, int]] = []
+
+    def place_order(self, item: str, qty: int, hour_24: int) -> int:
+        if not 0 <= hour_24 <= 23:
+            raise ValueError("hour_24 must be between 0 and 23.")
+        if hour_24 < 7 or hour_24 > 22:
+            raise CafeClosedError("Cafe is open 07:00-22:59 only.")
+        if qty <= 0:
+            raise ValueError("qty must be at least 1.")
+        unit_price = self._prices.get(item)
+        if unit_price is None:
+            raise UnknownDrinkError(f"Unknown drink: {item!r}")
+
+        order_id = self._next_id
+        self._next_id += 1
+        self.orders.append((order_id, unit_price * qty))
+        return order_id
+```
+
+---
+
+### Solution 4 — Late Checkout Use Case & Exceptions
+
+| Field | Specification |
+|---|---|
+| **Actor** | Checked-in Guest |
+| **Preconditions** | 1. Room is occupied.<br/>2. `12 <= requested_hour <= 16`.<br/>3. Room is not booked for a same-day incoming arrival. |
+| **Main Success** | Compute fee (`¥1,500` per hour past 11:00) and return immutable `LateCheckoutApproval`. |
+| **Failure Paths** | Raise `RoomNotOccupiedError`, `InvalidCheckoutWindowError`, or `SameDayArrivalConflictError`. |
+| **Postconditions** | Approval returned with exact fee; failed requests produce zero side effects. |
+
+```python title="late_checkout.py"
+from dataclasses import dataclass
+
+
+class LateCheckoutError(Exception):
+    """Base error for late checkout rejections."""
+
+
+class RoomNotOccupiedError(LateCheckoutError):
+    """Raised when the room has no active guest."""
+
+
+class InvalidCheckoutWindowError(LateCheckoutError):
+    """Raised when requested_hour is outside 12..16."""
+
+
+class SameDayArrivalConflictError(LateCheckoutError):
+    """Raised when housekeeping needs the room for an arriving guest."""
+
+
+@dataclass(frozen=True, slots=True)
+class LateCheckoutApproval:
+    room_number: str
+    checkout_hour: int
+    fee_yen: int
+
+
+def request_late_checkout(
+    room_number: str,
+    requested_hour: int,
+    occupied_rooms: set[str],
+    same_day_arrivals: set[str],
+) -> LateCheckoutApproval:
+    if not 0 <= requested_hour <= 23:
+        raise ValueError("requested_hour must be 0..23.")
+    if room_number not in occupied_rooms:
+        raise RoomNotOccupiedError(f"Room {room_number!r} is not occupied.")
+    if not 12 <= requested_hour <= 16:
+        raise InvalidCheckoutWindowError(
+            "Late checkout is only offered between 12:00 and 16:00."
+        )
+    if room_number in same_day_arrivals:
+        raise SameDayArrivalConflictError(
+            f"Room {room_number!r} has a same-day arrival."
+        )
+    extra_hours = requested_hour - 11
+    return LateCheckoutApproval(
+        room_number=room_number,
+        checkout_hour=requested_hour,
+        fee_yen=extra_hours * 1500,
+    )
+```
+
+---
+
+### Solution 5 — Executable Specification for Promo Codes
+
+**Explicit Rule 8c decision:** Reject any promo code whose discount equals or exceeds the pre-discount subtotal with `InvalidPromoError`, rather than silently capping it—keeping promo eligibility predictable and auditable.
+
+```python title="promo_pricing.py"
+class PromoError(Exception):
+    """Raised for unknown or ineligible promo codes."""
+
+
+def calculate_totals_with_promo(
+    subtotal_yen: int,
+    promo_code: str | None,
+    promos: dict[str, int],
+    *,
+    min_subtotal_yen: int = 1200,
+    free_delivery_yen: int = 3000,
+    delivery_fee_yen: int = 300,
+) -> tuple[int, int, int]:
+    """Return (discount_yen, delivery_fee_yen, final_total_yen)."""
+    if subtotal_yen < min_subtotal_yen:
+        raise ValueError("Below minimum order subtotal.")
+
+    discount = 0
+    if promo_code is not None:
+        if promo_code not in promos:
+            raise PromoError(f"Unknown promo code: {promo_code!r}")
+        discount = promos[promo_code]
+        if discount <= 0 or discount >= subtotal_yen:
+            raise PromoError(
+                f"Promo {promo_code!r} cannot exceed subtotal ¥{subtotal_yen:,}."
+            )
+
+    discounted_subtotal = subtotal_yen - discount
+    fee = 0 if discounted_subtotal >= free_delivery_yen else delivery_fee_yen
+    return discount, fee, discounted_subtotal + fee
+```
+
+**Four boundary `pytest` assertions:**
+
+```python title="test_promo_pricing.py"
+import pytest
+from promo_pricing import PromoError, calculate_totals_with_promo
+
+
+def test_promo_drops_order_below_free_delivery_threshold() -> None:
+    discount, fee, total = calculate_totals_with_promo(
+        3200, "WELCOME500", {"WELCOME500": 500}
+    )
+    assert (discount, fee, total) == (500, 300, 3000)
+
+
+def test_promo_keeps_free_delivery_at_exact_3000_post_discount() -> None:
+    discount, fee, total = calculate_totals_with_promo(
+        3500, "WELCOME500", {"WELCOME500": 500}
+    )
+    assert (discount, fee, total) == (500, 0, 3000)
+
+
+def test_unknown_promo_raises() -> None:
+    with pytest.raises(PromoError, match="Unknown promo"):
+        calculate_totals_with_promo(2000, "NOPE", {"WELCOME500": 500})
+
+
+def test_discount_exceeding_subtotal_rejected() -> None:
+    with pytest.raises(PromoError, match="cannot exceed"):
+        calculate_totals_with_promo(1200, "HUGE1500", {"HUGE1500": 1500})
+```
+
+---
+
+### Solution 6 — Engineering Judgment: Avoiding Over-Specification
+
+> **Sample Code Review Response:** *"Love that we're thinking carefully about edge cases early! For a 12-person internal lunch CLI, let's keep the cheap, high-leverage parts—exact integer yen, explicit `quantity >= 1` / non-empty order validation, and 5 clear `pytest` tests covering the real cutoff rules. However, 14 exception subclasses and a `ValidatorBuilder` add indirection that no caller currently branches on; one `LunchOrderError` base class (plus `ValueError` for malformed input) is plenty right now. Let's split finer exception types only if we later expose an HTTP API or UI that genuinely displays distinct recovery flows per error."*

@@ -1,0 +1,70 @@
+---
+---
+<svg viewBox="0 0 820 310" width="820" height="310" role="img" aria-labelledby="b02-c07-f2-title b02-c07-f2-desc">
+  <title id="b02-c07-f2-title">Postfix Expression (3 4 + 2 *) Step-by-Step Stack Trace</title>
+  <desc id="b02-c07-f2-desc">Five-step visual trace of evaluating the Reverse Polish Notation expression 3 4 + 2 * on a LIFO stack: push 3, push 4, pop 4 and 3 to push 7, push 2, pop 2 and 7 to push final answer 14.</desc>
+  <defs>
+    <marker id="b02-c07-f2-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+  </defs>
+
+  <text x="410" y="28" text-anchor="middle" font-family="var(--font-display)" font-size="12.5" font-weight="800" fill="var(--svg-ink)">POSTFIX (RPN) EVALUATION TRACE:  "3  4  +  2  *"   =   (3 + 4) * 2</text>
+
+  <!-- Step 1 -->
+  <rect x="16" y="48" width="138" height="206" rx="10" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <rect x="26" y="58" width="118" height="28" rx="6" fill="var(--svg-accent-soft)" />
+  <text x="85" y="77" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-accent)">1. Token: 3</text>
+  <text x="85" y="104" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-muted)">PUSH 3</text>
+  <rect x="40" y="206" width="90" height="32" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="85" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="800" fill="var(--svg-emerald)">3</text>
+  <line x1="154" y1="150" x2="174" y2="150" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c07-f2-arr)" />
+
+  <!-- Step 2 -->
+  <rect x="180" y="48" width="138" height="206" rx="10" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <rect x="190" y="58" width="118" height="28" rx="6" fill="var(--svg-accent-soft)" />
+  <text x="249" y="77" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-accent)">2. Token: 4</text>
+  <text x="249" y="104" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-muted)">PUSH 4</text>
+  <rect x="204" y="166" width="90" height="32" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="249" y="187" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="800" fill="var(--svg-emerald)">4 (top)</text>
+  <rect x="204" y="206" width="90" height="32" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.3" />
+  <text x="249" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="var(--svg-ink)">3</text>
+  <line x1="318" y1="150" x2="338" y2="150" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c07-f2-arr)" />
+
+  <!-- Step 3 -->
+  <rect x="344" y="48" width="138" height="206" rx="10" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <rect x="354" y="58" width="118" height="28" rx="6" fill="var(--svg-amber-soft)" />
+  <text x="413" y="77" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-amber)">3. Token: +</text>
+  <text x="413" y="104" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">pop R=4, L=3</text>
+  <text x="413" y="122" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-amber)">save (3, 4)</text>
+  <text x="413" y="140" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">push 3 + 4</text>
+  <rect x="368" y="206" width="90" height="32" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="413" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="800" fill="var(--svg-amber)">7</text>
+  <line x1="482" y1="150" x2="502" y2="150" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c07-f2-arr)" />
+
+  <!-- Step 4 -->
+  <rect x="508" y="48" width="138" height="206" rx="10" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <rect x="518" y="58" width="118" height="28" rx="6" fill="var(--svg-accent-soft)" />
+  <text x="577" y="77" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-accent)">4. Token: 2</text>
+  <text x="577" y="104" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-muted)">PUSH 2</text>
+  <rect x="532" y="166" width="90" height="32" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="577" y="187" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="800" fill="var(--svg-emerald)">2 (top)</text>
+  <rect x="532" y="206" width="90" height="32" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.3" />
+  <text x="577" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="var(--svg-ink)">7</text>
+  <line x1="646" y1="150" x2="666" y2="150" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c07-f2-arr)" />
+
+  <!-- Step 5 -->
+  <rect x="672" y="48" width="132" height="206" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="2" />
+  <rect x="682" y="58" width="112" height="28" rx="6" fill="var(--svg-bg)" />
+  <text x="738" y="77" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--svg-emerald)">5. Token: *</text>
+  <text x="738" y="104" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">pop R=2, L=7</text>
+  <text x="738" y="122" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-emerald)">save (7, 2)</text>
+  <text x="738" y="140" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">push 7 * 2</text>
+  <rect x="693" y="206" width="90" height="32" rx="6" fill="var(--svg-bg)" stroke="var(--svg-emerald)" stroke-width="2" />
+  <text x="738" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="800" fill="var(--svg-emerald)">14</text>
+
+  <!-- Footer -->
+  <text x="410" y="288" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Operand order matters for non-commutative ops (- and //): the FIRST pop is ALWAYS the right operand (left op right).
+  </text>
+</svg>

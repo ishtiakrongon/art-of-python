@@ -1,0 +1,82 @@
+---
+---
+<svg viewBox="0 0 820 310" width="820" height="310" role="img" aria-labelledby="b02-c12-f2-title b02-c12-f2-desc">
+  <title id="b02-c12-f2-title">Weighted Campus Graph and Dijkstra Shortest-Path Relaxation</title>
+  <desc id="b02-c12-f2-desc">Shows the 5-building campus graph with shortest path GATE to CAFE (70m) to LIB (110m) to DORM (220m) highlighted, alongside a relaxation step table proving why CAFE to LIB relaxes LIB from 120m down to 110m.</desc>
+  <defs>
+    <marker id="b02-c12-f2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Left panel: Campus Graph -->
+  <rect x="14" y="14" width="446" height="254" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="237" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11.8" font-weight="800" fill="var(--svg-ink)">CAMPUS WALKWAY GRAPH (Shortest: GATE → DORM)</text>
+
+  <!-- Non-shortest edges -->
+  <line x1="82" y1="148" x2="236" y2="82" stroke="var(--svg-border)" stroke-width="2" />
+  <text x="146" y="102" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">120</text>
+
+  <line x1="210" y1="220" x2="392" y2="148" stroke="var(--svg-border)" stroke-width="2" />
+  <text x="310" y="200" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">160</text>
+
+  <line x1="236" y1="82" x2="352" y2="68" stroke="var(--svg-border)" stroke-width="2" />
+  <text x="294" y="66" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">90</text>
+
+  <line x1="352" y1="68" x2="392" y2="148" stroke="var(--svg-border)" stroke-width="2" />
+  <text x="386" y="104" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">50</text>
+
+  <!-- Shortest Path Highlighted Edges -->
+  <line x1="82" y1="148" x2="210" y2="220" stroke="var(--svg-emerald)" stroke-width="3.2" />
+  <text x="128" y="200" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-emerald)">70</text>
+
+  <line x1="210" y1="220" x2="236" y2="82" stroke="var(--svg-emerald)" stroke-width="3.2" />
+  <text x="200" y="156" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-emerald)">40</text>
+
+  <line x1="236" y1="82" x2="392" y2="148" stroke="var(--svg-emerald)" stroke-width="3.2" />
+  <text x="318" y="108" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-emerald)">110</text>
+
+  <!-- Nodes -->
+  <circle cx="82" cy="148" r="28" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="2.2" />
+  <text x="82" y="145" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="800" fill="var(--svg-ink)">GATE</text>
+  <text x="82" y="160" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-emerald)">d=0</text>
+
+  <circle cx="210" cy="220" r="28" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="2.2" />
+  <text x="210" y="217" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="800" fill="var(--svg-ink)">CAFE</text>
+  <text x="210" y="232" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-emerald)">d=70</text>
+
+  <circle cx="236" cy="82" r="28" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="2.2" />
+  <text x="236" y="79" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="800" fill="var(--svg-ink)">LIB</text>
+  <text x="236" y="94" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-emerald)">d=110</text>
+
+  <circle cx="352" cy="68" r="25" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.6" />
+  <text x="352" y="65" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">LAB</text>
+  <text x="352" y="80" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">d=200</text>
+
+  <circle cx="392" cy="148" r="28" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="2.4" />
+  <text x="392" y="145" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="800" fill="var(--svg-ink)">DORM</text>
+  <text x="392" y="160" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-emerald)">d=220</text>
+
+  <!-- Right panel: Priority Queue Trace -->
+  <rect x="478" y="14" width="328" height="254" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="642" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">DIJKSTRA HEAP RELAXATION TRACE</text>
+
+  <rect x="494" y="54" width="296" height="36" rx="7" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.1" />
+  <text x="506" y="76" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">1. Pop (0, GATE)  → CAFE=70, LIB=120</text>
+
+  <rect x="494" y="98" width="296" height="36" rx="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.2" />
+  <text x="506" y="120" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-accent)">2. Pop (70, CAFE) → LIB: 120 → 110!</text>
+
+  <rect x="494" y="142" width="296" height="36" rx="7" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.1" />
+  <text x="506" y="164" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">3. Pop (110, LIB) → LAB=200, DORM=220</text>
+
+  <rect x="494" y="186" width="296" height="30" rx="7" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.1" />
+  <text x="506" y="205" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">4. Pop (120, LIB) → stale entry skipped</text>
+
+  <rect x="494" y="222" width="296" height="34" rx="7" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="506" y="243" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">5. Pop (220, DORM) → Goal settled!</text>
+
+  <text x="410" y="294" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Because every edge weight is &ge; 0, the first time a node pops with its best distance, no future path can beat it.
+  </text>
+</svg>

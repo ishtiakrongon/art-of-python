@@ -1,0 +1,150 @@
+---
+title: "Chapter 3 Solutions"
+subtitle: "Annotated answers, verified Python 3.14+ code, and architectural trade-offs for all six Chapter 3 exercises."
+bookId: "book-02"
+chapterId: "B02-C03"
+chapterNumber: 3
+part: "Part I — System Modeling & Design Principles"
+section: "solutions"
+readingTime: "12 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 3 exercises covering SOLID/GRASP diagnosis, Protocol runtime behavior, immutable Square/Rectangle LSP fix, ISP Protocol splitting, composable CappedDiscountPricing, and abstraction trade-offs."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="SOLID Is a Compass, Not a Quota">
+  Great Python code uses SOLID to reduce the blast radius of real changes—never to maximize the number of files or classes.
+</Callout>
+
+---
+
+### Solution 1 — Identify the SOLID / GRASP Violation
+
+1. **Open-Closed Principle (OCP):** Adding a new courier requires modifying the existing `if/elif` branch inside `ShippingCalculator` instead of plugging in a new carrier policy.
+2. **Interface Segregation Principle (ISP):** A fat interface forces simple receipt printers to stub out unrelated `scan_pdf()` and `send_fax()` methods.
+3. **Dependency Inversion Principle (DIP):** High-level `BillingService` directly constructs and couples itself to a concrete low-level `SmtpMailer` instead of depending on a narrow notification Protocol injected from outside.
+4. **GRASP Information Expert:** `Cart` already owns `_items`, so `Cart`—not `CheckoutController`—should compute `subtotal()`.
+
+---
+
+### Solution 2 — Trace OCP Structural Subtyping With `Protocol`
+
+1. Line 20 prints **`2500`** (`max(0, 3000 - 500)`).
+2. Line 21 raises **`TypeError: Instance and class checks can only be used with @runtime_checkable protocols`**. By default, `typing.Protocol` is a **static** structural contract verified by Pyright at check time with zero runtime overhead. Only add `@runtime_checkable` when you genuinely need runtime `isinstance()` checks (and note that even then, it checks attribute/method presence, not full parameter signatures).
+
+---
+
+### Solution 3 — Fixing the Mutable Square/Rectangle LSP Trap
+
+1. `resize_banner(Rectangle(1, 1))` returns **`20`** (`5 * 4`), whereas `resize_banner(Square(1, 1))` returns **`16`** (`4 * 4`), because `set_height(4)` secretly overwrote `_width`!
+2. **Why it breaks LSP:** `Rectangle`'s mutable setter contract promises that `set_width` and `set_height` vary independently. `Square` breaks that postcondition, so callers written against `Rectangle` produce wrong results when handed a `Square`.
+3. **Immutable Protocol fix:**
+
+```python title="immutable_shapes.py"
+from dataclasses import dataclass
+from typing import Protocol
+
+
+class HasArea(Protocol):
+    def area(self) -> int: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Rectangle:
+    width: int
+    height: int
+
+    def area(self) -> int:
+        return self.width * self.height
+
+
+@dataclass(frozen=True, slots=True)
+class Square:
+    side: int
+
+    def area(self) -> int:
+        return self.side * self.side
+
+
+def total_area(shapes: list[HasArea]) -> int:
+    return sum(shape.area() for shape in shapes)
+```
+
+Because neither shape has mutating setters, both fulfill `HasArea` with zero surprises.
+
+---
+
+### Solution 4 — Splitting a Fat Interface Under ISP
+
+```python title="segregated_protocols.py"
+from typing import Protocol
+
+
+class SeatAvailabilityReader(Protocol):
+    def get_remaining_seats(self, screening_id: str) -> int: ...
+
+
+class SeatReserver(Protocol):
+    def reserve_seats(self, screening_id: str, seats: list[str]) -> None: ...
+
+
+class ExpiredScreeningPurger(Protocol):
+    def purge_expired_screenings(self) -> int: ...
+
+
+def format_lobby_badge(
+    screening_id: str, reader: SeatAvailabilityReader
+) -> str:
+    left = reader.get_remaining_seats(screening_id)
+    status = "SOLD OUT" if left == 0 else f"{left} seats left"
+    return f"[{screening_id}] {status}"
+```
+
+Now a unit test for `format_lobby_badge` only needs a 2-line fake implementing `get_remaining_seats()`—never dummy CSV exports or purge methods!
+
+---
+
+### Solution 5 — Composable `CappedDiscountPricing`
+
+```python title="capped_pricing.py"
+from dataclasses import dataclass
+from typing import Protocol
+
+
+class TicketPricing(Protocol):
+    def quote_total_yen(self, base_price_yen: int, seat_count: int) -> int: ...
+
+
+@dataclass(frozen=True, slots=True)
+class CappedDiscountPricing:
+    base_policy: TicketPricing
+    max_discount_yen: int
+
+    def __post_init__(self) -> None:
+        if self.max_discount_yen < 0:
+            raise ValueError("max_discount_yen must be non-negative.")
+
+    def quote_total_yen(self, base_price_yen: int, seat_count: int) -> int:
+        inner_total = self.base_policy.quote_total_yen(
+            base_price_yen, seat_count
+        )
+        if inner_total < 0:
+            raise ValueError(f"Inner policy returned negative {inner_total}.")
+        standard_total = base_price_yen * seat_count
+        min_allowed = max(0, standard_total - self.max_discount_yen)
+        return max(inner_total, min_allowed)
+```
+
+**Three `pytest` checks:**
+- Wrapping `MatineePricing(400)` with `max_discount_yen=500` on 2 seats (`¥3,600` standard → `¥2,800` matinee, `¥800` discount) clamps total to **`¥3,100`** (`3600 - 500`).
+- On 1 seat (`¥400` discount `<= ¥500` cap), it returns the uncapped matinee price **`¥1,400`**.
+- Passing `CappedDiscountPricing(...)` directly into `ReservationController.reserve(...)` works with zero changes to the controller (pure OCP + composition!).
+
+---
+
+### Solution 6 — Engineering Judgment: Plain Function vs. `Callable` vs. `Protocol`
+
+1. **Simple function (`ticket_price(is_child: bool) -> int`):** The best choice today! With only two fixed prices unchanged for 5 years, introducing Protocols or policy classes adds indirection that solves a problem you do not have.
+2. **Typed `Callable[[int, int], int]`:** Upgrade here as soon as multiple callers need to plug in **stateless** pricing rules (e.g., standard, half-price Wednesday, flat VIP surcharge) without editing the reservation controller.
+3. **`TicketPricing` `Protocol` + frozen dataclasses:** Upgrade here once policies carry **configurable parameters** (like `MatineePricing(discount_yen=400)` or `GroupDiscountPricing(min_seats=4, discount_percent=15)`), need input validation in `__post_init__`, or gain a second cohesive method (such as `describe_policy() -> str` for receipts).

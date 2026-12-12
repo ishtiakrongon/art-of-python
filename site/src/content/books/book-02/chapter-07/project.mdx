@@ -1,0 +1,194 @@
+---
+title: "Chapter 7 Project: Undoable Postfix Expression Engine"
+subtitle: "Build a stack-based RPN calculator backed by reversible Command objects, Undo/Redo history stacks, atomic MacroCommand rollback, and strict error guards."
+bookId: "book-02"
+chapterId: "B02-C07"
+chapterNumber: 7
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project implementing CalculatorState, PushValueCommand, BinaryOpCommand (+, -, *, //), CommandProcessor with Undo/Redo, atomic MacroCommand, evaluate_postfix(), and a full pytest suite."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Undoable Postfix Expression Engine** (`postfix_commands.py`): a clean, typed Reverse Polish Notation calculator where every push and binary operation is a reversible `Command` object managed by a `CommandProcessor`, supporting multi-step Undo/Redo, atomic `MacroCommand` transactions, and a readable step-by-step execution trace.
+
+### Functional & Safety Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Encapsulate the integer LIFO stack inside `CalculatorState` (Receiver) with `push()`, `pop()`, `peek()`, `depth`, and immutable `snapshot() -> tuple[int, ...]`. |
+| **R2** | Define a structural `Command` Protocol (`description`, `execute()`, `undo()`) and implement `PushValueCommand` and `BinaryOpCommand` (`+`, `-`, `*`, `//`). |
+| **R3** | Guard every failure cleanly: raise `StackUnderflowError` on `< 2` operands, `ZeroDivisionError` on `// 0` **after restoring popped operands**, and `MalformedExpressionError` on empty input, unknown tokens, or `depth != 1` at end of evaluation. |
+| **R4** | Build `CommandProcessor` (Invoker) with `_undo_stack`, `_redo_stack` (cleared on fresh `execute()`), `undo()`, `redo()`, and an immutable `audit_log`. |
+| **R5** | Build `MacroCommand` with **atomic rollback** on mid-macro failure and strict **reverse-order `undo()`**, plus `parse_postfix_commands()` and `evaluate_postfix("3 4 + 2 *")`. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\book-02\ch07_postfix
+cd D:\python-practice\book-02\ch07_postfix
+```
+
+Files you will create:
+
+```text frame="none"
+ch07_postfix/
+  postfix_commands.py        # Evolves across Milestones 1 -> 4
+  test_postfix_commands.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: `CalculatorState` Receiver & Reversible Commands
+
+**Goal:** Build the receiver (`CalculatorState`) and the two primitive commands (`PushValueCommand`, `BinaryOpCommand`). Notice how `BinaryOpCommand.execute()` restores `left` and `right` before raising `ZeroDivisionError` so even a failed division never corrupts the stack!
+
+<CodeFile
+  src="book-02/ch-07/project/m1_receiver_and_commands.py"
+  title="postfix_commands.py (Milestone 1)"
+  mark={[17, 28, 86, 107, 117]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python postfix_commands.py
+```
+
+Verified output:
+
+```text frame="terminal"
+PUSH 3   -> stack=[3]
+PUSH 4   -> stack=[3, 4]
+OP +     -> stack=[7]
+UNDO +   -> stack=[3, 4]
+```
+
+---
+
+## Milestone 2: Add `CommandProcessor` with Undo/Redo History
+
+**Goal:** Introduce the Invoker (`CommandProcessor`) holding `_undo_stack`, `_redo_stack`, and `_audit_log`. Notice `CommandProcessor` never imports or inspects `CalculatorState`—it operates purely through the `Command` Protocol!
+
+<CodeFile
+  src="book-02/ch-07/project/m2_processor_undo_redo.py"
+  title="postfix_commands.py (Milestone 2)"
+  ins={[111, 132, 139, 148]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python postfix_commands.py
+```
+
+Verified output:
+
+```text frame="terminal"
+Evaluated: [14]
+After 1 undo: [7, 2]
+After 1 redo: [14]
+```
+
+<Callout kind="checkpoint" title="Milestone 2 Checkpoint">
+  Trace why <code>After 1 undo</code> printed <code>[7, 2]</code>: undoing <code>OP *</code> popped <code>14</code> and pushed back its saved operands <code>left=7</code> and <code>right=2</code>—ready for either <code>redo()</code> or a replacement operator!
+</Callout>
+
+---
+
+## Milestone 3: Composite `MacroCommand` with Atomic Rollback
+
+**Goal:** Compose any sequence of commands into a single `MacroCommand` that satisfies the exact same `Command` Protocol—so `CommandProcessor` can execute, undo, and redo an entire billing formula in **one single step**!
+
+Look closely at the `try ... except` block in `MacroCommand.execute()`: if step 4 raises `ZeroDivisionError`, steps 3, 2, and 1 are automatically undone in reverse order before the exception propagates.
+
+<CodeFile
+  src="book-02/ch-07/project/m3_macro_command.py"
+  title="postfix_commands.py (Milestone 3)"
+  ins={[111, 124, 131, 138]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python postfix_commands.py
+```
+
+Verified output:
+
+```text frame="terminal"
+After macro: [13700]
+After macro undo: [12000]
+```
+
+---
+
+## Milestone 4: Full Postfix Parser, Evaluator & Trace Renderer
+
+**Goal:** Add `parse_postfix_commands()`, `evaluate_postfix()`, `EvaluationTrace`, and `render_trace()` to complete `postfix_commands.py`.
+
+<CodeFile
+  src="book-02/ch-07/project/postfix_commands.py"
+  title="postfix_commands.py (Complete Reference)"
+  ins={[204, 232, 255]}
+/>
+
+Run the finished script:
+
+```powershell title="PowerShell"
+uv run python postfix_commands.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+Expression: 3 4 + 2 *
+------------------------------------------
+ 1. PUSH 3     | stack = [3]
+ 2. PUSH 4     | stack = [3, 4]
+ 3. OP +       | stack = [7]
+ 4. PUSH 2     | stack = [7, 2]
+ 5. OP *       | stack = [14]
+------------------------------------------
+Final Result: 14
+
+Macro executed -> stack=[37500]
+Macro undone   -> stack=[]
+Macro redone   -> stack=[37500]
+```
+
+---
+
+## Automated Verification Suite (`pytest`)
+
+Save and run the full test suite covering commutative & non-commutative Postfix expressions, multi-step Undo/Redo, redo-stack invalidation, atomic `MacroCommand` rollback on `ZeroDivisionError`, malformed expression guards, and the Debugging Lab's forward-undo crash:
+
+<CodeFile
+  src="book-02/ch-07/tests/test_b02_c07.py"
+  title="test_b02_c07.py"
+/>
+
+```powershell title="PowerShell"
+uv run ruff check .
+uv run pyright
+uv run pytest -v
+```
+
+---
+
+## Design Review & Independent Extension
+
+### Design Review
+1. **Zero coupling between Invoker and Receiver:** `CommandProcessor` can manage text-editor commands, hotel-room commands, or calculator commands without changing a single line of code.
+2. **Strong exception safety:** Both `BinaryOpCommand` (on `// 0`) and `MacroCommand` (on any mid-batch exception) leave `CalculatorState` **100% unchanged** when an error occurs.
+
+### Independent Extension Challenge
+Add two reversible **unary stack commands**—`NegateCommand` (`x -> -x`) and `DuplicateCommand` (`[a] -> [a, a]`)—plus a `SwapCommand` (`[a, b] -> [b, a]`), wire them into `parse_postfix_commands()` as tokens `"neg"`, `"dup"`, and `"swap"`, and verify full `undo()`/`redo()` symmetry with `pytest`!
+
+Continue to **[3. Exercises](/book-02/chapter-07/exercises/)**.

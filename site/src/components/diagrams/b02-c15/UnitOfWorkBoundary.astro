@@ -1,0 +1,78 @@
+---
+---
+<svg viewBox="0 0 820 356" width="820" height="356" role="img" aria-labelledby="b02-c15-f1-title b02-c15-f1-desc">
+  <title id="b02-c15-f1-title">Unit of Work Atomic Transaction Boundary</title>
+  <desc id="b02-c15-f1-desc">Sequence showing with uow capturing deep-copy snapshots on __enter__, staging writes across ReservationRepository, RoomRepository, and audit_log, and either committing all changes atomically via commit() or rolling back every store to the entry snapshot on exception or uncommitted exit.</desc>
+  <defs>
+    <marker id="b02-c15-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c15-f1-arr-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b02-c15-f1-arr-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- Outer Transaction Frame -->
+  <rect x="14" y="14" width="792" height="304" rx="14" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.5" stroke-dasharray="6 4" />
+  <text x="32" y="36" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">ATOMIC BOUNDARY: with self._uow as uow:</text>
+
+  <!-- Step 1: Enter & Snapshot -->
+  <rect x="30" y="64" width="184" height="194" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="122" y="88" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">1. __enter__()</text>
+  <text x="122" y="110" text-anchor="middle" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">Capture entry snapshots</text>
+
+  <rect x="44" y="126" width="156" height="34" rx="7" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="122" y="147" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">rooms.snapshot()</text>
+
+  <rect x="44" y="168" width="156" height="34" rx="7" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="122" y="189" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">reservations.snap()</text>
+
+  <rect x="44" y="210" width="156" height="34" rx="7" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="122" y="231" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">_committed = False</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="214" y1="161" x2="250" y2="161" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c15-f1-arr)" />
+
+  <!-- Step 2: Multi-Repository Writes -->
+  <rect x="258" y="64" width="218" height="194" rx="10" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <text x="367" y="88" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-violet)">2. STAGED MULTI-REPO WRITES</text>
+
+  <rect x="272" y="106" width="190" height="40" rx="7" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.2" />
+  <text x="367" y="123" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">Write #1: reservations</text>
+  <text x="367" y="139" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">uow.reservations.add(res)</text>
+
+  <rect x="272" y="156" width="190" height="40" rx="7" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.2" />
+  <text x="367" y="173" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">Write #2: rooms stock</text>
+  <text x="367" y="189" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">room.reserve_unit(); save()</text>
+
+  <rect x="272" y="206" width="190" height="40" rx="7" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.2" />
+  <text x="367" y="223" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">Write #3: audit log</text>
+  <text x="367" y="239" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-muted)">uow.audit_log.append(...)</text>
+
+  <!-- Branch Arrows to Commit / Rollback -->
+  <path d="M 476 124 L 516 124 L 516 106 L 544 106" fill="none" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c15-f1-arr-em)" />
+  <path d="M 476 202 L 516 202 L 516 226 L 544 226" fill="none" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#b02-c15-f1-arr-rose)" />
+
+  <!-- Branch A: Happy Path Commit -->
+  <rect x="552" y="54" width="236" height="104" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="670" y="78" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">ALL STEPS SUCCEED</text>
+  <text x="670" y="100" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-ink)">uow.commit()</text>
+  <text x="670" y="122" text-anchor="middle" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">__exit__ sees _committed=True</text>
+  <text x="670" y="142" text-anchor="middle" font-family="var(--font-body)" font-size="11" font-weight="700" fill="var(--svg-emerald)">All 3 stores updated together</text>
+
+  <!-- Branch B: Exception or Missing Commit -> Rollback -->
+  <rect x="552" y="174" width="236" height="114" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.8" />
+  <text x="670" y="197" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-rose)">ERROR OR MISSING COMMIT</text>
+  <text x="670" y="219" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="700" fill="var(--svg-ink)">__exit__ -> uow.rollback()</text>
+  <text x="670" y="241" text-anchor="middle" font-family="var(--font-body)" font-size="11" fill="var(--svg-ink)">Restores entry snapshots</text>
+  <text x="670" y="261" text-anchor="middle" font-family="var(--font-body)" font-size="11" font-weight="700" fill="var(--svg-rose)">Zero orphan reservations!</text>
+  <text x="670" y="279" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">(exception still propagates)</text>
+
+  <!-- Footer -->
+  <text x="410" y="340" text-anchor="middle" font-family="var(--font-body)" font-size="11.5" font-weight="600" fill="var(--svg-muted)">
+    In-memory snapshots verify atomic semantics in tests; Book III swaps this seam for real SQL ACID transactions.
+  </text>
+</svg>

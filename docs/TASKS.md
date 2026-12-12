@@ -30,4 +30,9 @@
 - [x] Extend `scripts/verify.py`, run full verification + Astro 7 build + Pagefind + live Visual QA
 
 ### Phase 5 — Book II (*Object-Oriented System Design, Pythonic Patterns & Algorithms*)
-- [ ] Build Book II Chapter 1 reference slice → Owner review → Author Chapters 2–16 in parallel waves
+- [x] Wire Book II catalog metadata (`site/src/data/books.ts`), routes (`/book-02/`, `/book-02/preface/`, `/book-02/[chapter]/[...section]/`), Preface, `/exercises/` filter pill, and unlocked Warm Coral (`#F48668`) homepage slice
+- [x] Author all 16 chapters (Parts I–IV) across 4 parallel waves: 65 MDX manuscripts, 40 theme-aware SVG diagrams, 141 verified Python `3.14+` files (including *Campus Library & Courier Logistics* capstone), and 132 new `pytest` tests
+- [x] Run full verification (`scripts/verify.py` → `337` `<CodeFile>` refs, `325` Ruff-formatted files, `0` Pyright errors, `374` passing `pytest` tests), Astro 7 static build (`165` pages), Pagefind index (`21,004` words), and live Browser Visual QA audit (Light/Dark, desktop + `780×900` split-screen)
+
+### Phase 6 — Book III (*Backend Engineering Fundamentals*)
+- [ ] Plan and author Book III (15 chapters covering TCP/HTTP, REST, SQL & indexes, ACID transactions, security, and async I/O)

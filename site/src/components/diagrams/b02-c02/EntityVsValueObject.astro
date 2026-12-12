@@ -1,0 +1,50 @@
+---
+---
+<svg viewBox="0 0 820 278" width="820" height="278" role="img" aria-labelledby="b02-c02-f1-title b02-c02-f1-desc">
+  <title id="b02-c02-f1-title">Entity Identity versus Value Object Equality</title>
+  <desc id="b02-c02-f1-desc">Side-by-side comparison showing two BookCopy entities with different copy_ids (#A1 and #A2) that are NOT equal despite sharing an ISBN, versus two frozen Isbn value objects with identical normalized digits that ARE equal and share the same hash.</desc>
+
+  <!-- Left panel: Entities -->
+  <rect x="14" y="16" width="386" height="218" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="207" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-accent)">ENTITIES — EQUAL BY STABLE IDENTITY</text>
+
+  <rect x="30" y="58" width="166" height="104" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4" />
+  <text x="113" y="80" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">BookCopy #A1</text>
+  <text x="42" y="102" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-ink)">copy_id: "CP-A1"</text>
+  <text x="42" y="121" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-muted)">isbn: 978...01014</text>
+  <text x="42" y="140" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-amber)">status: CHECKED_OUT</text>
+
+  <rect x="218" y="58" width="166" height="104" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4" />
+  <text x="301" y="80" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">BookCopy #A2</text>
+  <text x="230" y="102" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-ink)">copy_id: "CP-A2"</text>
+  <text x="230" y="121" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-muted)">isbn: 978...01014</text>
+  <text x="230" y="140" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-emerald)">status: AVAILABLE</text>
+
+  <rect x="30" y="176" width="354" height="42" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3" />
+  <text x="207" y="194" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-rose)">copy_a1 == copy_a2  -&gt;  False</text>
+  <text x="207" y="211" text-anchor="middle" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-muted)">Mutable lifecycle tracked independently by copy_id</text>
+
+  <!-- Right panel: Value Objects -->
+  <rect x="420" y="16" width="386" height="218" rx="12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="613" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-emerald)">VALUE OBJECTS — EQUAL BY VALUE</text>
+
+  <rect x="436" y="58" width="166" height="104" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="519" y="80" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">Isbn (input A)</text>
+  <text x="448" y="102" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">"978-4-000-00101-4"</text>
+  <text x="448" y="122" font-family="var(--font-mono)" font-size="10.4" font-weight="700" fill="var(--svg-ink)">digits: 9784000001014</text>
+  <text x="448" y="142" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-emerald)">frozen=True, slots=True</text>
+
+  <rect x="624" y="58" width="166" height="104" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="707" y="80" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">Isbn (input B)</text>
+  <text x="636" y="102" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">"9784000001014"</text>
+  <text x="636" y="122" font-family="var(--font-mono)" font-size="10.4" font-weight="700" fill="var(--svg-ink)">digits: 9784000001014</text>
+  <text x="636" y="142" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-emerald)">frozen=True, slots=True</text>
+
+  <rect x="436" y="176" width="354" height="42" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.3" />
+  <text x="613" y="194" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--svg-emerald)">isbn_a == isbn_b  -&gt;  True (safe dict key!)</text>
+  <text x="613" y="211" text-anchor="middle" font-family="var(--font-body)" font-size="10.8" fill="var(--svg-muted)">Immutable &amp; interchangeable whenever digits match</text>
+
+  <text x="410" y="260" text-anchor="middle" font-family="var(--font-body)" font-size="12" font-weight="600" fill="var(--svg-muted)">
+    Ask: "Do I care WHICH physical item this is over time?" Yes -&gt; Entity. Only its value matters? -&gt; Frozen Value Object.
+  </text>
+</svg>

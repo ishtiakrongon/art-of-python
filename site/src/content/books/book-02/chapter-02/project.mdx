@@ -1,0 +1,252 @@
+---
+title: "Chapter 2 Project: Library Catalog Domain Model"
+subtitle: "Model frozen Value Objects, distinct Entities, multiplicity invariants, and a dual-indexed LibraryCatalog aggregate across four milestones."
+bookId: "book-02"
+chapterId: "B02-C02"
+chapterNumber: 2
+part: "Part I — System Modeling & Design Principles"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project building catalog_domain.py with checksum-validated Isbn value objects, BookTitle vs BookCopy entities, Member 5-loan caps, dual hash indexing, and pytest verification."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Domain Invariants
+
+You are building `catalog_domain.py`, the core domain model for a municipal library's lending desk.
+
+### Domain Requirements & Invariants
+
+| ID | Requirement |
+|---|---|
+| **D1** | **`Isbn` Value Object:** Strip hyphens and spaces, validate 13 numeric digits and exact ISBN-13 mod-10 checksum, remain immutable (`frozen=True, slots=True`), and support equality/hashing across formats. |
+| **D2** | **Title vs. Copy Separation:** `BookTitle` holds bibliographic data (`isbn`, `title`, `author`); `BookCopy` tracks individual physical copies (`copy_id`, `isbn`, `shelf`, `CopyStatus`, `borrower_id`) with identity-based `__eq__`/`__hash__`. |
+| **D3** | **Member Multiplicity Guard:** `Member` enforces `0..5` active loans (`MAX_ACTIVE_LOANS = 5`), tracked alongside immutable `LoanWindow` value objects (`due_on > borrowed_on`). |
+| **D4** | **Dual-Indexed Aggregate (`LibraryCatalog`):** Index titles by `Isbn` and copies by `copy_id` in `O(1)`. Reject registering copies for unknown titles (`UnknownEntityError`) and reject duplicate `copy_id` barcodes (`DuplicateCopyError`). |
+| **D5** | **Atomic Checkout & Return:** Rejecting a checkout when a member is at their 5-loan limit must leave the physical `BookCopy` completely untouched (`AVAILABLE`). |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b02_ch02_library
+cd D:\python-practice\b02_ch02_library
+```
+
+Create two files inside `b02_ch02_library/`:
+
+```text frame="none"
+b02_ch02_library/
+  catalog_domain.py       # Evolves across Milestones 1 -> 4
+  test_catalog_domain.py  # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Self-Validating Value Objects (`Isbn` & `CallNumber`)
+
+**Goal:** Build immutable, normalized Value Objects so invalid ISBNs or blank shelf call numbers cannot enter the domain model.
+
+Write Milestone 1 in `catalog_domain.py`:
+
+<CodeFile
+  src="book-02/ch-02/project/m1_isbn_value_object.py"
+  title="catalog_domain.py (Milestone 1)"
+  ins={[6, 10, 14, 20, 27]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python catalog_domain.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+ISBN: 978-4-000-00101-4 | Shelf: CS-402B
+```
+
+---
+
+## Milestone 2: Separating `BookTitle` From Physical `BookCopy` Entities
+
+**Goal:** Fix the Debugging Lab's structural flaw by separating bibliographic works (`BookTitle`) from physical barcoded copies (`BookCopy`) tracked with a `CopyStatus` `StrEnum`.
+
+Update `catalog_domain.py`:
+
+<CodeFile
+  src="book-02/ch-02/project/m2_title_and_copies.py"
+  title="catalog_domain.py (Milestone 2)"
+  ins={[7, 36, 46, 57, 65]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python catalog_domain.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Systems Design in Python: CP-A1=checked_out, CP-A2=available
+```
+
+<Callout kind="checkpoint" title="Milestone 2 Checkpoint">
+  Look at that output line: <code>CP-A1=checked_out, CP-A2=available</code>. Both physical copies point to the exact same <code>Isbn</code>, yet checking out copy #1 leaves copy #2 ready for the next patron!
+</Callout>
+
+---
+
+## Milestone 3: `Member` Entity, `LoanWindow` Value Object & Multiplicity Cap
+
+**Goal:** Model `LoanWindow` (with `is_overdue(today)`), `LoanRecord`, and `Member` enforcing the `0..5` active loan limit from our UML class diagram.
+
+Update `catalog_domain.py`:
+
+<CodeFile
+  src="book-02/ch-02/project/m3_member_and_loans.py"
+  title="catalog_domain.py (Milestone 3)"
+  ins={[7, 16, 26, 33, 52]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python catalog_domain.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Hana Sato (M-101): 1/5 active loans
+```
+
+---
+
+## Milestone 4: Complete `LibraryCatalog` Aggregate With Dual Indexes
+
+**Goal:** Bring every Entity and Value Object together behind `LibraryCatalog`, adding typed `CatalogError` subclasses, dual `O(1)` indexes (`_titles_by_isbn` + `_copies_by_id`), duplicate-copy protection, atomic `checkout_copy` / `return_copy`, and `render_catalog_summary`.
+
+Replace `catalog_domain.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-02/ch-02/project/catalog_domain.py"
+  title="catalog_domain.py (Complete Reference)"
+  ins={[8, 12, 16, 20, 24, 174, 189, 217, 240]}
+/>
+
+Run the finished script from PowerShell:
+
+```powershell title="PowerShell"
+uv run python catalog_domain.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+Checked out CP-A1 to M-101 (due 2026-04-15)
+
+LIBRARY CATALOG INVENTORY
+----------------------------------------------------------
+978-4-000-00101-4 | Systems Design in Python   | 1 avail
+978-4-000-00202-8 | Practical Algorithms       | 1 avail
+```
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Create `test_catalog_domain.py` beside `catalog_domain.py`:
+
+```python title="test_catalog_domain.py"
+from datetime import date
+import pytest
+from catalog_domain import (
+    BookCopy,
+    BookTitle,
+    CopyStatus,
+    DuplicateCopyError,
+    Isbn,
+    LibraryCatalog,
+    LoanLimitExceededError,
+    Member,
+    UnknownEntityError,
+)
+
+
+def test_isbn_normalization_and_validation() -> None:
+    assert Isbn("978-4-000-00101-4") == Isbn("9784000001014")
+    assert hash(Isbn("978-4-000-00101-4")) == hash(Isbn("9784000001014"))
+    with pytest.raises(ValueError, match="checksum"):
+        Isbn("978-4-000-00101-9")
+
+
+def test_multiple_copies_checked_out_independently() -> None:
+    cat = LibraryCatalog()
+    isbn = Isbn("978-4-000-00101-4")
+    cat.register_title(BookTitle(isbn, "Systems Design", "Aoi Takahashi"))
+    cat.register_copy(BookCopy("CP-A1", isbn, "CS-101"))
+    cat.register_copy(BookCopy("CP-A2", isbn, "CS-101"))
+    cat.register_member(Member("M-101", "Hana Sato"))
+    cat.register_member(Member("M-102", "Kenji Mori"))
+
+    cat.checkout_copy("CP-A1", "M-101", date(2026, 4, 1))
+    assert [c.copy_id for c in cat.available_copies(isbn)] == ["CP-A2"]
+    cat.checkout_copy("CP-A2", "M-102", date(2026, 4, 2))
+    assert cat.available_copies(isbn) == []
+
+
+def test_duplicate_copy_and_unregistered_title_guards() -> None:
+    cat = LibraryCatalog()
+    isbn = Isbn("978-4-000-00202-8")
+    with pytest.raises(UnknownEntityError):
+        cat.register_copy(BookCopy("CP-B1", isbn, "CS-204"))
+    cat.register_title(BookTitle(isbn, "Algorithms", "Kenji Watanabe"))
+    cat.register_copy(BookCopy("CP-B1", isbn, "CS-204"))
+    with pytest.raises(DuplicateCopyError):
+        cat.register_copy(BookCopy("CP-B1", isbn, "CS-204"))
+
+
+def test_five_loan_limit_preserves_copy_availability() -> None:
+    cat = LibraryCatalog()
+    isbn = Isbn("978-4-000-00303-2")
+    cat.register_title(BookTitle(isbn, "Clean Interfaces", "Ren Kobayashi"))
+    cat.register_member(Member("M-200", "Yuki Tanaka"))
+    for i in range(1, 7):
+        cat.register_copy(BookCopy(f"CP-{i}", isbn, "CS-300"))
+    for i in range(1, 6):
+        cat.checkout_copy(f"CP-{i}", "M-200", date(2026, 4, 1))
+
+    with pytest.raises(LoanLimitExceededError):
+        cat.checkout_copy("CP-6", "M-200", date(2026, 4, 1))
+    copy_6 = cat.find_copy("CP-6")
+    assert copy_6 is not None and copy_6.status is CopyStatus.AVAILABLE
+
+    cat.return_copy("CP-1")
+    cat.checkout_copy("CP-6", "M-200", date(2026, 4, 3))
+```
+
+Run your verification commands in PowerShell:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Protecting Aggregate Encapsulation">
+  Notice that <code>LibraryCatalog.find_copy("CP-A1")</code> currently returns the live <code>BookCopy</code> object. In a single-team library service that is pragmatic, though a careless caller could bypass <code>catalog.checkout_copy()</code> and mutate <code>copy.status</code> directly. Returning immutable summary DTOs (read-only snapshots) at public service boundaries is a pattern we will sharpen in Chapters 3 and 4!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Add a **Copy Repair Workflow** to your local `catalog_domain.py`:
+- Add `send_to_repair(copy_id: str) -> None` on `LibraryCatalog`: only `AVAILABLE` copies can be sent to `CopyStatus.REPAIR` (checked-out copies raise `CopyUnavailableError`).
+- Add `complete_repair(copy_id: str) -> None`: transitions a `REPAIR` copy back to `AVAILABLE`.
+- Verify with `pytest` that a copy in `REPAIR` does not appear in `available_copies(isbn)` and cannot be checked out.

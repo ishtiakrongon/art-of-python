@@ -1,0 +1,225 @@
+---
+title: "Chapter 10 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and architectural trade-offs for all six exercises."
+bookId: "book-02"
+chapterId: "B02-C10"
+chapterNumber: 10
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "solutions"
+readingTime: "14 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 10: Builder snapshot tracing, creational tool selection, Singleton-to-DI refactor, decorator plugin registry, Abstract Factory notification families, and SignedReportBuilder."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Compare invariants, not just syntax">
+  Clean creational code is judged by two things: impossible states stay impossible, and callers stay decoupled from concrete classes. Focus on whether your solutions uphold both guarantees.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand: Builder Snapshot Isolation
+
+**Exact output:**
+
+```text frame="terminal"
+1 ('ops',)
+2 ('ops', 'vip')
+False
+```
+
+**Why:**
+- `first = builder.build()` copies `self._sections` and `self._tags` into immutable `tuple`s (`1` section, `('ops',)` because `"Ops"` is lowercased).
+- Subsequent calls mutate the builder: `.with_tag("ops")` is ignored as a duplicate, `.with_tag("VIP")` appends `"vip"`, and `.add_section(...)` adds a second section.
+- `first` is completely unaffected; `second` is a brand-new `ReportSpec` instance (`first is second` is `False`).
+
+---
+
+### Solution 2 — Choosing the Right Creational Tool
+
+1. **`RoomKey` → Plain `@dataclass(frozen=True, slots=True)`.** Two required fields need zero builder boilerplate or factory indirection; keyword construction is already concise and self-documenting.
+2. **Payment gateway selected by config string → Factory Registry (`dict[str, Callable]`).** You are selecting one implementation of a shared `PaymentGateway` `Protocol` from a runtime string key, and new providers can register without modifying caller code.
+3. **PDF/HTML invoice theme family → Abstract Factory.** Three collaborating renderers (header, table, footer) must always belong to the same output format; an Abstract Factory makes mismatched combinations unrepresentable.
+4. **Dynamic multi-clause search query → Fluent Builder.** Clauses are added conditionally across loops, and `.build()` can validate that at least one filter exists before returning an immutable `QuerySpec`.
+
+---
+
+### Solution 3 — Bug Hunt: Refactoring the Leaky Singleton
+
+**The two bugs in `buggy_tax_singleton.py`:**
+1. **Silent ignored argument on subsequent calls:** Once `TaxConfig(10)` runs, `cls._instance` is no longer `None`. Any later call to `TaxConfig(8)` silently ignores `8` and returns the cached `10%` instance!
+2. **Cross-test state leakage:** Because `total_with_tax` fetches hidden global state via `TaxConfig()`, any test that initializes or mutates the singleton alters every later test in the same `pytest` process.
+
+**Clean Dependency Injection refactor:**
+
+```python title="tax_policy.py"
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class TaxPolicy:
+    rate_percent: int = 10
+
+    def __post_init__(self) -> None:
+        if self.rate_percent < 0:
+            raise ValueError("rate_percent must be non-negative.")
+
+
+DEFAULT_TAX_POLICY = TaxPolicy(rate_percent=10)
+
+
+def total_with_tax(
+    subtotal: int,
+    policy: TaxPolicy = DEFAULT_TAX_POLICY,
+) -> int:
+    if subtotal < 0:
+        raise ValueError("subtotal must be non-negative.")
+    return subtotal + (subtotal * policy.rate_percent) // 100
+```
+
+Every caller gets the safe immutable 10% default automatically, while tests or food-tax callers pass `TaxPolicy(8)` explicitly with zero shared mutable state.
+
+---
+
+### Solution 4 — Decorator-Based Plugin Registration
+
+```python title="registry_decorator.py"
+from collections.abc import Callable
+from report_builder import Exporter, ExporterRegistry, ReportSpec
+
+
+class DecoratedExporterRegistry(ExporterRegistry):
+    def register_class(
+        self, format_name: str
+    ) -> Callable[[type[Exporter]], type[Exporter]]:
+        def decorator[T: type[Exporter]](cls: T) -> T:
+            self.register(format_name, cls)
+            return cls
+
+        return decorator
+```
+
+Because `decorator` returns `cls` untouched, `@registry.register_class("tsv")` registers `TsvExporter` cleanly while keeping direct `TsvExporter()` instantiation and type inference intact.
+
+---
+
+### Solution 5 — Abstract Factory for Notification Families
+
+```python title="notification_factory.py"
+from typing import Protocol
+
+
+class MessageFormatter(Protocol):
+    def format(self, recipient: str, body: str) -> str: ...
+
+
+class LengthValidator(Protocol):
+    def validate(self, message: str) -> None: ...
+
+
+class NotificationFactory(Protocol):
+    def create_formatter(self) -> MessageFormatter: ...
+    def create_validator(self) -> LengthValidator: ...
+
+
+class SmsFormatter:
+    def format(self, recipient: str, body: str) -> str:
+        return f"TO:{recipient} | {body}"
+
+
+class MaxLengthValidator:
+    def __init__(self, limit: int, channel: str) -> None:
+        self._limit = limit
+        self._channel = channel
+
+    def validate(self, message: str) -> None:
+        if len(message) > self._limit:
+            raise ValueError(
+                f"{self._channel} message exceeds {self._limit} chars."
+            )
+
+
+class SmsNotificationFactory:
+    def create_formatter(self) -> MessageFormatter:
+        return SmsFormatter()
+
+    def create_validator(self) -> LengthValidator:
+        return MaxLengthValidator(limit=160, channel="SMS")
+
+
+class EmailFormatter:
+    def format(self, recipient: str, body: str) -> str:
+        return f"To: {recipient}\n\n{body}"
+
+
+class EmailNotificationFactory:
+    def create_formatter(self) -> MessageFormatter:
+        return EmailFormatter()
+
+    def create_validator(self) -> LengthValidator:
+        return MaxLengthValidator(limit=2000, channel="Email")
+
+
+def prepare_notification(
+    recipient: str,
+    body: str,
+    factory: NotificationFactory,
+) -> str:
+    formatter = factory.create_formatter()
+    validator = factory.create_validator()
+    payload = formatter.format(recipient, body)
+    validator.validate(payload)
+    return payload
+```
+
+Notice how `MaxLengthValidator` avoids needless class proliferation by parameterizing the character limit—good OOP combines **Abstract Factory** for family alignment with **parameterized composition** for shared validation logic!
+
+---
+
+### Solution 6 — Immutable Clone Builder (`from_spec`) & `SignedReportBuilder`
+
+```python title="signed_builder.py"
+from typing import Self, override
+from report_builder import ReportBuilder, ReportSection, ReportSpec
+
+
+class CloneableReportBuilder(ReportBuilder):
+    @classmethod
+    def from_spec(cls, spec: ReportSpec) -> Self:
+        builder = cls()
+        builder.title(spec.title).author(spec.author)
+        for section in spec.sections:
+            builder.add_section(section.heading, section.body)
+        for tag in spec.tags:
+            builder.with_tag(tag)
+        return builder
+
+
+class SignedReportBuilder(CloneableReportBuilder):
+    def __init__(self) -> None:
+        super().__init__()
+        self._approver: str = ""
+
+    def signed_by(self, approver: str) -> Self:
+        cleaned = approver.strip()
+        if not cleaned:
+            raise ValueError("Approver name must not be blank.")
+        self._approver = cleaned
+        return self
+
+    @override
+    def build(self) -> ReportSpec:
+        if not self._approver:
+            raise ValueError("Signed report requires an approver.")
+        base = super().build()
+        approval = ReportSection("Approval", f"Signed by {self._approver}")
+        return ReportSpec(
+            title=base.title,
+            author=base.author,
+            sections=(*base.sections, approval),
+            tags=base.tags,
+        )
+```
+
+**Why this works so cleanly:** Calling `super().build()` reuses all parent invariants without mutating `self._sections`, and unpacking `(*base.sections, approval)` appends the approval section into a brand-new frozen `ReportSpec` while leaving any previously built `base_spec` untouched.

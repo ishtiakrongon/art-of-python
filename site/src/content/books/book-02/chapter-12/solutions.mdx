@@ -1,0 +1,181 @@
+---
+title: "Chapter 12 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and algorithmic trade-offs for all six exercises."
+bookId: "book-02"
+chapterId: "B02-C12"
+chapterNumber: 12
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "solutions"
+readingTime: "15 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 12: Dijkstra pop trace, Adapter/Facade & MST theory, fixing Dijkstra and Prim bugs, JsonMapAdapter, reachable_within, and directed round-trip routing."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Verify invariants on every graph algorithm">
+  Most graph bugs happen at the boundaries: stale heap entries, revisiting already-settled MST nodes, disconnected components, or negative weights. Check those four guards first in every code review.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand: Dijkstra Relaxation Table
+
+**Exact min-heap pop sequence:**
+1. Pop `(0, S)` → sets `A = 5 (parent S)`, `B = 2 (parent S)`.
+2. Pop `(2, B)` → relaxes `A: 5 -> 3 (parent B)`, sets `C = 10 (parent B)`, `T = 14 (parent B)`.
+3. Pop `(3, A)` → relaxes `C: 10 -> 6 (parent A)`.
+4. Pop `(5, A)` → **stale** (`5 > 3`), skipped.
+5. Pop `(6, C)` → relaxes `T: 14 -> 8 (parent C)`.
+6. Pop `(8, T)` → **goal settled!** (Remaining stale entries `(10, C)` and `(14, T)` are never needed.)
+
+**Final result:** Distance **`8`**, path **`S -> B -> A -> C -> T`**.
+
+---
+
+### Solution 2 — Adapter, Facade & Graph Invariants
+
+1. **Why `MapSource` instead of `csv_text: str`?** Depending on the `MapSource` `Protocol` keeps `CampusRouterFacade` decoupled from CSV formatting (Dependency Inversion). Any future format (JSON, SQLite, in-memory test stub) plugs in via a small Adapter without editing the Facade.
+2. **Exact edge count of an MST:** Always **`V - 1`** edges. Fewer than `V - 1` edges cannot connect all `V` vertices; adding a `V`-th edge necessarily creates a cycle, adding non-negative weight without connecting any new vertex.
+3. **Why Prim handles negative weights while Dijkstra does not:** Prim's cut property depends only on the *relative ordering* of edge weights (shifting every edge by `+K` never changes which edge is lightest, and every spanning tree has exactly `V - 1` edges). Dijkstra compares paths with *different numbers of edges*, so a later negative edge can retroactively beat an already-settled shorter-hop node!
+
+---
+
+### Solution 3 — Bug Hunt: Fixing Both Graph Loops
+
+1. **`buggy_dijkstra`:** Writing `if v not in dist:` acts like unweighted BFS and never relaxes `v` when a shorter path arrives later, nor skips stale heap entries. Fix: compare `cand = d + w < dist.get(v, cand + 1)` and skip stale pops (`if d > dist[u]: continue`).
+2. **`buggy_prim_cost`:** Forgot `if dst in visited: continue` before adding `w` to `total`! Duplicate heavier edges targeting an already-visited node get added to `total`, creating cycles and overcounting cost. It also needs a disconnected-graph check `if len(visited) != len(adj): raise ValueError(...)`.
+
+```python title="fixed_graph_algos.py"
+import heapq
+
+
+def fixed_dijkstra(
+    adj: dict[str, list[tuple[str, int]]], start: str
+) -> dict[str, int]:
+    dist = {start: 0}
+    heap = [(0, start)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        if d > dist[u]:
+            continue
+        for v, w in adj[u]:
+            cand = d + w
+            if cand < dist.get(v, cand + 1):
+                dist[v] = cand
+                heapq.heappush(heap, (cand, v))
+    return dist
+
+
+def fixed_prim_cost(
+    adj: dict[str, list[tuple[str, int]]], start: str
+) -> int:
+    visited = {start}
+    heap = [(w, dst) for dst, w in adj[start]]
+    heapq.heapify(heap)
+    total = 0
+    while heap and len(visited) < len(adj):
+        w, dst = heapq.heappop(heap)
+        if dst in visited:
+            continue
+        visited.add(dst)
+        total += w
+        for nxt, nw in adj[dst]:
+            if nxt not in visited:
+                heapq.heappush(heap, (nw, nxt))
+    if len(visited) != len(adj):
+        raise ValueError("Graph is disconnected.")
+    return total
+```
+
+---
+
+### Solution 4 — `JsonMapAdapter`
+
+```python title="json_map_adapter.py"
+import json
+from campus_router import Edge
+
+
+class JsonMapAdapter:
+    def __init__(self, json_text: str) -> None:
+        self._json_text = json_text
+
+    def load_edges(self) -> list[Edge]:
+        data = json.loads(self._json_text)
+        if not isinstance(data, list):
+            raise ValueError("Expected a JSON list of walkway objects.")
+        return [
+            Edge(
+                source=str(row["from"]),
+                target=str(row["to"]),
+                weight=int(row["distance_m"]),
+            )
+            for row in data
+        ]
+```
+
+Because `JsonMapAdapter` implements `load_edges(self) -> list[Edge]`, it satisfies `MapSource` structurally and drops straight into `CampusRouterFacade`.
+
+---
+
+### Solution 5 — Distance-Budget Reachability (`reachable_within`)
+
+```python title="reachable_within.py"
+import heapq
+from campus_router import WeightedGraph
+
+
+def reachable_within(
+    graph: WeightedGraph,
+    start: str,
+    max_distance: int,
+) -> dict[str, int]:
+    if start not in graph.nodes():
+        raise KeyError(f"Unknown start node: '{start}'")
+    if max_distance < 0:
+        raise ValueError("max_distance must be non-negative.")
+
+    distances: dict[str, int] = {start: 0}
+    heap: list[tuple[int, str]] = [(0, start)]
+
+    while heap:
+        curr_dist, node = heapq.heappop(heap)
+        if curr_dist > max_distance:
+            break
+        if curr_dist > distances.get(node, curr_dist + 1):
+            continue
+        for neighbor, weight in graph.neighbors(node):
+            candidate = curr_dist + weight
+            if candidate <= max_distance and candidate < distances.get(
+                neighbor, candidate + 1
+            ):
+                distances[neighbor] = candidate
+                heapq.heappush(heap, (candidate, neighbor))
+
+    return distances
+```
+
+Pruning both at push time (`candidate <= max_distance`) and pop time (`curr_dist > max_distance: break`) keeps search strictly local around `start` even on huge campus/city graphs.
+
+---
+
+### Solution 6 — Directed One-Way Round-Trip Routing
+
+```python title="round_trip.py"
+from campus_router import WeightedGraph, dijkstra_shortest_path
+
+
+def round_trip_route(
+    graph: WeightedGraph,
+    depot: str,
+    stop: str,
+) -> tuple[int, tuple[str, ...]]:
+    outbound = dijkstra_shortest_path(graph, depot, stop)
+    inbound = dijkstra_shortest_path(graph, stop, depot)
+    total = outbound.total_distance + inbound.total_distance
+    combined_path = outbound.path + inbound.path[1:]
+    return total, combined_path
+```
+
+If `stop` is reachable from `depot` (`A -> B`) but has no directed return path (`B -> ... -> A`), the second `dijkstra_shortest_path` call immediately raises `ValueError`, guaranteeing callers never strand a delivery cart on a one-way dead end!

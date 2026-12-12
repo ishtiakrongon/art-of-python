@@ -1,0 +1,192 @@
+---
+title: "Chapter 6 Project: Hotel Check-In Queue Simulator"
+subtitle: "Build a discrete-event FIFO deque queue simulator wired to three decoupled observers through a snapshot-safe EventBus."
+bookId: "book-02"
+chapterId: "B02-C06"
+chapterNumber: 6
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project building typed CheckInEvent payloads, a snapshot-safe EventBus, a multi-desk collections.deque queue simulator, WaitTimeMetrics, SlaAlertListener, AuditLogListener, and a pytest suite."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Hotel Check-In Queue Simulator** (`queue_sim.py`) to compare staffing plans (`1`, `2`, or `3` front-desk stations) under a deterministic 15:00 shuttle-bus arrival rush—with zero coupling between the queue simulation engine and downstream telemetry consumers.
+
+### Functional & Architectural Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model lifecycle events using an `EventKind(StrEnum)` (`GUEST_ARRIVED`, `SERVICE_STARTED`, `SERVICE_COMPLETED`, `SLA_BREACHED`) and an immutable `@dataclass(frozen=True, slots=True)` `CheckInEvent`. |
+| **R2** | Implement an `EventBus` accepting any structural `EventObserver` with deduplicated `subscribe()`, idempotent `unsubscribe()`, and snapshot-safe `publish()` (`tuple(self._observers)`). |
+| **R3** | Implement `DeskQueueSimulator` using `collections.deque` (`O(1)` `append` / `popleft`) across `desk_count` service stations, validating positive `desk_count` and non-negative `sla_wait_limit`. |
+| **R4** | Build three independent observers—`WaitTimeMetrics`, `SlaAlertListener`, and `AuditLogListener`—none of which are imported or referenced by `DeskQueueSimulator`. |
+| **R5** | Provide `run_scenario(...)` (subscribing cleanly and unsubscribing all observers on completion) and `render_comparison(...)` to compare `1`, `2`, and `3` desks side-by-side. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\book-02\ch06_queue_sim
+cd D:\python-practice\book-02\ch06_queue_sim
+```
+
+Files you will create:
+
+```text frame="none"
+ch06_queue_sim/
+  queue_sim.py        # Evolves across Milestones 1 -> 4
+  test_queue_sim.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Immutable Events & Snapshot-Safe `EventBus`
+
+**Goal:** Establish the typed event vocabulary (`EventKind`, `CheckInEvent`) and the `EventBus` dispatch hub first—completely independent of any simulation code.
+
+<CodeFile
+  src="book-02/ch-06/project/m1_events_and_bus.py"
+  title="queue_sim.py (Milestone 1)"
+  mark={[10, 18, 29, 53]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python queue_sim.py
+```
+
+Verified output:
+
+```text frame="terminal"
+t=00 | GUEST_ARRIVED     | guest=G-01 | q=1
+Subscribers remaining: 0
+```
+
+---
+
+## Milestone 2: Add the `collections.deque` `DeskQueueSimulator`
+
+**Goal:** Build the discrete-event tick loop using `collections.deque` and `ServiceDesk` slots. Notice how the simulator takes an `EventBus` via dependency injection and only calls `self._bus.publish(...)`—it has **zero metrics lists, zero alert strings, and zero print statements**.
+
+<CodeFile
+  src="book-02/ch-06/project/m2_deque_simulator.py"
+  title="queue_sim.py (Milestone 2)"
+  ins={[66, 94, 113, 125]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python queue_sim.py
+```
+
+Verified output:
+
+```text frame="terminal"
+t=00 | GUEST_ARRIVED     | G-01 | -- | wait=0m
+t=00 | SERVICE_STARTED   | G-01 | D1 | wait=0m
+t=01 | GUEST_ARRIVED     | G-02 | -- | wait=0m
+t=03 | SERVICE_COMPLETED | G-01 | D1 | wait=0m
+t=03 | SERVICE_STARTED   | G-02 | D1 | wait=2m
+t=05 | SERVICE_COMPLETED | G-02 | D1 | wait=0m
+Lobby clear at minute 5
+```
+
+<Callout kind="checkpoint" title="Check the Minute-3 Handoff!">
+  Look at <code>t=03</code>: because phase 1 completes Desk 1 <em>before</em> phase 3 assigns waiting guests, <code>G-02</code> starts service immediately at <code>t=03</code> with exact wait time <code>3 - 1 = 2m</code> (no wasted idle minute!).
+</Callout>
+
+---
+
+## Milestone 3: Wire Three Independent Observers
+
+**Goal:** Attach `WaitTimeMetrics`, `SlaAlertListener`, and `AuditLogListener` to the exact same `EventBus`—without editing a single line of `DeskQueueSimulator`'s tick logic!
+
+<CodeFile
+  src="book-02/ch-06/project/m3_observers.py"
+  title="queue_sim.py (Milestone 3)"
+  ins={[64, 92, 105]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python queue_sim.py
+```
+
+Verified output:
+
+```text frame="terminal"
+Avg wait: 2.67m | Peak Q: 2
+SLA alerts (2): ['t=04 ALERT: G-02 waited 3m (Desk 1)', 't=07 ALERT: G-03 waited 5m (Desk 1)']
+Audit events logged: 11
+```
+
+---
+
+## Milestone 4: Complete Staffing Scenario Comparison (`1` vs. `2` vs. `3` Desks)
+
+**Goal:** Decompose `DeskQueueSimulator.run()` into clean helper methods (`_complete_finished_desks`, `_enqueue_arrivals`, `_assign_free_desks`), wrap each scenario in `run_scenario()` (with deterministic cleanup `bus.unsubscribe(...)`), and render a staffing comparison table for the 10-guest 15:00 rush.
+
+<CodeFile
+  src="book-02/ch-06/project/queue_sim.py"
+  title="queue_sim.py (Complete Reference)"
+  ins={[160, 240, 251, 281]}
+/>
+
+Run the complete reference script:
+
+```powershell title="PowerShell"
+uv run python queue_sim.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+Desks | Guests | Clear(m) | AvgWait | MaxWait | PeakQ | SLA | Events
+--------------------------------------------------------------------
+    1 |     10 |       39 |  15.40m |     27m |     8 |   8 |     38
+    2 |     10 |       21 |   5.30m |      9m |     6 |   6 |     36
+    3 |     10 |       14 |   2.20m |      4m |     4 |   0 |     30
+```
+
+**Read the operational decision straight off the table:**
+- With **1 desk**, the lobby backs up to 8 waiting guests and 8 of 10 guests breach the 4-minute SLA (max wait: `27m`!).
+- Adding a **2nd desk** cuts average wait nearly in third (`15.40m → 5.30m`), but 6 guests still breach SLA.
+- Opening a **3rd desk** drops average wait to **`2.20m`**, caps max wait at **`4m`**, and achieves **`0` SLA breaches**—clearing the entire shuttle rush in `14` minutes!
+
+---
+
+## Automated Verification Suite (`pytest`)
+
+Save and run the full test suite covering snapshot iteration safety, FIFO ordering, exact wait-time math, staffing monotonicity, input validation, and both Debugging Lab traps:
+
+<CodeFile
+  src="book-02/ch-06/tests/test_b02_c06.py"
+  title="test_b02_c06.py"
+/>
+
+```powershell title="PowerShell"
+uv run ruff check .
+uv run pyright
+uv run pytest -v
+```
+
+---
+
+## Design Review & Independent Extension
+
+### Design Review
+1. **Zero back-references:** Observers never receive a pointer to `DeskQueueSimulator`—every fact they need travels inside the frozen `CheckInEvent`.
+2. **Lifecycle hygiene:** `run_scenario()` explicitly unsubscribes all three observers once the run ends, preventing zombie listeners on shared buses.
+
+### Independent Extension Challenge
+Add a **fourth observer**, `DeskUtilizationMetrics`, that tracks how many minutes each desk (`D1`, `D2`, `D3`) was actively serving guests vs. total simulation duration (`clear_minute`), and reports utilization percentage per desk—without changing a single line inside `DeskQueueSimulator`!
+
+Continue to **[3. Exercises](/book-02/chapter-06/exercises/)**.

@@ -1,0 +1,154 @@
+---
+title: "Chapter 2 Exercises"
+subtitle: "Six domain-modeling exercises covering Entity vs. Value Object classification, equality tracing, ISBN checksum bugs, UML multiplicity design, and aggregate invariants."
+bookId: "book-02"
+chapterId: "B02-C02"
+chapterNumber: 2
+part: "Part I — System Modeling & Design Principles"
+section: "exercises"
+readingTime: "30–45 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice classifying Entities and Value Objects, tracing hashing behavior, fixing mutability bugs in Value Objects, reading UML multiplicities, and enforcing domain invariants."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Solve each problem in VS Code or on paper **before** checking the Solutions page.
+
+---
+
+### Exercise 1 — Classify Entity vs. Value Object <DifficultyBadge level="easy" />
+
+For a university bike-sharing domain, classify each concept as an **Entity** or a **Value Object** and justify your decision in one crisp sentence:
+
+1. **Physical Bicycle** (frame serial number, battery percentage, maintenance state)
+2. **GPS Coordinate** (`latitude`, `longitude`)
+3. **Rental Receipt Amount** (`amount_yen`, `currency`)
+4. **Student Rider** (`student_id`, name, active suspension flag)
+5. **Time Slot** (`start_time`, `end_time`)
+6. **Docking Station** (`station_id`, address, live slot occupancy)
+
+<Hint label="Hint — Apply the interchangeability test">
+  Ask: if two instances have identical field values today, can one be replaced with the other without anyone caring? If yes, it is a <strong>Value Object</strong>; if you must track its history across mutations, it is an <strong>Entity</strong>.
+</Hint>
+
+---
+
+### Exercise 2 — Predict Output: Hashing & Identity Trap <DifficultyBadge level="easy" />
+
+Without running Python, predict the **exact output** of this script—and explain *why* line 14 behaves the way it does:
+
+```python title="trace_entity_hash.py"
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class Tag:
+    code: str
+
+
+class Asset:
+    def __init__(self, asset_id: str, label: str) -> None:
+        self.asset_id = asset_id
+        self.label = label
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Asset) and self.asset_id == other.asset_id
+
+    def __hash__(self) -> int:
+        return hash(self.asset_id)
+
+
+tags = {Tag("CS"), Tag("CS")}
+a1 = Asset("A-1", "Projector")
+a2 = Asset("A-1", "Projector (Repaired)")
+assets = {a1, a2}
+
+print(len(tags), len(assets))
+print(a1 == a2, a1 is a2)
+```
+
+<Hint label="Hint — Check both __eq__ and __hash__">
+  In a Python <code>set</code>, two objects collide into one entry when both <code>hash(x) == hash(y)</code> and <code>x == y</code> evaluate to <code>True</code>. Compare <code>==</code> (equality) against <code>is</code> (memory identity).
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: The Mutable Dictionary Key <DifficultyBadge level="medium" />
+
+A developer wrote the `IsbnKey` Value Object below without `frozen=True` and manually added `__hash__` so it could be used inside `dict[IsbnKey, str]`. Explain the **two serious bugs** in this code, predict what happens when `lookup_demo()` runs, and fix `IsbnKey`:
+
+```python title="buggy_isbn_key.py"
+from dataclasses import dataclass
+
+
+@dataclass
+class IsbnKey:
+    digits: str
+
+    def __hash__(self) -> int:
+        return hash(self.digits)
+
+
+def lookup_demo() -> bool:
+    key = IsbnKey("9784000001014")
+    titles = {key: "Systems Design in Python"}
+    key.digits = "9784000002028"
+    return key in titles
+```
+
+<Hint label="Hint — Hash buckets are computed on insertion">
+  When <code>titles[key] = ...</code> ran, Python placed <code>key</code> in the hash bucket for <code>"9784000001014"</code>. After mutating <code>key.digits</code>, which bucket does <code>key in titles</code> search?
+</Hint>
+
+---
+
+### Exercise 4 — Translate UML Multiplicities Into Python Invariants <DifficultyBadge level="medium" />
+
+Consider this compact UML specification for a hotel meeting-room scheduler:
+- `MeetingRoom (1) ── (0..*) Booking` (a room has zero or more non-overlapping bookings on a date)
+- `Booking (1) ── (1) TimeRange` (`start_hour < end_hour`, both integers in `8..21`)
+
+Write a clean, self-contained Python `3.14+` module implementing:
+1. Frozen `TimeRange` Value Object with `overlaps(other: TimeRange) -> bool`.
+2. `MeetingRoom` Entity with `reserve(booking_id: str, slot: TimeRange) -> None` that rejects overlapping slots with `ValueError` and rejects duplicate `booking_id`s.
+
+<Hint label="Hint — Standard half-open interval overlap check">
+  Two half-open ranges <code>[a.start, a.end)</code> and <code>[b.start, b.end)</code> overlap if and only if <code>a.start &lt; b.end and b.start &lt; a.end</code>. Back-to-back bookings like <code>9..10</code> and <code>10..11</code> do <strong>not</strong> overlap!
+</Hint>
+
+---
+
+### Exercise 5 — Extend `LibraryCatalog` With Overdue Audit & Hold Queue <DifficultyBadge level="hard" />
+
+Using the Chapter 2 `LibraryCatalog` model, design and implement two new aggregate methods:
+1. `overdue_loans(today: date) -> list[LoanRecord]`: returns all active loans across all members where `loan.window.is_overdue(today)` is `True`, sorted by `(loan.window.due_on, loan.copy_id)`.
+2. **Hold Queue invariant:** A member may place a hold on an `Isbn` (`place_hold(isbn: Isbn, member_id: str)`) **only if** zero copies of that `Isbn` are currently `AVAILABLE` and the member is not already in that title's hold queue. Returning a copy does not auto-checkout, but `next_hold_member(isbn: Isbn) -> str | None` peeks at the FIFO queue head.
+
+Write at least **three `pytest` tests** verifying ordering, duplicate-hold rejection, and available-copy hold rejection.
+
+<Hint label="Hint — Use collections.deque for O(1) FIFO holds">
+  Store <code>_holds_by_isbn: dict[Isbn, deque[str]]</code> on <code>LibraryCatalog</code> so popping the next waiting patron is <code>O(1)</code> rather than <code>O(n)</code> with <code>list.pop(0)</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Modeling Judgment: Value Object or Entity for `Address`? <DifficultyBadge level="hard" />
+
+Two engineers are arguing at a whiteboard over whether `ShippingAddress` should be a **Value Object** or an **Entity**:
+- Engineer A builds an **e-commerce order history** where an order records the address a package was shipped to last year.
+- Engineer B builds a **postal-carrier route database** where buildings have permanent municipal IDs, delivery notes, and access codes updated by drivers over years.
+
+Explain in 2 short paragraphs why **both engineers can be right** depending on the bounded context—and what concrete bug happens if Engineer A accidentally models an order's shipping address as a shared mutable Entity!
+
+<Hint label="Hint — Think about historical order corruption">
+  What happens to last year's invoice if a customer updates their saved address today and old orders held a reference to the same mutable <code>Address</code> object?
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Finished Practicing?">
+  Compare your domain models, UML invariants, and code against the annotated answers in <a href="/book-02/chapter-02/solutions/"><strong>4. Solutions</strong></a>.
+</Callout>

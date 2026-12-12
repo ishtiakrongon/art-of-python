@@ -1,0 +1,192 @@
+---
+title: "Chapter 15 Project: Legacy Booking System Rescue"
+subtitle: "Lock messy legacy booking logic with characterization tests, extract Repository Protocols and an atomic InMemoryUnitOfWork, and verify full rollback parity with pytest."
+bookId: "book-02"
+chapterId: "B02-C15"
+chapterNumber: 15
+part: "Part IV — Design Synthesis & Book II Capstone"
+section: "project"
+readingTime: "28 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project rescuing Sakura Inn's legacy booking script using characterization tests, Room/Reservation Repository Protocols, an atomic Unit of Work context manager, and pytest parity checks."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief: Rescuing Sakura Inn's Booking Engine
+
+Sakura Inn's legacy booking function (`legacy_book_room`) handles live bookings over raw nested dictionaries, with no transaction rollback and scattered validation. Your mission is to execute a disciplined **Strangler rescue**: lock down the legacy behavior first, extract clean domain entities behind Repository `Protocol` seams, wrap multi-store writes in an atomic `InMemoryUnitOfWork`, and prove 100% parity plus rollback safety with `pytest`.
+
+### Project Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Preserve all characterized legacy rules: strip guest names, reject blank names / non-positive nights / duplicate IDs / unknown or sold-out rooms, apply exact integer **10% discount** (`(subtotal * 90) // 100`) for stays of `>= 3` nights, and emit `BOOKED:<id>:<code>:<total>` audit strings. |
+| **R2** | Inherit domain errors (`RoomNotFoundError`, `RoomSoldOutError`, `DuplicateReservationError`, `ReservationNotFoundError`) from `BookingError(ValueError)` so legacy `except ValueError:` callers remain compatible during migration. |
+| **R3** | Define collection-like `RoomRepository` and `ReservationRepository` `Protocol` ports with `InMemoryRoomRepository` and `InMemoryReservationRepository` adapters exposing `snapshot()` / `restore()` hooks. |
+| **R4** | Implement `InMemoryUnitOfWork` (`__enter__`, `__exit__`, `commit`, `rollback`) restoring deep-copy snapshots of **all three stores** (rooms, reservations, audit log) on any exception or omitted `commit()`. |
+| **R5** | Implement `ReservationService` with atomic `book_room()` and `cancel_reservation()`, verified by both **characterization parity tests** and **fault-injected rollback tests**. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\ch15_booking_rescue
+cd D:\python-practice\ch15_booking_rescue
+uv init --python 3.14
+uv add --dev pytest ruff pyright
+```
+
+---
+
+## Milestone 1: Inspect & Lock the Legacy Baseline (`m1_legacy_baseline.py`)
+
+**Goal:** Start from the exact messy legacy function—typed with `TypedDict` so Pyright can inspect its raw dictionary shape—and observe its exact output before changing a single line of business logic.
+
+<CodeFile
+  src="book-02/ch-15/project/m1_legacy_baseline.py"
+  title="m1_legacy_baseline.py"
+  mark={[26, 44, 48]}
+/>
+
+Run Milestone 1 locally:
+
+```powershell title="PowerShell"
+uv run python m1_legacy_baseline.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Legacy charged: ¥32,400
+Rooms left: 1
+Audit log: ['BOOKED:RES-001:STD:32400']
+```
+
+<Callout kind="checkpoint" title="Why We Document Legacy Quirks Before Refactoring">
+  Notice three behaviors you would easily miss in a rushed rewrite: <code>" Hana Sato "</code> is stripped, <code>3</code> nights at <code>¥12,000</code> gets floored to <code>¥32,400</code> (10% off), and the audit string uses <code>total_yen</code> without commas. Characterization tests lock every one of these facts!
+</Callout>
+
+---
+
+## Milestone 2: Extract Domain Models & Repository Protocols (`m2_repositories.py`)
+
+**Goal:** Move pricing (`quote_stay`) and inventory guards (`reserve_unit`, `release_unit`) onto a proper `Room` aggregate, represent bookings as frozen `Reservation` dataclasses, and invert storage behind `RoomRepository` and `ReservationRepository` `Protocol` ports.
+
+<CodeFile
+  src="book-02/ch-15/project/m2_repositories.py"
+  title="m2_repositories.py"
+  ins={[10, 26, 51, 63, 73]}
+/>
+
+Run Milestone 2:
+
+```powershell title="PowerShell"
+uv run python m2_repositories.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Quoted 3 nights STD: ¥32,400
+```
+
+---
+
+## Milestone 3: Build the Atomic Unit of Work (`m3_unit_of_work.py`)
+
+**Goal:** Coordinate `InMemoryRoomRepository` and `InMemoryReservationRepository` inside a `BookingUnitOfWork` context manager that snapshots both repositories on `__enter__` and restores them automatically on `__exit__` whenever an error escapes or `commit()` was not called.
+
+<CodeFile
+  src="book-02/ch-15/project/m3_unit_of_work.py"
+  title="m3_unit_of_work.py"
+  ins={[79, 98, 113, 120]}
+/>
+
+Run Milestone 3:
+
+```powershell title="PowerShell"
+uv run python m3_unit_of_work.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+After rollback -> DLX units: 1
+After rollback -> reservations: 0
+```
+
+---
+
+## Milestone 4: Complete Rescued Booking Service (`booking_rescue.py`)
+
+**Goal:** Combine the legacy baseline (temporarily retained for side-by-side parity tests), domain layer, Repositories, `InMemoryUnitOfWork`, and `ReservationService` (`book_room` and `cancel_reservation`). Notice how `book_room()` deliberately performs Write #1 (`uow.reservations.add`) **before** Write #2 (`room.reserve_unit`) and an optional `on_after_reserve` hook—proving that even mid-flight failures leave **zero** partial writes!
+
+<CodeFile
+  src="book-02/ch-15/project/booking_rescue.py"
+  title="booking_rescue.py"
+  mark={[175, 250, 294, 319, 343]}
+/>
+
+Run the final rescued demo in PowerShell:
+
+```powershell title="PowerShell"
+uv run python booking_rescue.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+=== SAKURA INN — RESCUED BOOKING DEMO ===
+Booked RES-101: Hana Sato (STD, 3n) -> ¥32,400
+Booked RES-102: Kenji Mori (SUITE, 2n) -> ¥70,000
+Rejected RES-103 (No rooms available for SUITE) -> rolled back cleanly
+Inventory -> STD: 1, SUITE: 1
+Stored reservations: 2
+Audit entries: 3
+```
+
+---
+
+## Verification: Characterization Parity & Rollback Test Suite
+
+Now run the full `pytest` suite covering:
+- **Characterization parity** across 1, 2, 3, and 4 nights (legacy vs. rescued totals, stripped names, room stock, audit entries, and error guards).
+- **Sold-out rollback** proving `RES-404` never leaks into storage.
+- **Fault-injected crash rollback** proving a `RuntimeError` after all three writes rolls back rooms, reservations, *and* the audit log.
+- **Forgotten `commit()` rollback** proving safe-by-default context exit.
+- **Cancellation atomicity** and double-cancellation guards.
+
+<CodeFile
+  src="book-02/ch-15/tests/test_b02_c15.py"
+  title="tests/test_b02_c15.py"
+  mark={[52, 113, 130, 151]}
+/>
+
+Run Ruff, Pyright, and Pytest locally:
+
+```powershell title="PowerShell"
+uv run ruff check .
+uv run pyright
+uv run pytest -v
+```
+
+```text frame="terminal"
+10 passed in 0.06s
+```
+
+---
+
+## Design Review & Independent Extension
+
+### Architecture Audit Checklist
+1. **Zero Storage Leakage in Domain:** Does `Room` or `Reservation` import `copy`, `json`, or `sqlite3`? **No.** Only the in-memory adapter uses `copy.deepcopy`.
+2. **Strangler Compatibility:** Every domain exception subclasses `BookingError(ValueError)`, letting legacy callers migrate at their own pace without sudden `except` mismatches.
+3. **Fail-Closed Context Manager:** Forgetting `uow.commit()` rolls back automatically—the opposite of auto-commit bugs where half-finished code silently persists.
+
+### Independent Extension Challenge
+Extend `booking_rescue.py` with a `modify_stay_nights(reservation_id: str, new_nights: int) -> Reservation` use case on `ReservationService`:
+- Reject modifying a `CANCELLED` reservation.
+- Recalculate `total_yen` through `room.quote_stay(new_nights)` inside `with self._uow:`.
+- Append `"MODIFIED:<id>:<room_code>:<new_total>"` to `uow.audit_log`.
+- Add a fault-injection test proving that if an error occurs after updating the reservation, the original nights, total, and audit log are restored completely!

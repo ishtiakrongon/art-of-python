@@ -1,0 +1,274 @@
+---
+title: "Chapter 1 Project: Room Service Ordering Specification"
+subtitle: "Translate numbered hotel requirements into a typed, invariant-protected RoomServiceUseCase across four incremental milestones."
+bookId: "book-02"
+chapterId: "B02-C01"
+chapterNumber: 1
+part: "Part I — System Modeling & Design Principles"
+section: "project"
+readingTime: "22 min build"
+pythonVersion: "Python 3.14+"
+description: "Build the Room Service Ordering Specification in Python 3.14+ with frozen slotted dataclasses, explicit domain exception paths, delivery fee rules, idempotent cancellation, and a requirement-mapped pytest suite."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Numbered Specification
+
+You are building the **Room Service Ordering Specification** (`room_service.py`) for the Sakura Boutique Hotel. Every business rule below is numbered so you can trace it straight into code and `pytest`.
+
+### Functional & Non-Functional Requirements
+
+| ID | Category | Specification |
+|---|---|---|
+| **FR-1** | Happy Path | An occupied room may place an order containing one or more available menu items with `quantity >= 1`. Duplicate item codes in one request are merged into a single `OrderLine`. |
+| **FR-2** | Delivery Fee | Orders with `subtotal >= ¥3,000` receive free delivery (`¥0`); orders below `¥3,000` incur a `¥300` delivery fee. |
+| **FR-3** | Quiet Hours | Orders are accepted only when `6 <= hour_24 < 23` (06:00–22:59). Otherwise raise `QuietHoursError`. Out-of-range clock values (`< 0` or `> 23`) raise `ValueError`. |
+| **FR-4** | Room & Item Guards | Unknown or unoccupied rooms raise `InvalidRoomError`. Unknown or unavailable (`available=False`) items raise `ItemUnavailableError`. |
+| **FR-5** | Minimum Order | Orders whose subtotal is below `¥1,200` raise `MinimumOrderError`. Empty item lists or `quantity <= 0` raise `ValueError`. |
+| **FR-6** | Cancellation | `cancel_order(order_id)` transitions an order to `OrderStatus.CANCELLED` idempotently. Unknown order IDs raise `OrderNotFoundError`. |
+| **NFR-1** | Precision & Atomicity | All currency values use exact whole-yen `int`. Any rejected `place_order()` call must leave stored orders and sequence numbers untouched. |
+| **OUT-1** | Exclusion | Credit-card processing, kitchen display sockets, and room-folio billing are explicitly out of scope for this chapter. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+Create a fresh practice folder and open it in VS Code:
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b02_ch01_room_service
+cd D:\python-practice\b02_ch01_room_service
+```
+
+Create two files inside `b02_ch01_room_service/`:
+
+```text frame="none"
+b02_ch01_room_service/
+  room_service.py       # Evolves from Milestone 1 -> Milestone 4
+  test_room_service.py  # Executable pytest acceptance suite
+```
+
+---
+
+## Milestone 1: Immutable Domain Records (`MenuItem`, `OrderLine`, `RoomOrder`)
+
+**Goal:** Lock down intrinsic value invariants first using `@dataclass(frozen=True, slots=True)`. An invalid menu price or zero quantity should be impossible to construct from line one.
+
+Write Milestone 1 in `room_service.py`:
+
+<CodeFile
+  src="book-02/ch-01/project/m1_menu_and_order.py"
+  title="room_service.py (Milestone 1)"
+  ins={[6, 13, 22, 35]}
+/>
+
+Run it from PowerShell:
+
+```powershell title="PowerShell"
+uv run python room_service.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+RS-0001 (Room 402): ¥2,900
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice why <code>RoomOrder.lines</code> is a <code>tuple[OrderLine, ...]</code> instead of a <code>list</code>: a frozen dataclass prevents reassigning <code>order.lines = ...</code>, and a <code>tuple</code> prevents callers from secretly calling <code>order.lines.append(...)</code> after the order was validated!
+</Callout>
+
+---
+
+## Milestone 2: Preconditions & Typed Failure Paths
+
+**Goal:** Introduce the `RoomServiceError` exception hierarchy and `RoomServiceUseCase.place_order(...)` enforcing **FR-3** (quiet hours) and **FR-4** (occupied rooms and available items).
+
+Update `room_service.py` with the highlighted domain exceptions and use-case class:
+
+<CodeFile
+  src="book-02/ch-01/project/m2_preconditions.py"
+  title="room_service.py (Milestone 2)"
+  ins={[6, 10, 14, 18, 60, 74, 82, 86, 95]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python room_service.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+Accepted RS-0001: ¥1,600
+```
+
+---
+
+## Milestone 3: Minimum Order Invariant, Delivery Fee & Receipt Rendering
+
+**Goal:** Add **FR-2** (delivery fee threshold), **FR-5** (`MinimumOrderError`), and a pure `render_order_receipt(order)` function that returns a formatted string so tests can assert on it without capturing stdout.
+
+Update `room_service.py`:
+
+<CodeFile
+  src="book-02/ch-01/project/m3_minimum_and_receipt.py"
+  title="room_service.py (Milestone 3)"
+  ins={[22, 60, 66, 73, 74, 75, 111, 118, 134]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python room_service.py
+```
+
+Exact expected output:
+
+```text frame="terminal"
+ROOM SERVICE RECEIPT RS-0001 (Room 402)
+------------------------------------------------
+Yuzu Shio Ramen          x1   ¥  1,600
+Iced Matcha              x2   ¥  1,300
+------------------------------------------------
+Subtotal                       ¥  2,900
+Delivery fee                   ¥    300
+TOTAL                          ¥  3,200
+```
+
+---
+
+## Milestone 4: Complete Reference (`OrderStatus`, Duplicate Merging & Cancellation)
+
+**Goal:** Complete **FR-1** (merging duplicate item codes cleanly), **FR-6** (`OrderStatus` `StrEnum`, idempotent `cancel_order`, `active_orders_for_room`), and **NFR-1** (atomic validate-before-mutate).
+
+Replace `room_service.py` with the finished reference implementation:
+
+<CodeFile
+  src="book-02/ch-01/project/room_service.py"
+  title="room_service.py (Complete Reference)"
+  ins={[27, 31, 69, 121, 161, 178]}
+/>
+
+Run the completed module:
+
+```powershell title="PowerShell"
+uv run python room_service.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+ROOM SERVICE RECEIPT RS-0001 (Room 402 | ACCEPTED)
+------------------------------------------------------
+Yuzu Shio Ramen            x1   ¥  1,600
+Iced Matcha                x2   ¥  1,300
+------------------------------------------------------
+Subtotal                         ¥  2,900
+Delivery fee                     ¥    300
+TOTAL                            ¥  3,200
+
+ROOM SERVICE RECEIPT RS-0002 (Room 510 | ACCEPTED)
+------------------------------------------------------
+Yuzu Shio Ramen            x2   ¥  3,200
+Crispy Gyoza (6pc)         x1   ¥    850
+------------------------------------------------------
+Subtotal                         ¥  4,050
+Delivery fee                     ¥      0
+TOTAL                            ¥  4,050
+```
+
+---
+
+## Step 5: Executable Specification With `pytest`
+
+Create `test_room_service.py` beside `room_service.py` so every numbered requirement `FR-1` through `FR-6` is automatically verified:
+
+```python title="test_room_service.py"
+import pytest
+from room_service import (
+    InvalidRoomError,
+    ItemUnavailableError,
+    MenuItem,
+    MinimumOrderError,
+    OrderNotFoundError,
+    OrderStatus,
+    QuietHoursError,
+    RoomServiceUseCase,
+)
+
+
+def make_service() -> RoomServiceUseCase:
+    menu = {
+        "RMN": MenuItem("RMN", "Yuzu Shio Ramen", 1600),
+        "MTC": MenuItem("MTC", "Iced Matcha", 650),
+        "GYZ": MenuItem("GYZ", "Crispy Gyoza (6pc)", 850),
+        "SHT": MenuItem("SHT", "Matcha Shortcake", 900, available=False),
+    }
+    return RoomServiceUseCase(menu=menu, occupied_rooms={"402", "510"})
+
+
+def test_fr1_and_fr2_delivery_fee_boundary() -> None:
+    svc = make_service()
+    paid = svc.place_order("402", [("RMN", 1), ("MTC", 2)], hour_24=20)
+    assert paid.subtotal_yen == 2900
+    assert paid.delivery_fee_yen == 300
+    assert paid.total_yen == 3200
+
+    free = svc.place_order(
+        "510", [("RMN", 1), ("RMN", 1), ("GYZ", 1)], hour_24=21
+    )
+    assert len(free.lines) == 2
+    assert free.delivery_fee_yen == 0
+
+
+@pytest.mark.parametrize("closed_hour", [0, 5, 23])
+def test_fr3_quiet_hours_rejected(closed_hour: int) -> None:
+    svc = make_service()
+    with pytest.raises(QuietHoursError):
+        svc.place_order("402", [("RMN", 1)], hour_24=closed_hour)
+    assert svc.active_orders_for_room("402") == []
+
+
+def test_fr4_and_fr5_guards() -> None:
+    svc = make_service()
+    with pytest.raises(InvalidRoomError):
+        svc.place_order("999", [("RMN", 1)], hour_24=18)
+    with pytest.raises(ItemUnavailableError):
+        svc.place_order("402", [("SHT", 1)], hour_24=18)
+    with pytest.raises(MinimumOrderError):
+        svc.place_order("402", [("MTC", 1)], hour_24=18)
+    with pytest.raises(ValueError):
+        svc.place_order("402", [("RMN", 0)], hour_24=18)
+
+
+def test_fr6_cancel_idempotent_and_missing() -> None:
+    svc = make_service()
+    order = svc.place_order("402", [("RMN", 1)], hour_24=14)
+    cancelled = svc.cancel_order(order.order_id)
+    assert cancelled.status is OrderStatus.CANCELLED
+    assert svc.cancel_order(order.order_id) == cancelled
+    with pytest.raises(OrderNotFoundError):
+        svc.cancel_order("RS-9999")
+```
+
+Run your full verification checks in PowerShell:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Notice What We Deliberately Deferred">
+  Look at <code>RoomServiceUseCase</code>: it currently stores <code>self._orders</code> in an in-memory dictionary and accepts <code>hour_24: int</code> directly as a parameter. Passing <code>hour_24</code> explicitly instead of calling <code>datetime.now()</code> inside the use case is why our quiet-hours tests are 100% deterministic at any time of day! In Chapter 4, you will formalize this idea with <strong>Ports, Adapters, and a Composition Root</strong>.
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Before moving to the Exercises tab, add one new requirement to your local `room_service.py`:
+- **FR-7 (VIP Room Fee Waiver):** Accept an optional `vip_rooms: set[str] | None = None` in `RoomServiceUseCase.__init__`. Orders from VIP rooms always have `delivery_fee_yen = 0`, even when `subtotal < ¥3,000` (while still enforcing the `¥1,200` minimum order!).
+- Add two `pytest` tests verifying both a VIP order below `¥3,000` and a VIP order below `¥1,200` (which must still raise `MinimumOrderError`).

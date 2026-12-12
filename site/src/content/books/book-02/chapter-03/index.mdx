@@ -1,0 +1,190 @@
+---
+title: "Chapter 3: GRASP & SOLID Principles in Python"
+subtitle: "How to rescue a bloated God-Controller by assigning clear responsibilities with GRASP and SOLID—the pragmatic Python 3.14+ way, without Java-era class explosion."
+bookId: "book-02"
+chapterId: "B02-C03"
+chapterNumber: 3
+part: "Part I — System Modeling & Design Principles"
+section: "theory"
+readingTime: "20 min read"
+pythonVersion: "Python 3.14+"
+description: "Apply GRASP (Information Expert, Creator, Controller, High Cohesion, Protected Variations) and SOLID (SRP, OCP, LSP, ISP, DIP) idiomatically in Python 3.14+ using typing.Protocol, frozen dataclasses, and first-class callables."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import GodControllerVsGrasp from '@/components/diagrams/b02-c03/GodControllerVsGrasp.astro';
+import SolidPythonCheatMap from '@/components/diagrams/b02-c03/SolidPythonCheatMap.astro';
+import SeatReservationInvariant from '@/components/diagrams/b02-c03/SeatReservationInvariant.astro';
+
+## 3.1 The Opening Tension: The `CinemaManager` That Ate Everything
+
+An indie cinema in Shimokitazawa launched with a single class: `CinemaManager`. At first it felt fast and convenient. Six months later, every new business rule—matinee discounts, VIP surcharges, duplicate seat checks, sold-out banners—landed inside the same `book()` method:
+
+<CodeFile
+  src="book-02/ch-03/examples/god_controller_before.py"
+  title="god_controller_before.py"
+  mark={[34, 41, 47]}
+/>
+
+Run `god_controller_before.py`:
+
+```text frame="terminal"
+Legacy booking total: ¥4,800
+```
+
+It *runs*, so why do senior engineers wince when they open this file?
+1. **Low cohesion:** `CinemaManager` simultaneously owns seat-grid storage, `O(n)` linear list scans, pricing tier `if/elif` chains, and booking history dicts.
+2. **High fragility:** Adding a *Wednesday Student Discount* forces editing the exact same method that mutates seat availability—one stray typo breaks seat reservations.
+3. **Weak type safety:** Storing `dict[str, object]` forced `assert isinstance(...)` casts just to appease Pyright.
+
+To untangle this cleanly without turning 50 lines into 18 boilerplate classes, we reach for two complementary toolkits: **GRASP** (how to *assign* responsibilities) and **SOLID** (how to *keep* boundaries clean as software evolves).
+
+---
+
+## 3.2 GRASP: Five Rules for Deciding "Where Does This Code Go?"
+
+Coined by Craig Larman, **GRASP** (*General Responsibility Assignment Software Patterns*) answers the single most common OOP design question: *"Which class should own this method?"*
+
+<Callout kind="definition" title="The Five Essential GRASP Roles">
+  <ol>
+    <li><strong>Information Expert:</strong> Put a method on the class that <em>already holds the data</em> needed to perform it. <code>SeatMap</code> owns <code>_valid</code> and <code>_reserved</code>, so <code>SeatMap</code>—not <code>CinemaManager</code>—should own <code>validate_batch()</code> and <code>commit()</code>.</li>
+    <li><strong>Creator:</strong> Assign creation of <code>B</code> to class <code>A</code> when <code>A</code> records, aggregates, or holds the data needed to initialize <code>B</code> (e.g., <code>ReservationController</code> creates <code>Booking</code> receipts).</li>
+    <li><strong>Controller:</strong> Keep one thin coordinator (<code>ReservationController</code>) to receive external use-case requests and delegate real work to domain experts.</li>
+    <li><strong>High Cohesion &amp; Low Coupling:</strong> Every class should stay tightly focused on one concept and know as little as possible about the internals of its neighbors.</li>
+    <li><strong>Protected Variations:</strong> Identify what changes most often (cinema ticket pricing!) and wrap a stable interface (<code>TicketPricing</code>) around it so changes don't ripple through the codebase.</li>
+  </ol>
+</Callout>
+
+Watch how immediately clean seat management becomes once we apply **Information Expert** to extract `SeatMap`:
+
+<CodeFile
+  src="book-02/ch-03/examples/grasp_expert_after.py"
+  title="grasp_expert_after.py"
+  mark={[4, 10, 21, 33]}
+/>
+
+```text frame="terminal"
+Reserved ('A1', 'A2'); remaining seats: 4
+```
+
+Switching from `list[str]` scans to `frozenset[str]` + `set[str]` simultaneously fixes architecture **and** upgrades seat lookups from `O(n)` to **`O(1)`** expected time!
+
+<Figure
+  number="3.1"
+  caption="GRASP transforms a bloated God-Controller into small, focused collaborators: ReservationController coordinates, Screening + SeatMap guard seat invariants, and TicketPricing isolates volatile discount rules."
+>
+  <GodControllerVsGrasp />
+</Figure>
+
+---
+
+## 3.3 SOLID Principles in Modern Python `3.14+`
+
+Many textbooks teach **SOLID** using rigid Java 2005 class hierarchies—leading Python developers to think SOLID means writing `AbstractPricingPolicyInterfaceFactory`. In Python `3.14+`, **`typing.Protocol`**, **frozen dataclasses**, and **first-class functions** make SOLID crisp and lightweight:
+
+<Figure
+  number="3.2"
+  caption="Every SOLID principle maps naturally to idiomatic Python 3.14+: cohesive classes, structural Protocols, behavioral contracts, narrow interfaces, and dependency injection."
+>
+  <SolidPythonCheatMap />
+</Figure>
+
+Look at **OCP**, **ISP**, and **DIP** working together in thirty lines of Python—and notice lines 29–34 showing when a **plain callable function** beats a class completely!
+
+<CodeFile
+  src="book-02/ch-03/examples/solid_pricing_protocols.py"
+  title="solid_pricing_protocols.py"
+  mark={[8, 14, 21, 31, 34]}
+/>
+
+Running `solid_pricing_protocols.py`:
+
+```text frame="terminal"
+Standard: 2 seat(s) -> ¥3,600
+Student:  2 seat(s) -> ¥2,600
+VIP fn:  2 seat(s) -> ¥4,800
+```
+
+Notice three Pythonic superpowers here:
+- **Zero inheritance required (DIP + ISP):** `StandardPricing` and `StudentDiscountPricing` never inherit from `TicketPricing`. Because Python `Protocol` uses **structural subtyping** (static duck typing), any class with `quote_total_yen(self, base_price_yen: int, seat_count: int) -> int` automatically satisfies the contract!
+- **Open for extension, closed for modification (OCP):** Adding `HalfPriceWednesday` or `SeniorDiscount` requires writing one tiny frozen dataclass—and touching **zero lines** of `ReservationController`.
+- **Functions are first-class objects:** If a pricing policy holds **zero configuration state** (like `vip_surcharge_pricing`), a plain function typed with `type PricingFn = Callable[[int, int], int]` (PEP 695!) is even simpler than a stateless class.
+
+---
+
+## 3.4 Seat Set-Membership & Two-Phase Invariant Protection
+
+Refactoring isn't just about splitting files—it's about **protecting invariants under failure**. Picture `SeatMap`'s mathematical relationship:
+
+<Figure
+  number="3.3"
+  caption="SeatMap enforces _reserved ⊆ _valid at all times. Splitting validate_batch() from commit() lets ReservationController verify seats AND pricing before mutating a single seat."
+>
+  <SeatReservationInvariant />
+</Figure>
+
+---
+
+## 3.5 Debugging Lab: Mutating Seats Before Pricing Validation (LSP & SRP Failure)
+
+What happens when a controller violates SRP/atomicity by reserving seats *before* asking a pricing policy for the quote—and a buggy pricing implementation violates LSP by raising or returning a negative total?
+
+Inspect this intentionally broken reservation service:
+
+<CodeFile
+  src="book-02/ch-03/examples/errors/partial_mutation_lsp_bug.py"
+  title="partial_mutation_lsp_bug.py (Intentional Bug)"
+  del={[10, 21]}
+/>
+
+Running `partial_mutation_lsp_bug.py` produces:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "partial_mutation_lsp_bug.py", line 44, in <module>
+    trigger_bug()
+    ~~~~~~~~~~~^^
+  File "partial_mutation_lsp_bug.py", line 38, in trigger_bug
+    raise AssertionError(
+        f"Ghost seats leaked after failed booking: {sorted(svc.reserved)}"
+    )
+AssertionError: Ghost seats leaked after failed booking: ['A1', 'A2', 'A3']
+```
+
+**Look at what went wrong:**
+1. The booking **failed**, no ticket was issued, and the customer wasn't charged—yet seats `A1`, `A2`, and `A3` are permanently stuck as reserved ("ghost seats")!
+2. Meanwhile, `BrokenPricingPolicy` violated the **Liskov Substitution Principle (LSP)**: callers depend on every `TicketPricing` returning a non-negative integer total for valid positive counts without surprising side effects.
+
+**The two-part fix (used in our Guided Project):**
+1. Split `SeatMap.validate_batch()` (read-only check) from `SeatMap.commit()` (mutation).
+2. In `ReservationController.reserve()`, run `validate_batch()`, call `pricing.quote_total_yen()`, assert `total_yen >= 0` (raising `InvalidPricingError` if a custom plugin violates LSP), and **only then** call `seat_map.commit()`.
+
+---
+
+## 3.6 Engineering Judgment: Avoiding "One-Method-Per-Class" Over-Engineering
+
+SOLID is famous for being misapplied into absurd extremes. Keep this filter handy during every code review:
+
+<Callout kind="engineering-note" title="Pragmatic SOLID Guardrails">
+  <ul>
+    <li><strong>SRP ≠ "one function per class":</strong> A cohesive class like <code>SeatMap</code> naturally owns 4–6 related operations (<code>capacity</code>, <code>available_seats</code>, <code>validate_batch</code>, <code>commit</code>) because they all protect the <em>same</em> invariant. Splitting them into <code>SeatValidator</code>, <code>SeatCommitter</code>, and <code>SeatCounter</code> creates scattered, brittle code.</li>
+    <li><strong>Don't invent a Protocol for one unchanging rule:</strong> Wait until you have at least <strong>two real variations</strong> (like Standard, Matinee, and VIP pricing) or an external I/O boundary (Chapter 4!) before introducing an abstraction.</li>
+    <li><strong>Prefer a function over a 1-method stateless class:</strong> If your policy has no configurable fields (unlike <code>MatineePricing(discount_yen=400)</code>), passing a typed <code>Callable</code> is cleaner and more Pythonic.</li>
+  </ul>
+</Callout>
+
+---
+
+## 3.7 Chapter Summary & Mastery Check
+
+Before opening **2. Guided Project**, answer these five questions out loud:
+
+- **Information Expert:** Why did moving seat validation from `CinemaManager` onto `SeatMap` improve both cohesion and runtime complexity?
+- **SRP vs. Micro-Classes:** Why do `validate_batch()` and `commit()` belong on the *same* `SeatMap` class rather than two separate classes?
+- **OCP in Python:** How does `TicketPricing(Protocol)` let you add a *Senior Discount* without modifying `ReservationController`?
+- **LSP Violation:** Give one concrete example of a `TicketPricing` implementation that matches the Python type signature `(int, int) -> int` yet violates Liskov Substitution.
+- **Pythonic Restraint:** When should you choose `Callable[[int, int], int]` instead of a `Protocol` + dataclass?
+
+Let's execute the full before-and-after **Cinema Seat Reservation Refactor** in **2. Guided Project**!

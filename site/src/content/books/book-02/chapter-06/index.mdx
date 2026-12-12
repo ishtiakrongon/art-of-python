@@ -1,0 +1,166 @@
+---
+title: "Chapter 6: Observer Pattern & Discrete-Event Queue Simulation"
+subtitle: "Decouple publishers from downstream listeners using typed event dataclasses—and power a FIFO collections.deque hotel check-in queue simulator."
+bookId: "book-02"
+chapterId: "B02-C06"
+chapterNumber: 6
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "theory"
+readingTime: "21 min read"
+pythonVersion: "Python 3.14+"
+description: "Master the Observer Pattern in Python 3.14+ with immutable event payloads, snapshot-safe EventBus dispatch, unsubscribe safety, and D.S. Malik's classic FIFO queue simulation using collections.deque."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import EventFanOut from '@/components/diagrams/b02-c06/EventFanOut.astro';
+import QueueSimTimeline from '@/components/diagrams/b02-c06/QueueSimTimeline.astro';
+
+## 6.1 The Opening Tension: When Every New Dashboard Breaks the Simulator
+
+Every afternoon at 15:00, two airport shuttle buses unload guests into the lobby of **Kamo Grand Hotel**. Operations wants a discrete-event check-in simulator to answer a concrete staffing question:
+
+> *"If we open 2 front-desk stations instead of 1—or add a 3rd desk—how far do average wait times, peak queue depth, and SLA breaches (> 4 minutes wait) drop?"*
+
+On day one, you write a fast, tightly coupled `CoupledSimulator` that computes wait times, fires SLA alerts, and appends audit rows directly inside `serve_next()`:
+
+<CodeFile
+  src="book-02/ch-06/examples/coupled_simulator.py"
+  title="coupled_simulator.py (Before Observer)"
+  mark={[27, 28, 29, 30]}
+/>
+
+Running it works for today:
+
+```text frame="terminal"
+Waits: [2, 6]
+Alerts: ['SLA BREACH: Kenji waited 6m (> 4m)']
+```
+
+Now watch what happens over the next month:
+- Management asks for a live **Lobby Wait-Time Display**.
+- Compliance asks for a **CSV Audit Exporter**.
+- Floor supervisors want to **mute SLA alerts during scheduled fire drills** without restarting the simulation.
+- QA wants to unit-test the **queue mechanics alone** without instantiating three reporting widgets.
+
+Because `CoupledSimulator` directly owns and mutates `wait_times`, `sla_alerts`, and `audit_log`, **every new consumer forces you to open, edit, and risk breaking the core queue engine.**
+
+---
+
+## 6.2 The Observer Pattern: Publishers + Subscribers = Loose Coupling
+
+Think about how a newspaper or RSS feed works:
+1. The **Publisher** (*Subject*) produces facts whenever something interesting happens—it neither knows nor cares *who* is reading them.
+2. Any number of **Subscribers** (*Observers*) register interest (`subscribe`) and receive updates automatically.
+3. Subscribers can leave (`unsubscribe`) whenever they are done, with zero edits to the Publisher.
+
+<Callout kind="definition" title="The Observer Pattern">
+  <strong>Observer</strong> defines a one-to-many dependency between objects so that when one object emits a state change or domain event, all registered dependents are notified automatically—while staying loosely coupled behind a tiny structural interface.
+</Callout>
+
+<Figure
+  number="6.1"
+  caption="DeskQueueSimulator emits immutable CheckInEvent snapshots to an EventBus. Independent observers subscribe to the bus—meaning you can add, remove, or test any listener without modifying a single line of the simulator."
+>
+  <EventFanOut />
+</Figure>
+
+### Pythonic Observer: Immutable Event Dataclasses + `EventBus`
+
+Classic Java textbooks implement Observer by putting `registerObserver()` and `notifyObservers()` directly on the domain class (`WeatherData`). In modern Python `3.14+`, separating a reusable **`EventBus`** and pushing **frozen `@dataclass(frozen=True, slots=True)` event snapshots** brings three major wins:
+
+1. **Zero accidental back-mutation:** Because `CheckInEvent` is frozen, a buggy dashboard observer cannot mutate the simulator's internal queue or clock!
+2. **Typed, self-documenting payloads:** Every listener receives structured attributes (`event.minute`, `event.kind`, `event.wait_minutes`) verified by Pyright—never untyped `dict[str, Any]` bags.
+3. **Clean separation of concerns:** The simulator focuses 100% on queue simulation; the `EventBus` focuses 100% on subscription management and safe fan-out.
+
+<CodeFile
+  src="book-02/ch-06/examples/typed_event_bus.py"
+  title="typed_event_bus.py"
+  mark={[10, 17, 34]}
+/>
+
+Running it prints:
+
+```text frame="terminal"
+[FrontDesk] t=10 402 -> CHECKED_OUT
+[Housekeeping] t=10 402 -> CHECKED_OUT
+[FrontDesk] t=15 402 -> READY
+```
+
+Notice how `housekeeping` unsubscribed cleanly before minute `15` and stopped receiving notifications—while `front_desk` never noticed or cared.
+
+---
+
+## 6.3 Discrete-Event Queue Simulation & Why `collections.deque` Matters
+
+In classic computer science (D.S. Malik, Chapter 17: *Application of Queues — Simulation*), a **discrete-event queue simulation** models a real-world waiting line by stepping an integer clock (`t = 0, 1, 2, ...`) and processing three deterministic phases on every tick:
+
+1. **Complete active service:** Decrement each busy desk's `remaining_minutes`. Any desk reaching `0` finishes its guest and becomes free *before* new assignments run on that same minute.
+2. **Enqueue new arrivals:** Push every guest arriving at minute `t` to the **back** of the FIFO waiting queue (`queue.append(guest)`).
+3. **Assign free desks FIFO:** While any desk is free and the queue is non-empty, pop the **front** guest (`queue.popleft()`), record `wait_minutes = minute - guest.arrival_minute`, and start service.
+
+<Figure
+  number="6.2"
+  caption="Step-by-step trace of a single-desk simulation (SLA limit = 2 min). Completing desks before assigning waiting guests guarantees Desk 1 hands off from G-01 to G-02 at exact minute t=4, while collections.deque guarantees O(1) enqueue and dequeue."
+>
+  <QueueSimTimeline />
+</Figure>
+
+<Callout kind="under-the-hood" title="Why collections.deque Beats list for Queues">
+  A Python <code>list</code> is backed by a contiguous C array of object pointers. Calling <code>list.pop(0)</code> removes element <code>0</code> and must shift all <code>n - 1</code> remaining pointers one slot to the left—an <strong>O(n)</strong> operation (making a loop of <code>n</code> dequeues <strong>O(n²)</strong>!). <code>collections.deque</code> is implemented in C as a doubly-linked list of fixed-size pointer blocks, giving true <strong>O(1)</strong> time for both <code>append()</code> and <code>popleft()</code>.
+</Callout>
+
+---
+
+## 6.4 Debugging Lab: The Two Infamous Observer Traps
+
+Observer looks effortless—until one of these two real-world lifecycle bugs silently corrupts your production telemetry:
+
+1. **Mutating the subscriber list while iterating during `publish()`:** A one-shot observer calls `bus.unsubscribe(self)` inside its handler. If `publish()` iterates directly over `self.listeners` (`for listener in self.listeners:`), removing element `0` shifts element `1` into index `0`—and Python's iterator advances to index `1`, **silently skipping the next observer without raising any error!**
+2. **The Phantom Listener (Memory Leak / Zombie Callback):** A morning-shift dashboard registers on a long-lived `EventBus`. When the shift ends, the caller deletes its local reference (`del retired`)—*forgetting to call `bus.unsubscribe(retired)`*. Because `EventBus` still holds a strong reference, Python's garbage collector **never frees the object**, and phantom callbacks keep firing forever!
+
+Watch both bugs reproduce live:
+
+<CodeFile
+  src="book-02/ch-06/examples/errors/observer_lifecycle_bugs.py"
+  title="observer_lifecycle_bugs.py (Intentional Bugs)"
+  del={[27, 68]}
+/>
+
+Running it reveals both silent failures immediately:
+
+```text frame="terminal"
+Skipped-listener log: ['one-shot:GUEST_ARRIVED']
+Phantom-listener log: ['morning_shift:SHIFT_1_EVENT', 'morning_shift:SHIFT_2_EVENT']
+```
+
+Look closely at line 1: `"audit:GUEST_ARRIVED"` **vanished** without a single exception! And on line 2, `"morning_shift"` kept receiving `SHIFT_2_EVENT` long after the caller thought it was gone!
+
+**The two-part fix:**
+1. **Always iterate over an immutable snapshot in `publish()`:** `for observer in tuple(self._observers): observer.on_event(event)`.
+2. **Pair every `subscribe()` with a deterministic `unsubscribe()`** (or a context manager / `try...finally` block—or `weakref` when observers have independent lifetimes).
+
+---
+
+## 6.5 Engineering Judgment: When NOT to Use Observer
+
+<Callout kind="engineering-note" title="Observer Solves Fan-Out, Not Sequential Control Flow">
+  <ul>
+    <li><strong>Don't hide required linear steps behind events.</strong> If step B <em>must</em> happen right after step A and return a value needed by step C (e.g., validating a credit card before creating a booking), call a function directly! Event buses make control flow harder to trace in stack traces when used for 1-to-1 choreography.</li>
+    <li><strong>Beware cascading event storms:</strong> If Observer A publishes Event X which triggers Observer B to publish Event Y which re-triggers A, you have invented an infinite loop across decoupled files. Keep observers <strong>read-only consumers</strong> (metrics, alerts, logs) whenever possible.</li>
+    <li><strong>Failure isolation matters:</strong> In a synchronous in-process <code>EventBus</code>, an unhandled exception inside Observer 1 will abort delivery to Observers 2 and 3 unless the bus catches/logs per-observer errors explicitly.</li>
+  </ul>
+</Callout>
+
+---
+
+## 6.6 Mastery Check
+
+1. What single design principle makes `DeskQueueSimulator` completely immune to edits when a fourth reporting widget is requested?
+2. Why does pushing a **frozen `CheckInEvent` dataclass** protect your simulator better than passing `self` (a mutable simulator reference) to observers?
+3. Why must `EventBus.publish()` iterate over `tuple(self._observers)` instead of `self._observers` directly?
+4. What is the Big-O cost of processing `n` guest arrivals and departures with `collections.deque` vs. `list.pop(0)`?
+5. Why does `del retired` fail to stop callbacks if `bus.unsubscribe(retired)` was never called?
+
+Now let's build the full **Hotel Check-In Queue Simulator** in **[2. Guided Project](/book-02/chapter-06/project/)**.

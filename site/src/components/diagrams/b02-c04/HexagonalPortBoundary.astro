@@ -1,0 +1,64 @@
+---
+---
+<svg viewBox="0 0 820 302" width="820" height="302" role="img" aria-labelledby="b02-c04-f1-title b02-c04-f1-desc">
+  <title id="b02-c04-f1-title">Hexagonal Port and Adapter Boundary</title>
+  <desc id="b02-c04-f1-desc">Hexagonal boundary diagram placing pure NotificationPolicy inside the domain core with zero I/O imports, pointing outward to the consumer-owned DeliveryPort Protocol, which three swappable adapters (InMemoryDeliveryAdapter, ConsoleDeliveryAdapter, FileDeliveryAdapter) implement.</desc>
+  <defs>
+    <marker id="b02-c04-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c04-f1-arr-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Pure Domain Core -->
+  <rect x="16" y="24" width="260" height="232" rx="14" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="2" />
+  <text x="146" y="48" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">PURE DOMAIN CORE (ZERO I/O)</text>
+
+  <rect x="34" y="64" width="224" height="174" rx="10" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="146" y="88" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-ink)">NotificationPolicy</text>
+  <line x1="48" y1="98" x2="244" y2="98" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="48" y="120" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-ink)">· Quiet hours (22-07)</text>
+  <text x="48" y="140" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-ink)">· Suppress INFO @ night</text>
+  <text x="48" y="160" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-ink)">· Retry CRITICAL x3</text>
+  <text x="48" y="180" font-family="var(--font-mono)" font-size="10.4" fill="var(--svg-ink)">· Record DeliveryReceipt</text>
+  <text x="146" y="218" text-anchor="middle" font-family="var(--font-body)" font-size="10.5" font-weight="700" fill="var(--svg-emerald)">No pathlib / print / SMTP!</text>
+
+  <!-- Arrow Core -> Port -->
+  <line x1="276" y1="140" x2="322" y2="140" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#b02-c04-f1-arr)" />
+  <text x="299" y="128" text-anchor="middle" font-family="var(--font-display)" font-size="9.5" font-weight="800" fill="var(--svg-accent)">CALLS</text>
+
+  <!-- Consumer-owned Port -->
+  <rect x="330" y="70" width="174" height="140" rx="12" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="2" />
+  <text x="417" y="94" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-accent)">CONSUMER PORT</text>
+  <text x="417" y="118" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-ink)">DeliveryPort</text>
+  <text x="417" y="136" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">&lt;&lt;Protocol&gt;&gt;</text>
+  <line x1="344" y1="148" x2="490" y2="148" stroke="var(--svg-accent)" stroke-opacity="0.4" stroke-width="1" />
+  <text x="346" y="168" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">channel_name: str</text>
+  <text x="346" y="188" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">deliver(msg) -&gt; str</text>
+
+  <!-- Adapters on the right pointing INWARD (implementing Port) -->
+  <line x1="564" y1="62" x2="508" y2="112" stroke="var(--svg-emerald)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#b02-c04-f1-arr-em)" />
+  <line x1="564" y1="140" x2="510" y2="140" stroke="var(--svg-emerald)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#b02-c04-f1-arr-em)" />
+  <line x1="564" y1="218" x2="508" y2="168" stroke="var(--svg-emerald)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#b02-c04-f1-arr-em)" />
+
+  <!-- Adapter 1 -->
+  <rect x="568" y="28" width="236" height="66" rx="10" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <text x="582" y="51" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-violet)">InMemoryDeliveryAdapter</text>
+  <text x="582" y="73" font-family="var(--font-body)" font-size="10.6" fill="var(--svg-muted)">Unit-test spy · Zero disk or network</text>
+
+  <!-- Adapter 2 -->
+  <rect x="568" y="107" width="236" height="66" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="582" y="130" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-accent)">ConsoleDeliveryAdapter</text>
+  <text x="582" y="152" font-family="var(--font-body)" font-size="10.6" fill="var(--svg-muted)">Local CLI output · Human-readable</text>
+
+  <!-- Adapter 3 -->
+  <rect x="568" y="186" width="236" height="66" rx="10" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="582" y="209" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-amber)">FileDeliveryAdapter</text>
+  <text x="582" y="231" font-family="var(--font-body)" font-size="10.6" fill="var(--svg-muted)">UTF-8 pathlib log · Persistent I/O</text>
+
+  <text x="410" y="284" text-anchor="middle" font-family="var(--font-body)" font-size="12" font-weight="600" fill="var(--svg-muted)">
+    Dependency direction always points INWARD: adapters conform to the domain's Protocol, never the reverse.
+  </text>
+</svg>

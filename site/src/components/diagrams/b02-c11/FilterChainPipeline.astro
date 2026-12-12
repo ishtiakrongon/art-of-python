@@ -1,0 +1,64 @@
+---
+---
+<svg viewBox="0 0 820 264" width="820" height="264" role="img" aria-labelledby="b02-c11-f3-title b02-c11-f3-desc">
+  <title id="b02-c11-f3-title">Chain of Responsibility Request Filter Pipeline</title>
+  <desc id="b02-c11-f3-desc">Shows an incoming CatalogRequest passing sequentially through RoleCheckFilter, RateLimitFilter, SkuFormatFilter, and finally CatalogLookupHandler. Any filter may short-circuit with 403, 429, or 400.</desc>
+  <defs>
+    <marker id="b02-c11-f3-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c11-f3-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+    <marker id="b02-c11-f3-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Step 1: RoleCheckFilter -->
+  <rect x="16" y="34" width="166" height="84" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="99" y="58" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="800" fill="var(--svg-accent)">1. RoleCheckFilter</text>
+  <text x="99" y="80" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-ink)">role in allowed?</text>
+  <text x="99" y="100" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">pass → _next.handle()</text>
+
+  <line x1="182" y1="76" x2="218" y2="76" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c11-f3-arr)" />
+  <line x1="99" y1="118" x2="99" y2="162" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#b02-c11-f3-rose)" />
+  <rect x="28" y="170" width="142" height="44" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3" />
+  <text x="99" y="196" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-rose)">403 Forbidden</text>
+
+  <!-- Step 2: RateLimitFilter -->
+  <rect x="226" y="34" width="166" height="84" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="309" y="58" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="800" fill="var(--svg-accent)">2. RateLimitFilter</text>
+  <text x="309" y="80" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-ink)">count &le; max_requests?</text>
+  <text x="309" y="100" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">pass → _next.handle()</text>
+
+  <line x1="392" y1="76" x2="428" y2="76" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b02-c11-f3-arr)" />
+  <line x1="309" y1="118" x2="309" y2="162" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#b02-c11-f3-rose)" />
+  <rect x="238" y="170" width="142" height="44" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3" />
+  <text x="309" y="196" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-rose)">429 Rate Limit</text>
+
+  <!-- Step 3: SkuFormatFilter -->
+  <rect x="436" y="34" width="166" height="84" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="519" y="58" text-anchor="middle" font-family="var(--font-mono)" font-size="10.8" font-weight="800" fill="var(--svg-accent)">3. SkuFormatFilter</text>
+  <text x="519" y="80" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-ink)">"-" in sku &amp; len &ge; 5?</text>
+  <text x="519" y="100" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">pass → _next.handle()</text>
+
+  <line x1="602" y1="76" x2="636" y2="76" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c11-f3-em)" />
+  <line x1="519" y1="118" x2="519" y2="162" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#b02-c11-f3-rose)" />
+  <rect x="448" y="170" width="142" height="44" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3" />
+  <text x="519" y="196" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-rose)">400 Bad SKU</text>
+
+  <!-- Step 4: Terminal Handler -->
+  <rect x="644" y="34" width="160" height="84" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="724" y="58" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="800" fill="var(--svg-emerald)">4. LookupHandler</text>
+  <text x="724" y="80" text-anchor="middle" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-ink)">Queries CatalogLookup</text>
+  <text x="724" y="100" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-emerald)">200 OK / 404 Miss</text>
+
+  <line x1="724" y1="118" x2="724" y2="162" stroke="var(--svg-emerald)" stroke-width="1.8" marker-end="url(#b02-c11-f3-em)" />
+  <rect x="650" y="170" width="148" height="44" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="724" y="196" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-emerald)">200 Matcha ¥2,400</text>
+
+  <text x="410" y="246" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Each link handles one cross-cutting rule and either short-circuits early or delegates to self._next.handle(request).
+  </text>
+</svg>

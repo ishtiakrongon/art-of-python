@@ -1,0 +1,184 @@
+---
+title: "Chapter 13 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and complexity trade-offs for all six exercises."
+bookId: "book-02"
+chapterId: "B02-C13"
+chapterNumber: 13
+part: "Part III — Creational, Structural & Graph/Tree Algorithms"
+section: "solutions"
+readingTime: "15 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 13: iterative stack trace, Composite & BST complexity, full-subtree BST validator, iterative preorder & height, pruned range_query, and cycle-safe Composite."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Prefer iterative tree algorithms whenever input shape is untrusted">
+  Recursive code is wonderful for proving a concept on a whiteboard, but whenever user data controls tree depth (sorted IDs, deep nested JSON, long chains), an explicit Python <code>list</code> stack eliminates <code>RecursionError</code> completely.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand: Explicit-Stack In-Order Walk
+
+**Tree shape:**
+- Root: `50`
+- `50.left = 25` (`25.left = 10`, `25.right = 35`)
+- `50.right = 75` (`75.left = 60`, `75.right = None`)
+
+**Trace:**
+1. Push left spine from `50`: `stack = [50, 25, 10]` (**maximum stack size = `3`**, equal to tree height `h = 3`!).
+2. Pop `10` → yield **`10`**, `curr = None`.
+3. Pop `25` → yield **`25`**, `curr = 35` → push `35` → pop `35` → yield **`35`**.
+4. Pop `50` → yield **`50`**, `curr = 75` → push left spine `[75, 60]`.
+5. Pop `60` → yield **`60`**, pop `75` → yield **`75`**.
+
+**Yielded sequence:** **`[10, 25, 35, 50, 60, 75]`**.
+
+---
+
+### Solution 2 — Composite, Generators & BST Height
+
+1. **Lazy `yield from`:** Stops traversing the moment the caller breaks out of the `for` loop (or calls `next(...)`). Building a `list[StaffLeaf]` eagerly visits every node and allocates `O(n)` memory even if the caller only wants one match.
+2. **Iterative `insert`:** Guarantees that inserting 5,000 sorted keys never overflows Python's ~1,000-frame recursion limit—matching the safety of `inorder_iterative()`.
+3. **1,023 nodes lookup comparison:** A perfectly balanced binary tree of `1,023 = 2^10 - 1` nodes has height **`10`**, so `get(key)` performs at most **`10`** comparisons. A sorted right-skewed chain has height **`1,023`**, requiring up to **`1,023`** comparisons—over **100× slower**!
+
+---
+
+### Solution 3 — Bug Hunt: The Broken BST Validator
+
+**Why it fails:** Checking `node.left.key < node.key` only compares a node with its *immediate parent*, never its *ancestors*. In `20 -> right=30 -> left=15`, `15 < 30` passes locally even though `15` violates `15 > 20`!
+
+**Two clean fixes (both `O(n)` time, `O(h)` space):**
+
+```python title="valid_bst.py"
+def is_valid_bst_iterative(root) -> bool:
+    """In-order traversal of a valid BST is strictly increasing."""
+    stack = []
+    curr = root
+    prev_set = False
+    prev_key = None
+
+    while curr is not None or stack:
+        while curr is not None:
+            stack.append(curr)
+            curr = curr.left
+        curr = stack.pop()
+        if prev_set and curr.key <= prev_key:
+            return False
+        prev_key = curr.key
+        prev_set = True
+        curr = curr.right
+    return True
+```
+
+Using iterative in-order traversal checks **every ancestor constraint simultaneously** AND never hits `RecursionError` on deep skewed trees!
+
+---
+
+### Solution 4 — Iterative Pre-Order Traversal & Tree Height
+
+```python title="bst_extra_traversals.py"
+from collections import deque
+from collections.abc import Iterator
+
+
+def preorder_iterative(root) -> Iterator[tuple]:
+    if root is None:
+        return
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        yield (node.key, node.value)
+        if node.right is not None:
+            stack.append(node.right)
+        if node.left is not None:
+            stack.append(node.left)
+
+
+def height_iterative(root) -> int:
+    if root is None:
+        return 0
+    queue = deque([root])
+    height = 0
+    while queue:
+        height += 1
+        for _ in range(len(queue)):
+            node = queue.popleft()
+            if node.left is not None:
+                queue.append(node.left)
+            if node.right is not None:
+                queue.append(node.right)
+    return height
+```
+
+Both functions run in `O(n)` time with zero call-stack recursion, cleanly returning `height == 1_500` on a 1,500-node skewed chain.
+
+---
+
+### Solution 5 — Pruned Iterative BST Range Query
+
+```python title="bst_range_query.py"
+from collections.abc import Iterator
+
+
+def range_query(root, low, high) -> Iterator[tuple]:
+    if low > high:
+        raise ValueError("low must be <= high.")
+
+    stack = []
+    curr = root
+    while curr is not None or stack:
+        while curr is not None:
+            if curr.key < low:
+                # Entire left subtree is < low; skip left and go right!
+                curr = curr.right
+            else:
+                stack.append(curr)
+                curr = curr.left if curr.key > low else None
+
+        if not stack:
+            break
+        node = stack.pop()
+        if node.key > high:
+            # Remaining stack ancestors are even larger -> stop!
+            break
+        yield (node.key, node.value)
+        curr = node.right if node.key < high else None
+```
+
+**Complexity:** Runs in **`O(h + k)`** time, where `h` is tree height and `k` is the number of keys actually inside `[low, high]`—skipping entire subtrees outside the range!
+
+---
+
+### Solution 6 — Cycle-Safe `DepartmentGroup`
+
+```python title="cycle_safe_org.py"
+class SafeDepartmentGroup:
+    def __init__(self, name: str) -> None:
+        cleaned = name.strip()
+        if not cleaned:
+            raise ValueError("Department name must not be blank.")
+        self.name = cleaned
+        self._members: list = []
+
+    def _contains_group(self, target: "SafeDepartmentGroup") -> bool:
+        stack: list[SafeDepartmentGroup] = [self]
+        while stack:
+            curr = stack.pop()
+            if curr is target:
+                return True
+            for member in curr._members:
+                if isinstance(member, SafeDepartmentGroup):
+                    stack.append(member)
+        return False
+
+    def add(self, node) -> None:
+        if isinstance(node, SafeDepartmentGroup) and node._contains_group(
+            self
+        ):
+            raise ValueError("Cycle detected in organization tree.")
+        self._members.append(node)
+```
+
+**Why validate before mutating:** Checking `node._contains_group(self)` catches direct self-cycles (`ops.add(ops)`) *and* arbitrarily deep indirect cycles (`sub.add(ops)`) before `self._members` is modified—preserving the tree invariant unconditionally!

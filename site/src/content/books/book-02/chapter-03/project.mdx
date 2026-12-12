@@ -1,0 +1,247 @@
+---
+title: "Chapter 3 Project: Cinema Seat Reservation Refactor"
+subtitle: "Safely refactor a legacy CinemaManager into cohesive GRASP & SOLID components backed by characterization and unit tests."
+bookId: "book-02"
+chapterId: "B02-C03"
+chapterNumber: 3
+part: "Part I — System Modeling & Design Principles"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14+"
+description: "Refactor a tangled CinemaManager into SeatMap (O(1) set invariants), Screening, TicketPricing Protocol (OCP/DIP), and atomic ReservationController with pytest characterization tests."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Refactoring Requirements
+
+You inherited a working `LegacyCinemaManager` that mixes seat lists, matinee `if/else` pricing, and reservation state. Your mission: refactor it safely into `cinema_booking.py` using **GRASP** and **SOLID** while preserving 100% parity with existing behavior.
+
+### Architecture & Behavioral Requirements
+
+| ID | Principle | Requirement |
+|---|---|---|
+| **R1** | Characterization | Matinee and standard booking totals and remaining seat counts must match `LegacyCinemaManager` exactly. |
+| **R2** | Information Expert / SRP | `SeatMap` owns `_valid: frozenset[str]` and `_reserved: set[str]`, giving `O(1)` seat membership checks and rejecting unknown, duplicate, or taken seats with `SeatUnavailableError`. |
+| **R3** | OCP / ISP / DIP | `TicketPricing` `Protocol` exposes one method `quote_total_yen(base_price_yen, seat_count) -> int`. Support `StandardPricing`, `MatineePricing`, `VipPricing`, and any future custom policy without editing `ReservationController`. |
+| **R4** | LSP / Atomicity | `ReservationController.reserve()` validates seats and computes pricing *before* mutating `SeatMap`. If pricing raises or returns `< 0` (`InvalidPricingError`), zero seats are reserved and no `Booking` is recorded. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b02_ch03_cinema
+cd D:\python-practice\b02_ch03_cinema
+```
+
+```text frame="none"
+b02_ch03_cinema/
+  cinema_booking.py       # Evolves from legacy baseline -> SOLID reference
+  test_cinema_booking.py  # Characterization + SOLID unit tests
+```
+
+---
+
+## Milestone 1: Capture the Legacy Baseline
+
+**Goal:** Before refactoring anything, understand the exact behavior of `LegacyCinemaManager` so you can lock down its math with a characterization test.
+
+Write Milestone 1 in `cinema_booking.py`:
+
+<CodeFile
+  src="book-02/ch-03/project/m1_legacy_cinema.py"
+  title="cinema_booking.py (Milestone 1 — Legacy Baseline)"
+  mark={[19, 24, 27]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python cinema_booking.py
+```
+
+Exact output:
+
+```text frame="terminal"
+Booked 2 matinee seats: ¥2,800 | left=3
+```
+
+---
+
+## Milestone 2: Extract `SeatMap` (GRASP Information Expert)
+
+**Goal:** Move seat validation and `O(1)` set invariants onto a cohesive `SeatMap` class that separates read-only validation (`validate_batch`) from mutation (`commit_reservation`).
+
+Update `cinema_booking.py`:
+
+<CodeFile
+  src="book-02/ch-03/project/m2_seat_map_expert.py"
+  title="cinema_booking.py (Milestone 2)"
+  ins={[8, 14, 15, 32, 44]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python cinema_booking.py
+```
+
+Exact output:
+
+```text frame="terminal"
+Reserved ('A1', 'A2') | 2/5 taken
+```
+
+<Callout kind="checkpoint" title="Milestone 2 Checkpoint">
+  Notice the invariant baked directly into <code>SeatMap</code>: because <code>commit_reservation</code> only accepts seats validated against <code>_valid</code>, it is structurally impossible for <code>_reserved</code> to ever hold a seat that isn't in <code>_valid</code>.
+</Callout>
+
+---
+
+## Milestone 3: Extract `TicketPricing` Protocol (OCP, ISP & DIP)
+
+**Goal:** Replace hardcoded `is_matinee: bool` flags with a narrow 1-method `TicketPricing` `Protocol` and immutable policy dataclasses (`StandardPricing`, `MatineePricing`, `VipPricing`).
+
+Update `cinema_booking.py`:
+
+<CodeFile
+  src="book-02/ch-03/project/m3_pricing_protocol.py"
+  title="cinema_booking.py (Milestone 3)"
+  ins={[7, 13, 19, 32]}
+/>
+
+Run it:
+
+```powershell title="PowerShell"
+uv run python cinema_booking.py
+```
+
+Exact output:
+
+```text frame="terminal"
+Standard: 2 tickets -> ¥3,600
+Matinee : 2 tickets -> ¥2,800
+VIP     : 2 tickets -> ¥4,800
+```
+
+---
+
+## Milestone 4: Complete Refactored `cinema_booking.py`
+
+**Goal:** Combine `SeatMap`, `Screening`, immutable `Booking`, `TicketPricing` policies, and a thin, atomic `ReservationController` that enforces the LSP non-negative pricing guard *before* committing any seat mutation.
+
+Replace `cinema_booking.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-02/ch-03/project/cinema_booking.py"
+  title="cinema_booking.py (Complete Reference)"
+  ins={[19, 108, 117, 136, 160, 165, 171]}
+/>
+
+Run it from PowerShell:
+
+```powershell title="PowerShell"
+uv run python cinema_booking.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+BK-0001: Hana Sato ('A1', 'A2') -> ¥2,800
+BK-0002: Kenji Mori ('B1',) -> ¥2,400
+SC-101 | Tokyo Driftwood | 3/5 booked | Free: A3, B2
+```
+
+---
+
+## Step 5: Characterization & SOLID Verification With `pytest`
+
+Create `test_cinema_booking.py` beside `cinema_booking.py`:
+
+```python title="test_cinema_booking.py"
+import pytest
+from cinema_booking import (
+    InvalidPricingError,
+    MatineePricing,
+    ReservationController,
+    Screening,
+    SeatMap,
+    SeatUnavailableError,
+    render_seat_summary,
+)
+
+
+class NegativePricingViolation:
+    def quote_total_yen(self, base_price_yen: int, seat_count: int) -> int:
+        return -100
+
+
+class HalfPriceWednesday:
+    def quote_total_yen(self, base_price_yen: int, seat_count: int) -> int:
+        return (base_price_yen // 2) * seat_count
+
+
+def test_seat_map_guards_unknown_duplicate_and_taken() -> None:
+    sm = SeatMap({"A1", "A2", "A3"})
+    with pytest.raises(SeatUnavailableError, match="Duplicate"):
+        sm.validate_batch(["A1", "A1"])
+    with pytest.raises(SeatUnavailableError, match="Unknown"):
+        sm.validate_batch(["Z9"])
+    sm.commit(("A1", "A2"))
+    assert sm.available_seats() == ["A3"]
+    with pytest.raises(SeatUnavailableError, match="already reserved"):
+        sm.validate_batch(["A2"])
+
+
+def test_ocp_supports_new_pricing_without_modifying_controller() -> None:
+    ctrl = ReservationController()
+    sc = Screening("SC-2", "Midnight Ramen", 2000, SeatMap({"A1", "A2"}))
+    ctrl.register_screening(sc)
+
+    booking = ctrl.reserve("SC-2", "Yuki", ["A1", "A2"], HalfPriceWednesday())
+    assert booking.total_yen == 2000
+    assert "SOLD OUT" in render_seat_summary(sc)
+
+
+def test_lsp_violation_leaves_seats_untouched() -> None:
+    ctrl = ReservationController()
+    sc = Screening("SC-3", "Neon Harbor", 1800, SeatMap({"A1", "A2"}))
+    ctrl.register_screening(sc)
+
+    with pytest.raises(InvalidPricingError):
+        ctrl.reserve("SC-3", "Hana", ["A1"], NegativePricingViolation())
+    assert sc.seat_map.reserved_count == 0
+    assert ctrl.bookings() == ()
+
+
+def test_matinee_pricing_matches_legacy_math() -> None:
+    ctrl = ReservationController()
+    sc = Screening(
+        "SC-1", "Tokyo Driftwood", 1800, SeatMap({"A1", "A2", "A3", "B1", "B2"})
+    )
+    ctrl.register_screening(sc)
+    booking = ctrl.reserve("SC-1", "Hana", ["A1", "A2"], MatineePricing())
+    assert booking.total_yen == 2800
+    assert sc.seat_map.available_count == 3
+```
+
+Run your verification suite in PowerShell:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Notice How Testable Everything Became">
+  In Milestone 1, testing matinee pricing required setting up a whole <code>LegacyCinemaManager</code> with fake seat lists. In Milestone 4, <code>SeatMap</code>, <code>MatineePricing</code>, and <code>ReservationController</code> can each be tested in total isolation—and plugging in <code>HalfPriceWednesday</code> took 3 lines with zero inheritance!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Extend your local `cinema_booking.py` with **Group Discount Pricing & Seat Release**:
+1. Implement `GroupDiscountPricing(min_seats: int = 4, discount_percent: int = 15)` satisfying `TicketPricing` using whole-yen integer math `(base_price_yen * seat_count * (100 - discount_percent)) // 100` when `seat_count >= min_seats`, else standard pricing.
+2. Add `SeatMap.release(seat_codes: tuple[str, ...]) -> None` and `ReservationController.cancel_booking(booking_id: str)` so cancelled bookings cleanly return seats to the available pool.
+3. Verify both features with `pytest`.

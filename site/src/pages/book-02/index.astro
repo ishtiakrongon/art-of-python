@@ -1,0 +1,70 @@
+---
+import BookLayout from '@/layouts/BookLayout.astro';
+import { getBook, groupChaptersByPart } from '@/data/books';
+
+const book = getBook('book-02');
+const grouped = groupChaptersByPart(book.chapters);
+const publishedCount = book.chapters.filter((c) => c.status === 'published').length;
+---
+
+<BookLayout
+  bookId="book-02"
+  title={book.title}
+  subtitle={book.subtitle}
+  description={book.description}
+  kicker={`${book.roman} · ${publishedCount} of ${book.chapterCount} Chapters Published`}
+  pythonVersion="Python 3.14+"
+  next={{ label: 'Preface: Designing Systems the Pythonic Way', href: '/book-02/preface/' }}
+>
+  <p class="lead">
+    Knowing Python's class syntax is only half the craft. Real engineering begins when requirements
+    are ambiguous, business rules shift every Friday, and you need to choose <strong>the right
+    boundary, the right pattern, and the right algorithm</strong>—without drowning in Java-era
+    ceremony.
+  </p>
+
+  <p>
+    Across <strong>16 comprehensive chapters</strong>, Book II blends story-driven design tension,
+    modern Python <code>3.14+</code> idioms (first-class callables, <code>Protocol</code>,
+    <code>@dataclass</code>, PEP 695 generics), and classic computer-science algorithms—sorting
+    engines, discrete-event queue simulations, postfix evaluators, binary search trees, and
+    Dijkstra shortest-path routing—culminating in the multi-module
+    <strong>Library &amp; Campus Logistics System</strong> capstone.
+  </p>
+
+  <div class="v2-hero-actions" style="margin: 1.5rem 0 2.5rem;">
+    <a class="btn-mint" href="/book-02/preface/">
+      Start with Book II Preface →
+    </a>
+    <a class="btn-pill-outline" href="/book-02/chapter-01/">
+      Jump straight to Chapter 1
+    </a>
+  </div>
+
+  <h2>Complete Book II Syllabus</h2>
+
+  {[...grouped.entries()].map(([partName, chapters]) => (
+    <section class="part-section">
+      <h3 class="part-heading">{partName}</h3>
+      <div class="syllabus-list">
+        {chapters.map((ch) => {
+          const badge = `Ch ${String(ch.number).padStart(2, '0')}`;
+          return (
+            <a class="syllabus-row" href={`/book-02/${ch.slug}/`}>
+              <div class="syllabus-row-left">
+                <span class="syllabus-ch-badge">{badge}</span>
+                <div>
+                  <p class="syllabus-ch-title">{ch.title}</p>
+                  <p class="syllabus-ch-project">
+                    <strong>Guided Project:</strong> {ch.project}
+                  </p>
+                </div>
+              </div>
+              <span class="syllabus-status-pill live">Read →</span>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  ))}
+</BookLayout>

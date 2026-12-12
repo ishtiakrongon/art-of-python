@@ -1,0 +1,185 @@
+---
+title: "Chapter 4: Boundaries, Ports & Composition Root"
+subtitle: "Why hardcoding file writes or HTTP calls inside business logic poisons testability—and how consumer-owned Protocols, swappable Adapters, a single Composition Root, and shared contract tests isolate your domain."
+bookId: "book-02"
+chapterId: "B02-C04"
+chapterNumber: 4
+part: "Part I — System Modeling & Design Principles"
+section: "theory"
+readingTime: "20 min read"
+pythonVersion: "Python 3.14+"
+description: "Isolate pure domain policies from I/O using Hexagonal Ports (typing.Protocol), swappable Adapters, a single Composition Root, and parametrized shared contract tests in pytest."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import HexagonalPortBoundary from '@/components/diagrams/b02-c04/HexagonalPortBoundary.astro';
+import CompositionRootWiring from '@/components/diagrams/b02-c04/CompositionRootWiring.astro';
+
+## 4.1 The Opening Tension: When Business Rules Are Glued to Disk & Network
+
+Your hotel engineering team asks for an automated incident alert service:
+- Suppress routine `INFO` messages during quiet hours (`22:00–06:59`).
+- Deliver `WARNING` alerts once and fail fast if the transport errors.
+- Retry `CRITICAL` outages up to 3 times before raising an error.
+
+Here is how most first drafts look—business policy and concrete file I/O fused inside the exact same method:
+
+<CodeFile
+  src="book-02/ch-04/examples/coupled_alert_before.py"
+  title="coupled_alert_before.py"
+  mark={[15, 17, 18]}
+/>
+
+Look closely at what happens the moment you want to test or evolve `CoupledAlertService`:
+1. **Every unit test touches real disk** (or resorts to brittle `unittest.mock.patch("pathlib.Path.open")` monkeypatching that breaks if you change how lines are written).
+2. **Swapping transports breaks domain code:** Moving from a local log file to Slack, SMS, or SMTP forces editing the exact class that owns quiet-hour and retry policies.
+3. **Testing retry logic is miserable:** How do you simulate *"fail twice with a timeout, then succeed on attempt #3"* when the transport is hardcoded inside `notify()`?
+
+The architectural cure is one of the cleanest ideas in modern backend engineering: **Hexagonal Architecture (Ports & Adapters)** paired with a single **Composition Root**.
+
+---
+
+## 4.2 Ports & Adapters: Separating Pure Policy From External I/O
+
+In **Ports & Adapters** (coined by Alistair Cockburn), your codebase splits cleanly across one boundary line:
+
+<Callout kind="definition" title="Core, Port, and Adapter">
+  <ul>
+    <li><strong>Domain Core (Pure Policy):</strong> Contains business rules (<code>NotificationPolicy</code>, <code>AlertMessage</code>, <code>Severity</code>). Zero imports of <code>smtp</code>, <code>httpx</code>, <code>sqlite3</code>, or <code>print</code>.</li>
+    <li><strong>Port (Consumer-Owned <code>Protocol</code>):</strong> A narrow interface defined <em>by the domain</em> describing what capability it needs (<code>DeliveryPort</code>)—never leaking transport details like HTTP status codes or file paths.</li>
+    <li><strong>Adapter (Swappable Edge):</strong> A concrete class translating the Port into a specific technology: <code>InMemoryDeliveryAdapter</code> (unit tests), <code>ConsoleDeliveryAdapter</code> (local CLI), or <code>FileDeliveryAdapter</code> (persistent UTF-8 log).</li>
+  </ul>
+</Callout>
+
+Watch how little code a real Port + two Adapters require in Python `3.14+`:
+
+<CodeFile
+  src="book-02/ch-04/examples/port_and_adapters_demo.py"
+  title="port_and_adapters_demo.py"
+  mark={[13, 19, 30, 42]}
+/>
+
+Run `port_and_adapters_demo.py`:
+
+```text frame="terminal"
+[CONSOLE -> ops@sakura-hotel.jp] Boiler #2 pressure spike
+Receipts: memory=mem-001, console=con-001, captured=1
+```
+
+Notice the **direction of dependency** in **Figure 4.1**: `NotificationPolicy` knows *only* about `DeliveryPort`. Every adapter conforms to `DeliveryPort` from the outside in—never the reverse!
+
+<Figure
+  number="4.1"
+  caption="Hexagonal Ports & Adapters boundary. NotificationPolicy stays 100% pure with zero I/O imports, communicating exclusively through its consumer-owned DeliveryPort Protocol."
+>
+  <HexagonalPortBoundary />
+</Figure>
+
+---
+
+## 4.3 The Composition Root (and Why Hidden Service Locators Hurt)
+
+Once `NotificationPolicy` accepts `port: DeliveryPort` via `__init__`, an obvious question pops up:
+
+> *"Wait—SOMEBODY still has to instantiate `FileDeliveryAdapter(log_path)` and pass it in! Where does that wiring live?"*
+
+At the **Composition Root**: one dedicated startup function (or `main()` entry point) at the very edge of your application that reads configuration, instantiates concrete adapters, wires them into domain services, and starts execution:
+
+<CodeFile
+  src="book-02/ch-04/examples/composition_root_demo.py"
+  title="composition_root_demo.py"
+  mark={[32, 43, 47]}
+/>
+
+Run `composition_root_demo.py`:
+
+```text frame="terminal"
+[DESK] -> duty@sakura-hotel.jp: Chiller alert
+Dispatched with receipt: cli-1
+```
+
+Compare **Composition Root wiring** against the notorious **Service Locator** anti-pattern (`GLOBAL_REGISTRY.get("mailer")` hidden inside methods):
+
+<Figure
+  number="4.2"
+  caption="Scattered construction and global Service Locators hide dependencies and cause parallel test collisions. A single Composition Root makes every dependency explicit in __init__."
+>
+  <CompositionRootWiring />
+</Figure>
+
+<Callout kind="under-the-hood" title="Why Python Doesn't Need Heavy DI Frameworks Here">
+  In some ecosystems, dependency injection conjures up XML configs, reflection containers, and magic decorators. In Python, <strong>plain constructor parameters + one small factory function</strong> (<code>build_notification_service()</code>) give you 100% of the architectural clarity with zero magic, instant Pyright verification, and straightforward stack traces!
+</Callout>
+
+---
+
+## 4.4 Shared Contract Tests: Proving Adapter Parity
+
+Here is a subtle trap with fakes and spies: what if your `InMemoryDeliveryAdapter` returns unique non-empty receipt IDs, while a new `WebhookDeliveryAdapter` accidentally returns `""` or reuses the same ID twice? Your unit tests (using the spy) would stay green while production breaks!
+
+The solution is a **Shared Contract Test** using `@pytest.mark.parametrize`: write *one* test function asserting the `DeliveryPort` behavioral guarantees (non-empty `channel_name`, non-empty unique delivery IDs per message) and run it automatically against **every single adapter** (`memory`, `console`, and `file`)!
+
+You will write this exact parametrized contract suite in Step 5 of the Guided Project.
+
+---
+
+## 4.5 Debugging Lab: Hardcoded Concrete I/O Inside Domain Logic
+
+Let's observe why fusing concrete I/O inside a domain class is so painful during testing:
+
+<CodeFile
+  src="book-02/ch-04/examples/errors/hardcoded_io_coupling_bug.py"
+  title="hardcoded_io_coupling_bug.py (Intentional Bug)"
+  del={[15, 16, 17]}
+/>
+
+Running `hardcoded_io_coupling_bug.py` reproduces the test-pollution defect immediately:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "hardcoded_io_coupling_bug.py", line 36, in <module>
+    trigger_bug()
+    ~~~~~~~~~~~^^
+  File "hardcoded_io_coupling_bug.py", line 24, in trigger_bug
+    trigger_bug(Path(tmp))
+    ~~~~~~~~~~~^^^^^^^^^^^
+  File "hardcoded_io_coupling_bug.py", line 30, in trigger_bug
+    raise AssertionError(
+        f"Unit test polluted real disk with {written_file.name}!"
+    )
+AssertionError: Unit test polluted real disk with unwanted_prod_alerts.log!
+```
+
+**Why this matters at scale:**
+- A pure unit test suite for `NotificationPolicy` using `InMemoryDeliveryAdapter` runs hundreds of policy checks in **~5 milliseconds** with zero files created.
+- Meanwhile, `FileDeliveryAdapter` gets its own focused integration & contract tests using pytest's isolated `tmp_path` fixture—keeping real I/O strictly at the outer boundary!
+
+---
+
+## 4.6 Engineering Judgment: When NOT to Add Ports & Adapters
+
+Just like SOLID, Hexagonal Architecture can be overdone if applied blindly to tiny scripts:
+
+<Callout kind="engineering-note" title="Draw Boundaries Around Volatile I/O — Not Around Pure Helpers">
+  <ul>
+    <li><strong>Do put a Port (<code>Protocol</code>) in front of</strong> external I/O and non-determinism: databases, HTTP APIs, email/SMS gateways, log files, message queues, and system clocks.</li>
+    <li><strong>Do NOT wrap pure in-memory helpers</strong> (like <code>render_dispatch_log()</code> or whole-yen subtotal arithmetic) in fake Ports and Adapters—pure functions are already fast, deterministic, and trivial to test directly!</li>
+    <li><strong>Skip the Composition Root</strong> for a single-file 30-line script that reads one CSV and exits; introduce it the moment your application needs distinct runtime modes (<code>test</code>, <code>local CLI</code>, <code>production</code>).</li>
+  </ul>
+</Callout>
+
+---
+
+## 4.7 Chapter Summary & Mastery Check
+
+Before opening **2. Guided Project**, answer these five questions out loud:
+
+- **Port Ownership:** Why should `DeliveryPort` live inside the domain layer rather than importing types from `FileDeliveryAdapter`?
+- **Pure Policy Testing:** How does `FlakyDeliveryAdapter` let us deterministically test 3-attempt retry logic in under a millisecond?
+- **Composition Root vs. Service Locator:** What goes wrong when classes pull concrete adapters out of a global dictionary instead of receiving them via `__init__`?
+- **Shared Contract Tests:** What bug can slip past unit tests if you test `InMemoryDeliveryAdapter` and `FileDeliveryAdapter` with completely separate assertions?
+- **Boundary Restraint:** Name one component in your app that *should* sit behind a Port, and one component that should *not*.
+
+Ready to build the complete **Pluggable Notification Gateway**? Continue to **2. Guided Project**!

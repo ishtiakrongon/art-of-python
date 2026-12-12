@@ -1,0 +1,183 @@
+---
+title: "Chapter 9: Template Method, Hooks & Binary Search Pipelines"
+subtitle: "Lock down an invariant multi-step pipeline skeleton with optional hooks under the Hollywood Principle—and master O(log n) Binary Search and stdlib bisect."
+bookId: "book-02"
+chapterId: "B02-C09"
+chapterNumber: 9
+part: "Part II — Behavioral Patterns & Algorithmic Engines"
+section: "theory"
+readingTime: "22 min read"
+pythonVersion: "Python 3.14+"
+description: "Learn the Template Method Pattern and Hollywood Principle in Python 3.14+ (ABC with @final/@override vs. injected callables), implement exact and lower-bound Binary Search, compare with stdlib bisect, and debug classic off-by-one and infinite-loop traps."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import TemplateSkeletonHooks from '@/components/diagrams/b02-c09/TemplateSkeletonHooks.astro';
+import BinarySearchHalving from '@/components/diagrams/b02-c09/BinarySearchHalving.astro';
+
+## 9.1 The Opening Tension: Copy-Pasted Pipelines That Drift Apart
+
+At **Kamo University Library & Campus Bookstore**, two teams build fast catalog lookup pipelines over sorted records:
+1. The **ISBN Lookup Pipeline** verifies sorted ISBN order, runs binary search for an exact ISBN, logs search telemetry, and formats a shelf-location summary.
+2. The **Price Threshold Pipeline** searches textbook prices for procurement reports.
+
+In version 1, both teams copy-paste the same 20-line search function—and one month later, **drift strikes**:
+
+<CodeFile
+  src="book-02/ch-09/examples/duplicated_pipelines.py"
+  title="duplicated_pipelines.py (Before Template Method)"
+  mark={[8, 23, 39]}
+/>
+
+Run it and look closely at the second output line:
+
+```text frame="terminal"
+ISBN 978-04: found at shelf index 1
+Price ¥3,200: not found
+```
+
+**Look at what just happened!** `3200` *is sitting right there at index `0`* of `[3200, 1500, 2400]`—yet `run_price_lookup` returned `"not found"` with **zero errors**! Because Pipeline B copy-pasted the binary-search loop and *forgot the sorted-precondition guard*, `mid = 1500 < 3200` sent the search to the right half and completely missed index `0`!
+
+Whenever multiple workflows share the **exact same invariant sequence of steps** (`load → verify sorted → optional hook → search → format`) and only vary in *specific slots*, copy-pasting guarantees one copy will eventually forget a critical safety invariant.
+
+---
+
+## 9.2 The Template Method Pattern & The Hollywood Principle
+
+*Head First Design Patterns* (Chapter 8) puts the shared workflow skeleton in **one single authoritative place**:
+
+<Callout kind="definition" title="The Template Method Pattern">
+  <strong>Template Method</strong> defines the invariant skeleton of an algorithm in a base method (marked <code>@final</code> in Python 3.14+), delegating variable steps to subclasses via <code>@abstractmethod</code> slots and offering optional <strong>hooks</strong> (concrete methods with sensible defaults that subclasses <em>may</em> override).
+</Callout>
+
+Notice how this enforces the famous **Hollywood Principle**:
+
+> **"Don't call us, we'll call you."**
+
+Subclasses (`BookIsbnSearchPipeline`, `PriceThresholdPipeline`) never orchestrate the pipeline or worry about forgetting `is_sorted()`. Instead, the high-level base class (`CatalogReportPipeline.run()`) owns the control flow and calls down into subclass steps at the exact right moment.
+
+<Figure
+  number="9.1"
+  caption="CatalogReportPipeline.@final run() locks the 5-step sequence—including the mandatory is_sorted() guard—while delegating abstract slots and optional before_search() hooks to subclasses."
+>
+  <TemplateSkeletonHooks />
+</Figure>
+
+### Pythonic Judgment: `ABC` Template Method vs. Injected Callables
+
+Just as we questioned Java-style ceremony in Chapters 5–8, ask honestly: **do I need inheritance (`ABC`) here, or is passing step functions (`Callable`) cleaner?**
+
+Compare both side-by-side:
+
+<CodeFile
+  src="book-02/ch-09/examples/abc_vs_injected_callables.py"
+  title="abc_vs_injected_callables.py"
+  mark={[12, 18, 32]}
+/>
+
+Running it prints:
+
+```text frame="terminal"
+ABC Template: 10,20,30
+Composed fn:  10 | 20 | 30
+```
+
+**Clear Pythonic rule of thumb:**
+- **Use injected `Callable` functions (Composition)** when only **1–2 steps** vary and there is no shared internal state across steps (e.g., `run_composed_export(nums, formatter=...)`).
+- **Use an `ABC` Template Method (`@final` + `@override`)** when **3–5 tightly related steps** share types, domain state (`self._books`, `self.hook_events`), optional hooks, and strict invariants that every specialization must obey.
+
+---
+
+## 9.3 Binary Search (`O(log n)`) & Standard-Library `bisect`
+
+In D.S. Malik's Chapter 18 (*Searching Algorithms*), **Binary Search** is the crown jewel of logarithmic algorithms. Given a **sorted** random-access sequence of length `n`:
+- **Linear search** scans one item at a time: up to `1,000,000` comparisons (`O(n)`).
+- **Binary search** compares the middle element `mid = (low + high) // 2` and **discards half of the remaining candidates on every single comparison**: at most `⌊log₂(n)⌋ + 1` steps (`O(log n)` time, `O(1)` extra space!). For `1,000,000` records, that is at most **20 comparisons**!
+
+<Figure
+  number="9.2"
+  caption="Searching 9 sorted records for target 79. Step 1 checks mid=4 (58 is less than 79) and discards indices 0..4 in one shot; Step 2 hits 79 at mid=6."
+>
+  <BinarySearchHalving />
+</Figure>
+
+### Exact Binary Search vs. `lower_bound` (`bisect.bisect_left`)
+
+Two binary-search variants appear constantly in backend engineering:
+1. **Exact search (`binary_search`, closed interval `[low, high]`):** Starts with `low = 0, high = len(seq) - 1`, loops `while low <= high:`, narrows `low = mid + 1` or `high = mid - 1`, and returns `mid` when found (or `None`).
+2. **Lower bound (`lower_bound`, half-open interval `[low, high)`):** Starts with `low = 0, high = len(seq)`, loops `while low < high:`, moves `low = mid + 1` when `seq[mid] < target` else `high = mid`, and returns the **first index `i` where `seq[i] >= target`**—ideal for threshold queries ("first book costing at least `¥3,500`") and duplicate-key ranges!
+
+In Python's standard library, **`bisect.bisect_left`** implements `lower_bound` in optimized C:
+
+<CodeFile
+  src="book-02/ch-09/examples/bisect_comparison.py"
+  title="bisect_comparison.py"
+  mark={[13, 26]}
+/>
+
+Verified output:
+
+```text frame="terminal"
+target=1200 | lower_bound=0 | bisect_left=0 | exact=0
+target=2400 | lower_bound=2 | bisect_left=2 | exact=2
+target=2500 | lower_bound=4 | bisect_left=4 | exact=None
+target=5000 | lower_bound=6 | bisect_left=6 | exact=None
+```
+
+<Callout kind="under-the-hood" title="Why Python Never Suffers Integer Overflow on (low + high) // 2">
+  In C, C++, or Java, writing <code>(low + high) / 2</code> can overflow a 32-bit signed integer when <code>low + high &gt; 2,147,483,647</code> (infamously triggering a classic JDK bug fixed only in 2006!), so those languages teach <code>low + (high - low) // 2</code>. Python's <code>int</code> has arbitrary precision and never overflows—though writing <code>low + (high - low) // 2</code> is still great portable habit if you also work in Go, Rust, or C++.
+</Callout>
+
+---
+
+## 9.4 Debugging Lab: Binary Search's Two Classic Off-by-One Traps
+
+Jon Bentley famously noted that over 90% of professional programmers write a buggy binary search on their first whiteboard attempt. Nearly every bug comes from **mixing closed `[low, high]` and half-open `[low, high)` invariants**:
+
+<CodeFile
+  src="book-02/ch-09/examples/errors/binary_search_off_by_one_bug.py"
+  title="binary_search_off_by_one_bug.py (Intentional Bugs)"
+  del={[11, 40]}
+/>
+
+Running it exposes both bugs immediately:
+
+```text frame="terminal"
+Misses 50? -> None
+...
+RuntimeError: Infinite loop detected: low=0, high=0, mid=0 never shrinks!
+```
+
+**Dissect both failures using the interval invariant:**
+1. **Bug 1 (`while low < high:` on closed `[low, high]`):** Searching `[10, 20, 30, 40, 50]` for `50` narrows to `low = 4, high = 4`. Because `4 < 4` is `False`, the loop exits *without ever checking index `4`* and returns `None`! (It also fails on every 1-element list `[42]`!)
+2. **Bug 2 (`high = mid` inside `while low <= high:`):** Searching for `5` narrows to `low = 0, high = 0`. Then `mid = 0`, `items[0] = 10 > 5`, and `high = mid` sets `high = 0` again—**infinite loop!**
+
+**The airtight rule:** Pick **one** interval convention and stick to it religiously:
+- **Closed `[low, high]` (exact search):** `high = len(seq) - 1`, `while low <= high:`, updates `low = mid + 1` and `high = mid - 1`.
+- **Half-open `[low, high)` (lower bound):** `high = len(seq)`, `while low < high:`, updates `low = mid + 1` and `high = mid`.
+
+---
+
+## 9.5 Engineering Judgment: When NOT to Use Template Method (or Binary Search)
+
+<Callout kind="engineering-note" title="Know the Limits of Both Patterns and Algorithms">
+  <ul>
+    <li><strong>Don't reach for Template Method inheritance when steps mix-and-match independently.</strong> If you have 3 data loaders × 4 search engines × 3 output formats, subclassing creates 36 classes—switch to <strong>Strategy composition</strong> (Chapter 5)!</li>
+    <li><strong>Never sort just to run one binary search!</strong> Sorting costs <code>O(n log n)</code>, whereas a single linear scan costs <code>O(n)</code>. Binary search pays off when data is <strong>already sorted</strong> or searched <strong>many times</strong> (<code>k</code> lookups cost <code>O(n log n + k log n)</code> instead of <code>O(k · n)</code>).</li>
+    <li><strong>In everyday Python production code, prefer <code>bisect.bisect_left</code></strong> (or a <code>dict</code> / <code>set</code> for <code>O(1)</code> exact hash lookups when range queries aren't needed!).</li>
+  </ul>
+</Callout>
+
+---
+
+## 9.6 Mastery Check
+
+1. What single invariant did `CatalogReportPipeline.@final run()` guarantee that the duplicated procedural functions broke?
+2. Explain the **Hollywood Principle** in one concrete sentence using `CatalogReportPipeline` and `BookIsbnSearchPipeline`.
+3. Why does `is_sorted()` run in `O(n)`—and why might a production system keep a sorted-index invariant on write rather than calling `is_sorted()` on every 10-million-row read?
+4. Why does `while low < high:` with `high = len(items) - 1` fail when searching `[42]` for `42`?
+5. When is `dict` (`O(1)`) better than Binary Search (`O(log n)`), and when does Binary Search (`lower_bound`) win over `dict`?
+
+Ready to build the complete **Catalog Binary-Search Pipeline**? Open **[2. Guided Project](/book-02/chapter-09/project/)**.

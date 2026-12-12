@@ -1,0 +1,203 @@
+---
+title: "Chapter 1: From Requirements to Use Cases"
+subtitle: "Why jumping straight from a vague stakeholder sentence into Python produces silent defects—and how structured requirements, use cases, and executable pytest specifications anchor your design."
+bookId: "book-02"
+chapterId: "B02-C01"
+chapterNumber: 1
+part: "Part I — System Modeling & Design Principles"
+section: "theory"
+readingTime: "18 min read"
+pythonVersion: "Python 3.14+"
+description: "Transform ambiguous feature requests into numbered functional and non-functional requirements, explicit use-case preconditions and failure paths, typed Python 3.14+ domain exceptions, and executable pytest specifications."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import RequirementsTraceabilityFlow from '@/components/diagrams/b02-c01/RequirementsTraceabilityFlow.astro';
+import RoomServiceDecisionFlow from '@/components/diagrams/b02-c01/RoomServiceDecisionFlow.astro';
+
+## 1.1 The Opening Tension: "Guests Should Order Room Service"
+
+Picture a quiet Friday afternoon at the Sakura Boutique Hotel in Tokyo. The general manager leans over your desk with a smile and drops a single sentence:
+
+> *"Hey, can we ship a small room-service ordering module by Monday? Guests should be able to order food to their room."*
+
+That sounds delightfully simple—until you start typing code. Look at what happens when an engineer takes that sentence at face value and writes a quick 15-line function:
+
+<CodeFile
+  src="book-02/ch-01/examples/vague_request_script.py"
+  title="vague_request_script.py"
+  mark={[11, 21]}
+/>
+
+Run it and look at the terminal output:
+
+```text frame="terminal"
+Happy path: {'room': '402', 'total_yen': 3100, 'status': 'accepted'}
+Silent nonsense: {'room': '', 'total_yen': 0, 'status': 'accepted'}
+```
+
+The happy path looked convincing! Yet the moment real guests—or an automated API caller—interact with it, **five invisible ambiguities blow up in production**:
+
+1. **Blank or vacant rooms:** Nothing stopped `room = ""` or `"999"` (a room that does not exist or has no checked-in guest) from sending a tray of hot ramen down the elevator.
+2. **Kitchen quiet hours:** What happens when a guest submits an order at `23:30` after the kitchen closed at `23:00`?
+3. **Zero or negative quantities:** Ordering `("ramen", 0)` returned `"status": "accepted"` with `total_yen = 0`.
+4. **Sold-out items:** Calling `menu[item_name]` crashes with an ugly raw `KeyError`, and there is no way to distinguish a typo from a temporarily sold-out cake.
+5. **Minimum order & delivery fee:** Did the manager want a ¥1,200 minimum subtotal and free delivery above ¥3,000? Nobody asked, so the code invented an accidental policy of its own.
+
+**Here is the central lesson of Book II:** Most painful software bugs are not Python syntax errors—they are **unspecified business decisions** hiding inside unstated assumptions.
+
+---
+
+## 1.2 Turning Wishes Into Requirements (FR, NFR & Exclusions)
+
+Before writing a single `class` or `def`, senior engineers spend twenty minutes turning a vague wish into three crisp artifacts:
+
+<Callout kind="definition" title="The Three Halves of a Real Specification">
+  <ol>
+    <li><strong>Functional Requirements (FR):</strong> Observable behaviors the system <em>must</em> perform—inputs, calculations, state transitions, and exact rejection rules (e.g., <em>FR-3: Reject orders placed before 06:00 or at/after 23:00</em>).</li>
+    <li><strong>Non-Functional Requirements (NFR):</strong> Quality constraints on <em>how</em> the system behaves—exact whole-yen integer math (no binary float drift), deterministic order IDs, zero external dependencies, or sub-millisecond validation latency.</li>
+    <li><strong>Explicit Scope Exclusions (Out of Scope):</strong> What this iteration deliberately will <em>not</em> build—such as credit-card charging, kitchen printer hardware drivers, or multi-currency tax conversion. Writing exclusions prevents silent scope creep.</li>
+  </ol>
+</Callout>
+
+Notice how numbering every requirement (`FR-1`, `FR-2`, `NFR-1`) changes your workflow. Instead of arguing *"Does it handle late orders?"* during a code review, you trace every requirement directly across four stages:
+
+<Figure
+  number="1.1"
+  caption="Requirements traceability connects stakeholder intent to code and verification. Every numbered requirement maps to an explicit guard inside the use-case service and a named pytest acceptance test."
+>
+  <RequirementsTraceabilityFlow />
+</Figure>
+
+---
+
+## 1.3 Anatomy of a Pragmatic Use Case
+
+A **use case** describes one complete goal an **actor** (a Guest, Front-Desk Clerk, or Scheduled Job) achieves through your system. You do not need 40-page corporate Word templates—a concise one-screen table captures every critical path:
+
+| Section | Room Service Example: *Place Room Service Order* |
+|---|---|
+| **Primary Actor** | Hotel Guest (or Front-Desk Clerk acting on guest's behalf) |
+| **Trigger** | Actor submits `room_number`, `(item_code, quantity)` pairs, and current `hour_24`. |
+| **Preconditions** | 1. `hour_24` is in `[6, 22]` (kitchen open 06:00–22:59).<br/>2. `room_number` is currently occupied.<br/>3. Request is non-empty, every `quantity >= 1`, and every item exists and is `available`.<br/>4. Combined subtotal is at least `¥1,200`. |
+| **Main Success Scenario** | 1. Duplicate item codes are merged into single lines.<br/>2. Subtotal is summed in exact yen.<br/>3. Delivery fee is `¥0` if `subtotal >= ¥3,000`, otherwise `¥300`.<br/>4. Immutable `RoomOrder` is created, stored, and returned with status `ACCEPTED`. |
+| **Failure Paths** | Any failed precondition raises a specific `RoomServiceError` subclass (or `ValueError` for malformed input) and leaves stored orders **completely unchanged**. |
+| **Postconditions** | On success: order ID sequence increments by 1 and the order appears in `active_orders_for_room(room)`. On failure: zero side effects occur. |
+
+Visualizing those preconditions as sequential decision gates makes the code structure almost write itself:
+
+<Figure
+  number="1.2"
+  caption="Every precondition gate checks one rule before any state is mutated. Failing any gate exits immediately via a typed domain exception; passing all gates guarantees the postcondition holds."
+>
+  <RoomServiceDecisionFlow />
+</Figure>
+
+---
+
+## 1.4 Translating Failure Paths Into Typed Python 3.14+ Exceptions
+
+In a script, raising generic `ValueError` everywhere forces callers to parse fragile error strings (`if "closed" in str(e):`). In an object-oriented backend, **each distinct business failure path deserves a small, named exception subclass** rooted in one domain base class:
+
+<CodeFile
+  src="book-02/ch-01/examples/typed_error_paths.py"
+  title="typed_error_paths.py"
+  mark={[4, 8, 12, 16, 20, 27]}
+/>
+
+Run `typed_error_paths.py`:
+
+```text frame="terminal"
+09:00 -> Kitchen open
+23:00 -> Rejected: Kitchen is closed at 23:00 (open 06:00-22:59).
+```
+
+Notice the clean distinction on lines 25–28:
+- Passing `hour_24 = 99` is a **programming / contract bug** (no clock has hour 99), so we raise standard `ValueError`.
+- Passing `hour_24 = 23` is a **valid clock hour that violates a business rule**, so we raise `QuietHoursError(RoomServiceError)`. A future web API (Book IV!) can translate `QuietHoursError` to HTTP `409 Conflict` while catching all domain errors cleanly via `except RoomServiceError:`.
+
+<Callout kind="under-the-hood" title="Preconditions vs. Postconditions in Python">
+  Python does not ship Eiffel-style <code>require</code>/<code>ensure</code> keywords—and you should <strong>never</strong> use <code>assert</code> for business validation because running Python with <code>python -O</code> strips every <code>assert</code> statement! Instead, enforce preconditions with explicit <code>if ...: raise DomainError(...)</code> guards at the top of your use-case method, and enforce structural invariants inside <code>@dataclass(frozen=True, slots=True)</code> via <code>__post_init__</code>.
+</Callout>
+
+---
+
+## 1.5 Tests as Executable Specifications
+
+Paper specifications rot the moment code changes. **Automated `pytest` acceptance tests do not rot**—they fail loudly in 50 milliseconds if anyone breaks a requirement.
+
+Look at how cleanly an immutable request/response contract expresses preconditions and postconditions:
+
+<CodeFile
+  src="book-02/ch-01/examples/executable_spec_demo.py"
+  title="executable_spec_demo.py"
+  mark={[7, 15, 29, 39]}
+/>
+
+When we name our test functions directly after our numbered requirements—`test_fr1_happy_path_with_standard_delivery_fee`, `test_fr3_quiet_hours_cutoff_rejected`, `test_fr5_minimum_order_invariant`—your test suite becomes a **living, runnable specification** that any teammate can read to understand the exact business rules without hunting through outdated wiki pages.
+
+---
+
+## 1.6 Debugging Lab: The Silent `¥0` Free-Order Bug
+
+What happens when a team skips explicit invariants for quantities and unit prices because *"obviously the frontend won't send zero or negative numbers"*?
+
+Inspect this intentionally broken order calculator:
+
+<CodeFile
+  src="book-02/ch-01/examples/errors/silent_zero_order_bug.py"
+  title="silent_zero_order_bug.py (Intentional Bug)"
+  del={[17, 24, 25]}
+/>
+
+Running `silent_zero_order_bug.py` reproduces the invariant violation immediately:
+
+```text frame="terminal"
+Traceback (most recent call last):
+  File "silent_zero_order_bug.py", line 37, in <module>
+    trigger_bug()
+    ~~~~~~~~~~~^^
+  File "silent_zero_order_bug.py", line 30, in trigger_bug
+    raise AssertionError(
+        f"Invariant violated: kitchen accepted ¥{total} order!"
+    )
+AssertionError: Invariant violated: kitchen accepted ¥0 order!
+```
+
+**Root cause analysis:**
+1. `BrokenOrderLine` trusted callers to pass positive `unit_price` and `quantity`. A negative price (`-1600`) canceled out a `¥1,600` ramen bowl, while `quantity = 0` slipped silently into the line list.
+2. `submit_broken_order` never verified that the request was non-empty or met the `¥1,200` minimum subtotal.
+
+**The two-layer fix:**
+- Put **intrinsic value invariants** (`price_yen > 0`, `quantity >= 1`) inside `MenuItem.__post_init__` and `OrderLine.__post_init__` so an illegal line *cannot exist in memory*.
+- Put **contextual workflow rules** (quiet hours, room occupancy, availability, minimum subtotal) inside `RoomServiceUseCase.place_order(...)` *before* generating an order ID or storing the order.
+
+---
+
+## 1.7 Engineering Judgment: When NOT to Write Heavy Specs or Services
+
+Requirements discipline is a scalpel, not bureaucracy. Know when to scale it down:
+
+<Callout kind="engineering-note" title="Right-Sizing Specification Rigor">
+  <ul>
+    <li><strong>Use a plain function and a 5-line docstring</strong> for throwaway one-off scripts, exploratory data parsing, or internal helper utilities with a single developer and no business invariants.</li>
+    <li><strong>Use numbered FR/NFR tables, typed domain exceptions, and a Use-Case Service class</strong> whenever multiple actors interact with shared state, money/inventory invariants are at stake, or failure paths must be cleanly separated from happy paths.</li>
+    <li><strong>Avoid "Specification Theater":</strong> Never spend two weeks writing a 50-page document for rules you could clarify in a 15-minute whiteboard table and lock down with 8 <code>pytest</code> acceptance tests.</li>
+  </ul>
+</Callout>
+
+---
+
+## 1.8 Chapter Summary & Mastery Check
+
+Before opening the **Guided Project**, test yourself out loud on these five questions:
+
+- **Ambiguity Detection:** Given *"Users can cancel bookings,"* name three concrete questions you must ask before coding.
+- **FR vs. NFR vs. Exclusion:** How does an NFR (like exact integer yen math) differ from an FR (like rejecting quiet-hour orders), and why write explicit scope exclusions?
+- **Exceptions Design:** Why is raising `QuietHoursError(RoomServiceError)` better than returning `None` or raising generic `ValueError` for every rejection?
+- **Where Guards Live:** Which validations belong in `OrderLine.__post_init__` versus `RoomServiceUseCase.place_order`?
+- **Executable Specs:** Why should business preconditions use explicit `if ...: raise ...` guards rather than Python `assert` statements?
+
+Ready to turn our Room Service spec into verified Python 3.14+ code? Continue to **2. Guided Project**!

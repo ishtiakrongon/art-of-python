@@ -1,0 +1,77 @@
+---
+---
+<svg viewBox="0 0 820 350" width="820" height="350" role="img" aria-labelledby="b02-c09-f1-title b02-c09-f1-desc">
+  <title id="b02-c09-f1-title">Template Method Skeleton and Hook Slots</title>
+  <desc id="b02-c09-f1-desc">Diagram of CatalogReportPipeline's @final run() method driving five ordered steps under the Hollywood Principle: load_records (abstract), is_sorted guard (fixed invariant), before_search (optional hook), execute_search (abstract), and format_summary (abstract), customized by BookIsbnSearchPipeline and PriceThresholdPipeline.</desc>
+  <defs>
+    <marker id="b02-c09-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b02-c09-f1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Top Container: Abstract Base Template -->
+  <rect x="14" y="14" width="792" height="150" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="2" />
+  <rect x="14" y="14" width="792" height="32" rx="12" fill="var(--svg-accent-soft)" />
+  <text x="410" y="35" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">INVARIANT TEMPLATE SKELETON: CatalogReportPipeline.@final run(target)</text>
+
+  <!-- Step 1: load_records -->
+  <rect x="28" y="64" width="128" height="68" rx="8" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.5" />
+  <text x="92" y="84" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-violet)">1. load_records</text>
+  <text x="92" y="102" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-ink)">+ extract_key</text>
+  <text x="92" y="120" text-anchor="middle" font-family="var(--font-body)" font-size="9.2" font-weight="700" fill="var(--svg-muted)">@abstractmethod</text>
+  <line x1="156" y1="98" x2="176" y2="98" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c09-f1-arr)" />
+
+  <!-- Step 2: is_sorted guard -->
+  <rect x="184" y="64" width="132" height="68" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="250" y="84" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="800" fill="var(--svg-emerald)">2. is_sorted()</text>
+  <text x="250" y="102" text-anchor="middle" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-ink)">Fail-fast guard!</text>
+  <text x="250" y="120" text-anchor="middle" font-family="var(--font-body)" font-size="9.2" font-weight="700" fill="var(--svg-emerald)">FIXED INVARIANT</text>
+  <line x1="316" y1="98" x2="336" y2="98" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c09-f1-arr)" />
+
+  <!-- Step 3: before_search hook -->
+  <rect x="344" y="64" width="134" height="68" rx="8" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5" stroke-dasharray="5 3" />
+  <text x="411" y="84" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-amber)">3. before_search</text>
+  <text x="411" y="102" text-anchor="middle" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-ink)">Default: None</text>
+  <text x="411" y="120" text-anchor="middle" font-family="var(--font-body)" font-size="9.2" font-weight="700" fill="var(--svg-amber)">OPTIONAL HOOK</text>
+  <line x1="478" y1="98" x2="498" y2="98" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c09-f1-arr)" />
+
+  <!-- Step 4: execute_search -->
+  <rect x="506" y="64" width="132" height="68" rx="8" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.5" />
+  <text x="572" y="84" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-violet)">4. execute_search</text>
+  <text x="572" y="102" text-anchor="middle" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-ink)">O(log n) search</text>
+  <text x="572" y="120" text-anchor="middle" font-family="var(--font-body)" font-size="9.2" font-weight="700" fill="var(--svg-muted)">@abstractmethod</text>
+  <line x1="638" y1="98" x2="658" y2="98" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b02-c09-f1-arr)" />
+
+  <!-- Step 5: format_summary -->
+  <rect x="666" y="64" width="126" height="68" rx="8" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.5" />
+  <text x="729" y="84" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-violet)">5. format_summary</text>
+  <text x="729" y="102" text-anchor="middle" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-ink)">Build report str</text>
+  <text x="729" y="120" text-anchor="middle" font-family="var(--font-body)" font-size="9.2" font-weight="700" fill="var(--svg-muted)">@abstractmethod</text>
+
+  <!-- Hollywood Principle arrows downward -->
+  <line x1="210" y1="164" x2="210" y2="202" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c09-f1-em)" />
+  <line x1="610" y1="164" x2="610" y2="202" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b02-c09-f1-em)" />
+  <text x="410" y="190" text-anchor="middle" font-family="var(--font-display)" font-size="10.8" font-weight="800" fill="var(--svg-emerald)">HOLLYWOOD PRINCIPLE: "Don't call us—run() calls your @override steps!"</text>
+
+  <!-- Concrete Subclass 1 -->
+  <rect x="14" y="210" width="386" height="104" rx="10" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="30" y="234" font-family="var(--font-mono)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">BookIsbnSearchPipeline</text>
+  <text x="30" y="256" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">extract_key()   -&gt; record.isbn</text>
+  <text x="30" y="274" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-amber)">before_search() -&gt; OVERRIDDEN (logs telemetry)</text>
+  <text x="30" y="292" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">execute_search()-&gt; binary_search(keys, target)</text>
+
+  <!-- Concrete Subclass 2 -->
+  <rect x="420" y="210" width="386" height="104" rx="10" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="436" y="234" font-family="var(--font-mono)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">PriceThresholdPipeline</text>
+  <text x="436" y="256" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">extract_key()   -&gt; record.price_yen</text>
+  <text x="436" y="274" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">before_search() -&gt; inherits default no-op</text>
+  <text x="436" y="292" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">execute_search()-&gt; lower_bound(keys, target)</text>
+
+  <!-- Footer -->
+  <text x="410" y="336" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Because is_sorted() lives inside @final run(), NO subclass can ever accidentally run binary search on unsorted data.
+  </text>
+</svg>
