@@ -1,0 +1,133 @@
+---
+title: "Chapter 5 Exercises"
+subtitle: "Six exercises covering strict JSON type traps, RFC 9457 Problem Details, API compatibility classification, boundary bug hunting, and automated Sunset enforcement."
+bookId: "book-03"
+chapterId: "B03-C05"
+chapterNumber: 5
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice diagnosing Python JSON type traps, classifying breaking vs additive API changes, fixing traceback leaks, rejecting NaN/Infinity JSON constants, and implementing automatic 410 Gone sunset guards."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Classify Changes: Additive vs. Breaking <DifficultyBadge level="easy" />
+
+For each proposed API change to `POST /v1/bookings`, classify it as **Safe (Additive)** or **Breaking** and explain *why* in one sentence:
+
+1. Adding `"breakfast_included": false` to the `201` JSON response.
+2. Adding an optional request field `"special_request": str | None = None`.
+3. Renaming `"total_yen"` in the response to `"amount_yen"`.
+4. Changing `"guests"` in the response from `2` (`int`) to `"2"` (`str`).
+5. Raising the allowed maximum `"guests"` input from `4` to `6`.
+6. Making `"loyalty_tier"` a **required** request field with no default.
+
+<Hint label="Hint — Test both directions: old clients talking to new server">
+  Ask: "Will an un-updated mobile app shipped six months ago crash or fail validation if we deploy this change tonight?"
+</Hint>
+
+---
+
+### Exercise 2 — Trace Python's Boundary Coercion Traps <DifficultyBadge level="easy" />
+
+Predict the exact runtime behavior (returned value or raised exception) of each Python expression below—and identify which ones silently corrupt a booking API if used unguarded:
+
+1. `isinstance(False, int)`
+2. `int(True) * 14000`
+3. `int("0042")`
+4. `json.loads('{"discount": NaN}')["discount"]`
+5. `bool("false")`
+
+<Hint label="Hint — Check Python's json.loads default parse_constant behavior">
+  Standard RFC 8259 JSON forbids <code>NaN</code> and <code>Infinity</code>, yet Python's <code>json.loads</code> allows them unless you override <code>parse_constant</code>!
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Leaky Error Middleware <DifficultyBadge level="medium" />
+
+Spot **all three contract/security bugs** in this WSGI error wrapper and rewrite it cleanly using RFC 9457:
+
+```python title="buggy_error_middleware.py"
+import json
+from typing import Any
+
+
+def format_error_response(exc: Exception, path: str) -> tuple[int, str, bytes]:
+    if isinstance(exc, ValueError):
+        body: dict[str, Any] = {"error": str(exc)}
+        return 200, "application/json", json.dumps(body).encode()
+
+    body = {
+        "title": type(exc).__name__,
+        "detail": str(exc),
+        "path": path,
+    }
+    return 500, "application/json", json.dumps(body).encode()
+```
+
+<Hint label="Hint 1 — Check media type and HTTP status code">
+  What <code>Content-Type</code> does RFC 9457 mandate? And should a validation <code>ValueError</code> ever return HTTP <code>200</code>?
+</Hint>
+
+<Hint label="Hint 2 — Check what leaks on 500">
+  What if <code>exc</code> is <code>sqlite3.OperationalError("no such column: internal_cost_yen")</code>?
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Strict JSON Parser Rejecting `NaN` & `Infinity` <DifficultyBadge level="medium" />
+
+Write a reusable helper `parse_strict_json_object(raw: bytes) -> dict[str, Any]` using only the Python standard library that:
+1. Decodes UTF-8 strictly (`raw.decode("utf-8")`).
+2. Calls `json.loads` with a `parse_constant` callback that raises `ValueError` whenever `NaN`, `Infinity`, or `-Infinity` appears anywhere in the payload.
+3. Verifies the top-level parsed value is a `dict` (rejecting JSON lists, numbers, strings, or `null` at the root).
+4. Raises a clean custom `MalformedJsonError` on any failure, verified with `pytest` across all edge cases.
+
+<Hint label="Hint — json.loads accepts a parse_constant keyword argument">
+  Define <code>def _reject_constant(token: str) -&gt; NoReturn: raise ValueError(...)</code> and pass <code>parse_constant=_reject_constant</code> to <code>json.loads</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Reusable Strict Field Validator Helpers <DifficultyBadge level="hard" />
+
+Build a small, composable validation toolkit (`ValidatorContext`) with methods:
+- `require_str(payload, field, *, min_len=1, max_len=100) -> str | None`
+- `require_int(payload, field, *, min_value, max_value) -> int | None` (rejecting `bool`!)
+- `optional_enum(payload, field, allowed: frozenset[str], default: str) -> str`
+- `raise_if_invalid() -> None` raising `BoundaryValidationError(issues)` if any field recorded an issue.
+
+Prove with `pytest` that validating a payload with 3 bad fields accumulates all 3 `FieldIssue` records in deterministic order without stopping early, while a valid payload returns clean typed values.
+
+<Hint label="Hint — Store issues: list[FieldIssue] inside ValidatorContext">
+  Each helper appends to <code>self.issues</code> on failure and returns <code>None</code> (or <code>default</code>), letting the caller validate every field before calling <code>ctx.raise_if_invalid()</code> at the end!
+</Hint>
+
+---
+
+### Exercise 6 — Hard Architecture Challenge: Automatic `410 Gone` Sunset Enforcement <DifficultyBadge level="hard" />
+
+Extend `VersionLifecycle` from our Guided Project to accept an optional `sunset_at: datetime | None` (UTC) and an injectable clock `now: datetime`:
+1. Before `sunset_at`: emit `Deprecation: true`, `Sunset: <RFC 7231 HTTP-date>`, and `Link: </v2/...>; rel="successor-version"`, and serve the request normally.
+2. **At or after `sunset_at`:** short-circuit *before* running any handler logic and return **RFC 9457 `410 Gone`** (`type: ".../api-version-retired"`, `status: 410`) still carrying the `Sunset` and `Link: rel="successor-version"` headers so automated clients know where to migrate!
+3. Use `email.utils.format_datetime(sunset_at, usegmt=True)` to format the exact HTTP-date string automatically from `datetime`!
+4. Prove both pre-sunset (`201 Created` + headers) and post-sunset (`410 Gone` + `application/problem+json`) deterministically in `pytest` by injecting two UTC timestamps.
+
+<Hint label="Hint — stdlib email.utils.format_datetime formats RFC 9110 HTTP-dates">
+  <code>format_datetime(datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC), usegmt=True)</code> returns <code>"Thu, 31 Dec 2026 23:59:59 GMT"</code>!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have written and verified your answers locally, open <a href="/book-03/chapter-05/solutions/"><strong>4. Solutions</strong></a> to compare your validation helpers, RFC 9457 mappers, and Sunset guards.
+</Callout>

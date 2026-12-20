@@ -1,0 +1,159 @@
+---
+title: "Chapter 11 Project: Double-Booking Transaction Guard & Versioned Migration Runner"
+subtitle: "Build a forward-only SHA-256 SQL migration runner, a BEGIN IMMEDIATE atomic double-booking guard, and an optimistic versioned room-update service verified across concurrent WAL connections."
+bookId: "book-03"
+chapterId: "B03-C11"
+chapterNumber: 11
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "project"
+readingTime: "28 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project building a checksum-verified SQL migration runner, atomic BEGIN IMMEDIATE booking creation preventing overlapping dates, and optimistic concurrency control in Python 3.14+."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Double-Booking Transaction Guard & Versioned Migration Runner** (`tx_and_migrations.py`)—uniting forward-only schema evolution with bulletproof transactional concurrency control.
+
+### Transactional & Migration Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Implement `Migration` (with SHA-256 `checksum`) and `MigrationRunner` tracking applied scripts in `schema_migrations(version, name, checksum, applied_at)`. Re-running `apply_all` must be idempotent, editing an applied migration must raise `MigrationChecksumError`, and a failing migration must roll back completely. |
+| **R2** | Provide `open_transactional_db(db_path=":memory:")` configuring `isolation_level=None`, `PRAGMA foreign_keys = ON`, `PRAGMA busy_timeout = 5000`, and `PRAGMA journal_mode = WAL` (for file-backed DBs). |
+| **R3** | Implement `immediate_transaction(conn)` using explicit `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` and `create_booking_atomically(...)` preventing overlapping active stays (`existing.check_in < new_out AND existing.check_out > new_in`) while writing `bookings` + `audit_events` atomically. |
+| **R4** | Allow back-to-back stays (`May 1..4` followed by `May 4..6`) using half-open date interval semantics, and raise `DoubleBookingConflictError` (`HTTP 409`) on overlaps. |
+| **R5** | Add an additive Expand migration (`003_expand_room_optimistic_version`) introducing `rooms.version`, and implement `update_room_status_optimistic(...)` raising `StaleVersionConflictError` (`HTTP 409`) whenever `cursor.rowcount == 0`. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch11_tx
+cd D:\python-practice\b03_ch11_tx
+```
+
+Create two files inside `b03_ch11_tx/`:
+
+```text frame="none"
+b03_ch11_tx/
+  tx_and_migrations.py        # Migrations + Tx Guard + OCC (Milestones 1 -> 4)
+  test_tx_and_migrations.py   # Automated pytest WAL & concurrency suite
+```
+
+---
+
+## Milestone 1: Forward-Only Versioned `MigrationRunner` With Checksums
+
+**Goal:** Build an atomic, idempotent, SHA-256-verified SQL migration runner—and carefully split multi-statement SQL without `conn.executescript()` (which silently issues an implicit `COMMIT` that would break rollback atomicity!) (Requirement **R1**).
+
+<CodeFile
+  src="book-03/ch-11/project/m1_migration_runner.py"
+  title="tx_and_migrations.py (Milestone 1)"
+  mark={[22, 57, 65, 81, 91]}
+/>
+
+Run Milestone 1 locally:
+
+```powershell title="PowerShell"
+uv run python tx_and_migrations.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+First run applied: [1]
+Second run applied (idempotent): []
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint: Why `_split_sql_statements` Beats `executescript()`">
+  Python's <code>sqlite3.Connection.executescript()</code> automatically commits any open transaction first! Splitting statements cleanly with <code>sqlite3.complete_statement()</code> lets every DDL statement and the <code>INSERT INTO schema_migrations</code> row execute inside ONE atomic <code>BEGIN IMMEDIATE ... COMMIT</code> boundary!
+</Callout>
+
+---
+
+## Milestone 2: `BEGIN IMMEDIATE` Atomic Double-Booking Guard
+
+**Goal:** Wrap availability verification, booking insertion, and companion audit logging inside one `immediate_transaction(conn)` block using half-open stay intervals `[check_in, check_out)` (Requirements **R2–R4**).
+
+<CodeFile
+  src="book-03/ch-11/project/m2_atomic_booking.py"
+  title="tx_and_migrations.py (Milestone 2)"
+  ins={[15, 17, 45, 50, 51, 56, 80]}
+/>
+
+---
+
+## Milestone 3: Optimistic Concurrency Control (`version` Compare-and-Swap)
+
+**Goal:** Protect room status updates against lost updates by requiring `WHERE id = ? AND version = ?` and checking `cur.rowcount == 0` (Requirement **R5**).
+
+<CodeFile
+  src="book-03/ch-11/project/m3_optimistic_versioning.py"
+  title="tx_and_migrations.py (Milestone 3)"
+  ins={[12, 24, 25, 29, 30]}
+/>
+
+---
+
+## Milestone 4: Complete Reference (`tx_and_migrations.py`)
+
+**Goal:** Combine all three forward-only hotel migrations (`001_init_rooms_and_bookings`, `002_add_audit_events`, `003_expand_room_optimistic_version`), `open_transactional_db`, `create_booking_atomically`, and `update_room_status_optimistic`.
+
+Replace `tx_and_migrations.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-03/ch-11/project/tx_and_migrations.py"
+  title="tx_and_migrations.py (Complete Reference)"
+  ins={[75, 80, 91, 98, 200, 260]}
+/>
+
+Run the finished script in PowerShell:
+
+```powershell title="PowerShell"
+uv run python tx_and_migrations.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+Applied migrations: [1, 2, 3] (idempotent rerun: [])
+Booked non-overlapping stays: id=1, id=2
+Double-booking blocked (409): Room 1 already booked by BK-001 overlapping 2026-05-03..2026-05-05.
+Worker A updated Room 201 -> OCCUPIED (v2)
+Worker B stale update blocked (409): Room 1 version mismatch: expected v1.
+```
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Notice how `test_b03_c11.py` verifies WAL mode across two live connections in pytest's `tmp_path` (leaving zero `.sqlite3` files on disk!), checksum tampering detection, failed migration rollback, back-to-back vs overlapping stays, and optimistic version conflicts:
+
+<CodeFile
+  src="book-03/ch-11/tests/test_b03_c11.py"
+  title="test_tx_and_migrations.py (Automated Verification Suite)"
+  mark={[49, 64, 75, 92, 114, 121]}
+/>
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest -v
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Part III Milestone Complete!">
+  You now have every database building block needed for Part IV's full HTTP capstone: normalized 3NF tables with strict constraints (Ch 8), N+1-free set-based SQL (Ch 9), verified B-tree index plans (Ch 10), and ACID transactions + forward-only migrations (Ch 11)!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Extend `tx_and_migrations.py` on your own:
+1. Add a **`cancel_booking_atomically(conn, booking_code)`** function that marks a booking `'CANCELLED'` and writes an `'AUDIT'` event inside one `immediate_transaction`, then prove a newly cancelled date range can immediately be re-booked by another guest!
+2. Implement a **`retry_on_stale_version(fn, max_attempts=3)`** helper demonstrating bounded exponential backoff + reload when an optimistic lock encounters transient contention.

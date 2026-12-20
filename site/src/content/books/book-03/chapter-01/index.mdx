@@ -1,0 +1,195 @@
+---
+title: "Chapter 1: How Modern Backend Systems Work"
+subtitle: "Trace a single request from DNS to database, separate stateless workers from stateful storage, calculate tail-latency amplification, and size production capacity before writing a single endpoint."
+bookId: "book-03"
+chapterId: "B03-C01"
+chapterNumber: 1
+part: "Part I — Modern System Design & Web Networking"
+section: "theory"
+readingTime: "24 min read"
+pythonVersion: "Python 3.14+"
+description: "Learn the end-to-end backend request lifecycle, modular monoliths vs. distributed hops, latency numbers every engineer should know, tail-latency amplification, and back-of-the-envelope capacity planning."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import RequestLifecycleTopology from '@/components/diagrams/b03-c01/RequestLifecycleTopology.astro';
+import TailLatencyAmplification from '@/components/diagrams/b03-c01/TailLatencyAmplification.astro';
+
+## 1.1 The Opening Tension: Why "It Works on Localhost" Fails in Production
+
+On your laptop, a Python web handler runs in `1.2 ms`. Every request talks to a single local process, touches a single local file, and returns `200 OK` without breaking a sweat.
+
+Then you deploy that exact service behind a cloud load balancer for a hotel booking platform serving **250,000 daily active users**. Within twenty minutes, three baffling incidents hit at once:
+
+1. **Random logouts:** Users log in successfully, refresh the page two seconds later, and suddenly receive `401 Unauthorized`.
+2. **Mysterious slowness:** Your dashboard says average API latency is a calm `18 ms`, yet one in ten guests waits over a full second for search results.
+3. **Cold-start drag:** Every mobile request after five minutes of idle time feels sluggish even when your Python code finishes in `4 ms`.
+
+None of those failures are Python syntax bugs. All three are **systems physics**: network round-trips, stateless vs. stateful boundaries, and tail-latency math. Before we touch HTTP bytes in Chapter 2 or build a WSGI framework in Chapter 3, we need an unshakeable mental model of how a modern backend actually moves bytes from a user's screen to persistent storage and back.
+
+---
+
+## 1.2 The End-to-End Request Lifecycle
+
+When a browser or mobile client calls `GET https://api.staygrid.example/v1/rooms/402`, your Python code is **not** the first thing that runs—it is near the *end* of a chain of distinct network hops:
+
+1. **DNS Resolution (`~10–30 ms` cold, `0 ms` cached):** Translates `api.staygrid.example` into an IPv4/IPv6 address.
+2. **TCP 3-Way Handshake (`1 RTT`, `~10–30 ms` regional):** Client and server exchange `SYN`, `SYN-ACK`, `ACK` to establish a reliable byte stream.
+3. **TLS 1.3 Handshake (`1 RTT`, `~10–30 ms`):** Negotiates encryption keys and validates the server certificate. *(TLS 1.2 costs 2 RTTs.)*
+4. **Reverse Proxy / Load Balancer (`~1–2 ms`):** NGINX, Envoy, or a cloud ALB terminates TLS, checks rate limits, and forwards the request over a warm internal connection to a healthy API worker.
+5. **Stateless API Worker (`~2–10 ms`):** Your Python process authenticates the token, validates inputs, runs domain logic, and queries downstream stores.
+6. **Stateful Data Tier (`~0.5 ms` cache, `~2–8 ms` indexed SQL):** Shared cache (Redis/Valkey) or relational database (PostgreSQL in production; SQLite in local/single-node labs) reads or mutates durable state.
+
+Notice the single most important dividing line in the diagram below: **the boundary between the stateless API tier and the stateful data tier**.
+
+<Figure
+  number="1.1"
+  caption="A cold HTTPS request pays ~44 ms of DNS/TCP/TLS handshakes before touching Python; warm keep-alive pooling drops the same request to ~9 ms. Keeping API workers completely stateless makes horizontal scaling trivial."
+>
+  <RequestLifecycleTopology />
+</Figure>
+
+Let's model that exact cold vs. warm hop budget in Python:
+
+<CodeFile
+  src="book-03/ch-01/examples/request_hop_budget.py"
+  title="request_hop_budget.py"
+  mark={[15, 25, 26, 27, 36, 37]}
+/>
+
+**The connection-pooling invariant:** Notice that `44 ms` out of `53 ms` (`83%` of a cold request!) is spent establishing the connection, *not* executing your business logic. That is why production backends obsess over **HTTP keep-alive** at the edge and **database connection pools** (like PgBouncer in front of PostgreSQL) inside the datacenter. Opening a brand-new TCP + TLS + PostgreSQL authentication handshake on every HTTP request will crush your throughput long before your CPU hits 50%.
+
+---
+
+## 1.3 Latency Numbers Every Backend Engineer Should Know
+
+You cannot spot a bad architecture diagram if you do not have rough orders of magnitude memorized. Keep this reference ladder in your head:
+
+| Operation | Typical Order of Magnitude | Mental Model |
+|---|---|---|
+| L1 / L2 CPU cache & Python dict lookup | `~0.000001–0.0001 ms` (`1–100 ns`) | Effectively free |
+| Local NVMe SSD random read | `~0.05–0.15 ms` (`50–150 µs`) | 1,000x slower than RAM |
+| Same-AZ datacenter network hop (Redis / PG) | `~0.3–1.0 ms` | Fast, but adds up in loops! |
+| Indexed SQL query (PostgreSQL / SQLite) | `~1–5 ms` | Core unit of backend work |
+| Cross-region RTT (US-East ↔ Europe) | `~70–100 ms` | Speed of light in fiber; cannot be tuned away |
+| Slow unindexed table scan (10M rows) | `~200–2,000 ms` | Instant outage under concurrency |
+
+This ladder immediately explains why **an in-process function call is roughly 50,000x faster than a same-datacenter microservice RPC**—and why an innocent `for item in items: db.fetch(item)` loop (the notorious *N+1 query problem* we will conquer in Part II) turns a `3 ms` page into a `300 ms` stall.
+
+---
+
+## 1.4 Modular Monolith vs. Distributed Hops & Tail-Latency Amplification
+
+Teams often split a young backend into ten microservices prematurely, assuming smaller codebases mean faster systems. Physics disagrees.
+
+Every time you turn an in-process Python function call into an HTTP/gRPC call across the network, you introduce:
+- Serialization and deserialization overhead (JSON/Protobuf).
+- A brand-new **failure domain** (timeouts, partial failures, retries, version skew).
+- **Tail-latency amplification**, which is far nastier than most engineers realize.
+
+Suppose every downstream service hits a strong SLA: **99% of calls finish in under `20 ms`**, and only **1% (`p = 0.01`)** experience a `400 ms` tail spike (due to garbage collection, a disk flush, or a brief network retransmission).
+
+If a parent endpoint fans out to **`k` independent downstream calls** and must wait for all `k` to finish before responding, what is the probability that **at least one** call hits that 1% tail?
+
+The probability that *every single call* is fast is `(1 - p)^k`. Therefore, the probability that **at least one call is slow** is:
+
+`P(slow) = 1 - (1 - p)^k`
+
+<CodeFile
+  src="book-03/ch-01/examples/tail_latency_math.py"
+  title="tail_latency_math.py"
+  mark={[9, 14, 17, 23, 27]}
+/>
+
+Look at what happens as `k` grows from a single modular monolith database query (`k = 1`) to a chatty microservice graph (`k = 50` or `100`):
+
+<Figure
+  number="1.2"
+  caption="At p = 0.01 per service, fanning out to 10 services makes nearly 1 in 10 requests slow (9.6%); fanning out to 100 services makes 63.4% of all user requests hit a tail spike!"
+>
+  <TailLatencyAmplification />
+</Figure>
+
+<Callout kind="under-the-hood" title="Why Averages Lie — Always Track p50, p95, and p99">
+  Imagine 99 requests finish in <code>10 ms</code> and 1 request stalls for <code>1,010 ms</code>. The arithmetic mean is only <code>20 ms</code>, hiding the disaster completely! Measuring <strong>p50</strong> (median = <code>10 ms</code>) alongside <strong>p95</strong> and <strong>p99</strong> (<code>1,010 ms</code>) exposes the exact tail experience your unluckiest—and often most active—users suffer.
+</Callout>
+
+**Start with a Modular Monolith:** Keep tightly coupled domain modules (rooms, pricing, reservations) inside **one deployable Python process** with clean module boundaries and one PostgreSQL database. Split out a separate network service only when an explicit scaling, isolation, or organizational boundary demands paying the network and tail-latency tax.
+
+---
+
+## 1.5 Back-of-the-Envelope Capacity Estimation
+
+Senior backend engineers never guess hardware or database limits blindly. Five minutes of arithmetic tells you whether your design fits comfortably on two small nodes or requires sharding and a CDN.
+
+Given a product's **Daily Active Users (DAU)**, requests per user per day, write ratio, record size, and response size, four numbers anchor almost every architecture review:
+
+1. **Average QPS:** `(DAU * requests_per_user_day) / 86_400` *(there are `86,400` seconds in a day—memorize `~10^5` for fast mental math)*.
+2. **Peak QPS:** `avg_qps * peak_multiplier` *(typically `3x` to `5x` for consumer apps with evening or checkout spikes)*.
+3. **Annual Storage Growth:** `daily_writes * bytes_per_record * 365 / (1024^3)` GiB *(remember indexes + write-ahead logs typically add `2x–3x` on disk in PostgreSQL)*.
+4. **Peak Egress Bandwidth:** `(peak_qps * avg_response_bytes * 8) / 1_000_000` Mbps.
+
+<CodeFile
+  src="book-03/ch-01/examples/capacity_envelope.py"
+  title="capacity_envelope.py"
+  mark={[28, 29, 32, 36]}
+/>
+
+Look at the numbers for our 250,000-DAU hotel booking API (`40` requests/user/day):
+- **Average QPS:** `115.74 req/s` (`10,000,000 / 86,400`).
+- **Peak QPS (`3x`):** `347.22 req/s`.
+- **Annual raw row storage:** `174.05 GiB/yr`—easily handled by a single well-indexed PostgreSQL primary with a standby replica!
+- **Peak egress:** `11.38 Mbps`—tiny for any modern `1 Gbps+` datacenter NIC.
+
+That single 30-second calculation just saved the team from months of premature distributed-database complexity.
+
+---
+
+## 1.6 Debugging Lab: The Stateful In-Memory Session Bug
+
+Let's reproduce the #1 production bug junior backend engineers deploy when scaling from one server to two: storing user session state in a Python `dict` inside the API process.
+
+<CodeFile
+  src="book-03/ch-01/examples/errors/stateful_node_bug.py"
+  title="stateful_node_bug.py (Intentional Bug)"
+  mark={[11, 18, 39, 40, 42]}
+/>
+
+Run `trigger_bug()` locally and watch the failure appear deterministically:
+
+```text frame="terminal"
+AssertionError: Stateful session bug! Logged in on api-node-1,
+  but next request failed: 401 Unauthorized on api-node-2
+```
+
+<Callout kind="debugging" title="Why 'Sticky Sessions' Are a Band-Aid, Not a Cure">
+  Some teams try to patch this bug by enabling sticky sessions (cookie affinity) on the load balancer so Alice always routes back to <code>api-node-1</code>. The moment you deploy a new release, restart <code>api-node-1</code>, or lose an availability zone, every user pinned to that node is kicked out anyway! The real fix is architectural: move session tokens into a <strong>shared stateful store</strong> (Redis/PostgreSQL) or use <strong>signed stateless tokens</strong> (Chapter 8), keeping every API worker 100% disposable.
+</Callout>
+
+---
+
+## 1.7 Engineering Judgment: When NOT to Over-Engineer Architecture
+
+<Callout kind="engineering-note" title="When NOT to Split Services or Chase Micro-Optimizations">
+  <ul>
+    <li><strong>Do NOT adopt microservices on day one:</strong> If your capacity estimate shows <code>350 peak QPS</code> and <code>175 GiB/yr</code>, a modular monolith + PostgreSQL gives you ACID transactions, single-hop p99 latency, and zero distributed debugging pain.</li>
+    <li><strong>Do NOT optimize cold DNS/TCP latency before measuring warm traffic:</strong> Persistent HTTP/2 or keep-alive clients pay cold setup once per session. Focus first on slow SQL queries, unpooled DB connections, and unbounded fan-out loops.</li>
+    <li><strong>Do NOT size servers for average QPS:</strong> Always provision stateless replicas for <strong>peak QPS plus N+1 failure-domain headroom</strong> so losing one worker during peak traffic never cascades into timeouts.</li>
+  </ul>
+</Callout>
+
+---
+
+## 1.8 Chapter Summary & Mastery Check
+
+Verify you can answer these five questions clearly before starting the Guided Project:
+
+1. **Cold vs. Warm Hops:** Why does a cold HTTPS request spend the majority of its latency before your Python handler executes a single line?
+2. **Stateless Boundary:** Why does storing login sessions in a process-local `dict` pass every single-node integration test yet fail immediately behind a 2-node load balancer?
+3. **Tail Amplification:** If a single downstream RPC has `p = 0.01` slow probability and your endpoint calls `k = 20` independent RPCs in parallel, roughly what fraction of requests experience a tail spike?
+4. **Mean vs. Percentiles:** Why can an API have a `15 ms` average latency while still violating a `200 ms` user-experience SLA?
+5. **Capacity Math:** How many average QPS does `8.64 million` requests per day represent, and why do we multiply by a `3x–5x` peak factor plus `N+1` worker redundancy?
+
+Ready to build? Switch to **2. Guided Project** to build the **Backend Latency & Capacity Estimator**!

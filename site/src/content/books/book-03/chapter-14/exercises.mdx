@@ -1,0 +1,140 @@
+---
+title: "Chapter 14 Exercises"
+subtitle: "Six operational engineering exercises spanning TTL+LRU cache traces, 12-factor config validation, probe design, negative caching, TTL jitter, and Prometheus metrics export."
+bookId: "book-03"
+chapterId: "B03-C14"
+chapterNumber: 14
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice tracing LRU evictions and TTL expiration, diagnosing /healthz restart loops, fixing cache mutation and redaction bugs, implementing negative-lookup caching, and rendering Prometheus text metrics."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Trace by Hand: TTL + LRU Eviction Sequence <DifficultyBadge level="easy" />
+
+A `TtlLruCache(max_size=2, ttl_s=10.0)` starts empty at `t = 0.0`. Trace every operation below and state (a) what each `get()` returns and (b) which keys remain in cache after Step 6:
+
+1. `t = 0.0`: `cache.set("R1", 100)`
+2. `t = 2.0`: `cache.set("R2", 200)`
+3. `t = 5.0`: `cache.get("R1")`
+4. `t = 6.0`: `cache.set("R3", 300)`
+5. `t = 11.0`: `cache.get("R1")`
+6. `t = 11.0`: `cache.get("R3")`
+
+<Hint label="Hint — Does get() refresh LRU order or TTL?">
+  In our <code>TtlLruCache</code>, <code>get()</code> calls <code>move_to_end(key)</code> (refreshing LRU recency), but does <em>not</em> extend <code>expires_at</code> (TTL remains fixed from when <code>set()</code> ran)!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Probes & Multi-Worker Cache Consistency <DifficultyBadge level="easy" />
+
+Answer each question concisely in 2–3 sentences:
+
+1. Why does putting `SELECT 1` inside `/healthz` (liveness) risk causing a **cascading cluster outage** during a brief 5-second database network blip?
+2. You deploy our `InstrumentedRoomService` behind **4 separate OS worker processes**. A staff member updates Room `301`'s rate via `PATCH /v1/rooms/301` (handled by Worker 1). What will a guest hitting Worker 3 see for the next `cache_ttl_s` seconds, and name two architectural ways to solve this in production?
+
+<Hint label="Hint — Separate process memory vs shared cache">
+  Remember each OS worker process owns its own isolated Python heap and <code>OrderedDict</code>! Worker 1 calling <code>self.cache.invalidate("301")</code> cannot reach Worker 3's RAM.
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Cache Aliasing & Shallow Redaction <DifficultyBadge level="medium" />
+
+Spot **both subtle bugs** in the snippet below and fix them cleanly:
+
+```python title="buggy_obs.py"
+import json
+
+cache: dict[str, dict[str, object]] = {}
+
+
+def get_cached_room(room_id: str) -> dict[str, object] | None:
+    return cache.get(room_id)  # BUG 1: returns raw internal dict reference!
+
+
+def redact_log(record: dict[str, object]) -> str:
+    # BUG 2: only checks top-level keys, misses nested dicts!
+    safe = {
+        k: "***REDACTED***" if k.lower() in {"token", "secret"} else v
+        for k, v in record.items()
+    }
+    return json.dumps(safe, sort_keys=True)
+```
+
+<Hint label="Hint 1 — Trace caller mutation on the cached dict">
+  If a caller executes <code>room = get_cached_room("301"); room["rate_yen"] = 0</code> to compute a discount preview, what happens to the next request that reads <code>"301"</code> from <code>cache</code>?
+</Hint>
+
+<Hint label="Hint 2 — What if record contains headers or nested config?">
+  Try passing <code>&#123;"event": "auth", "headers": &#123;"token": "live-99"&#125;&#125;</code> to <code>redact_log</code>—does <code>"live-99"</code> get redacted?
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Recursive JSON Log Redactor <DifficultyBadge level="medium" />
+
+Write a typed helper function `redact_recursive(value: object, *, sensitive: frozenset[str]) -> object` that:
+1. Recursively traverses `dict`, `list`, and `tuple` structures of arbitrary nesting depth.
+2. Replaces the value of any dictionary key whose lowercase name is in `sensitive` with `"***REDACTED***"`.
+3. Leaves all other primitive values (`int`, `float`, `str`, `bool`, `None`) untouched without mutating the caller's original input object.
+4. Prove with `pytest` that nested structures like `{"req": {"headers": {"Authorization": "Bearer abc"}, "tags": [{"secret": "xyz"}]}}` are completely redacted while the input dict remains unchanged.
+
+<Hint label="Hint — Handle dict, list, and tuple with isinstance checks">
+  Return a brand-new <code>dict</code>/<code>list</code>/<code>tuple</code> at each level so you never mutate the caller's data structure in place!
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Negative Caching With Short TTL <DifficultyBadge level="hard" />
+
+A malicious scraper floods `GET /v1/rooms/nonexistent-99999` with random missing IDs. Because `get_room` only caches *found* rows, every single request misses the cache and hits SQLite (**cache penetration**)!
+
+Modify `TtlLruCache` or build a wrapper `MissingAwareRoomCache` that:
+1. Uses a private sentinel object `_NOT_FOUND = object()` to cache missing room IDs with a **short negative TTL** (e.g., `5.0s`) while found rooms keep the normal `30.0s` TTL.
+2. Properly invalidates the negative sentinel when `upsert_room(room_id, ...)` later creates that room!
+3. Prove with `pytest` and a fake clock that querying missing `"999"` twice hits SQLite only **once**, and creating `"999"` immediately makes the next `get_room("999")` return the new room instead of `None`.
+
+<Hint label="Hint — Store a per-entry ttl_s override on set()">
+  Add an optional <code>ttl_s: float | None = None</code> argument to <code>TtlLruCache.set(key, value, ttl_s=...)</code> and store a private module-level <code>_MISSING = object()</code> sentinel when SQLite returns <code>None</code>!
+</Hint>
+
+---
+
+### Exercise 6 — Hard Tooling Challenge: Prometheus Text Exposition Formatter <DifficultyBadge level="hard" />
+
+Real observability scrapers (like Prometheus) scrape `GET /metrics` in a simple line-oriented text format:
+
+```text frame="none"
+# TYPE cache_hits_total counter
+cache_hits_total 12
+# TYPE room_read_ms histogram
+room_read_ms_bucket{le="5.0"} 10
+room_read_ms_bucket{le="20.0"} 12
+room_read_ms_bucket{le="+Inf"} 12
+```
+
+Write a method `render_prometheus(snapshot: dict[str, object]) -> str` converting `MetricsRegistry.snapshot()` into sorted, deterministic Prometheus exposition text:
+1. Output `# TYPE <name> counter` followed by `<name> <value>` for every counter sorted alphabetically.
+2. Output `# TYPE <name> histogram` followed by `<name>_bucket{le="<bound>"} <count>` converting `"le_5.0ms"` → `"5.0"` and `"le_inf"` → `"+Inf"` in ascending bucket order.
+3. Verify the exact output string in `pytest`.
+
+<Hint label="Hint — Map internal bucket labels cleanly">
+  Strip the <code>"le_"</code> prefix and <code>"ms"</code> suffix for numeric bounds, and convert <code>"le_inf"</code> directly to <code>"+Inf"</code>. Sorting numeric bounds as floats keeps <code>5.0</code> before <code>20.0</code> before <code>100.0</code>!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have written and verified your answers locally, open <a href="/book-03/chapter-14/solutions/"><strong>4. Solutions</strong></a> to compare your traces, redactors, negative-caching pattern, and Prometheus exporter.
+</Callout>

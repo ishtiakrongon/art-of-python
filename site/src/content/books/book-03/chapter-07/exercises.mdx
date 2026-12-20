@@ -1,0 +1,159 @@
+---
+title: "Chapter 7 Exercises"
+subtitle: "Six exercises covering Token Bucket math, retry classification, idempotency bug hunting, SQLite-backed idempotency storage, weighted rate limiting, and jittered client integration."
+bookId: "book-03"
+chapterId: "B03-C07"
+chapterNumber: 7
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice Token Bucket refill arithmetic, classifying retryable HTTP statuses, debugging idempotency scope and hash bugs, implementing SQLite idempotency persistence, and building a resilient client."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Trace by Hand: Token Bucket Refill & `Retry-After` <DifficultyBadge level="easy" />
+
+A `TokenBucketLimiter` is configured with `capacity = 4` and `refill_per_sec = 0.5` (one new token every 2 seconds). Client `mobile-7` sends requests at these timestamps:
+
+- `t = 0.0s`: 4 immediate requests (`R1`, `R2`, `R3`, `R4`)
+- `t = 0.0s`: 5th request (`R5`)
+- `t = 1.0s`: 6th request (`R6`)
+- `t = 2.0s`: 7th request (`R7`)
+
+For `R5`, `R6`, and `R7`, state:
+1. Exact token count right before the check,
+2. Allowed (`201`) or Throttled (`429`), and
+3. Exact `Retry-After` header value whenever throttled!
+
+<Hint label="Hint — Track fractional tokens accurately">
+  At <code>t = 1.0s</code>, <code>1.0 * 0.5 = 0.5</code> tokens have refilled—still less than <code>1.0</code>, with deficit <code>0.5</code>!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Retry Safety & Jitter <DifficultyBadge level="easy" />
+
+Answer each question concisely in 2–3 sentences:
+
+1. Which of these HTTP status codes should an automated HTTP client **retry**, and which should it **abort immediately**: `400`, `409`, `422`, `429`, `503`?
+2. Why is **Full Jitter** (`rng.uniform(0, ceiling)`) superior to deterministic exponential backoff (`base * 2**attempt`) during a fleet-wide outage?
+3. Why must `Idempotency-Key` records always be scoped by `client_id` (or authenticated `user_id`) rather than stored in a single global dictionary keyed only by the header value?
+
+<Hint label="Hint — Think about multi-tenant collisions and synchronized retry waves">
+  What happens if User A and User B both use a simple sequential key like <code>"checkout-1"</code> in an unscoped global store?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Two Broken Resilience Implementations <DifficultyBadge level="medium" />
+
+Spot **both critical bugs** in the snippet below (one in the Token Bucket and one in the Idempotency helper) and fix them:
+
+```python title="buggy_resilience.py"
+import json
+import hashlib
+from typing import Any
+
+
+def buggy_hash(payload: dict[str, Any]) -> str:
+    # BUG 1: What happens when two JSON clients serialize keys in different order?
+    return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+
+
+def buggy_refill(
+    tokens: float, elapsed: float, rate: float, capacity: float
+) -> tuple[bool, float]:
+    # BUG 2: What happens after 10 hours of idle time?
+    tokens = tokens + elapsed * rate
+    if tokens < 1.0:
+        return False, tokens
+    return True, tokens - 1.0
+```
+
+<Hint label="Hint 1 — Check JSON key ordering and whitespace">
+  In Python, <code>&#123;"a": 1, "b": 2&#125;</code> and <code>&#123;"b": 2, "a": 1&#125;</code> serialize to different JSON strings unless you pass <code>sort_keys=True</code>!
+</Hint>
+
+<Hint label="Hint 2 — Check what happens when elapsed = 36000 seconds">
+  Without clamping to <code>capacity</code>, an idle client accumulates 18,000 tokens overnight and can launch a massive burst!
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Endpoint-Weighted Token Consumption <DifficultyBadge level="medium" />
+
+Using `TokenBucketLimiter` from our Guided Project, build a small endpoint cost router `check_endpoint_quota(limiter, client_id, method, path) -> RateLimitDecision`:
+- `GET /rooms` costs `1.0` token.
+- `POST /bookings` costs `2.0` tokens.
+- `POST /reports/export` costs `5.0` tokens (requires `capacity >= 5`).
+- If `cost > capacity`, raise `ValueError("Endpoint cost exceeds bucket capacity.")` at configuration time rather than permanently deadlocking every request with `429`!
+- Prove with `pytest` that a client with `capacity=5, refill_per_sec=1.0` can run one export (`cost=5`), immediately gets `429` with `Retry-After=2` on a subsequent `POST /bookings` (`cost=2`), and succeeds after advancing the clock by `2.0s`.
+
+<Hint label="Hint — TokenBucketLimiter.consume already accepts cost: float">
+  Pass <code>limiter.consume(client_id, cost=endpoint_cost)</code> and double-check that <code>math.ceil((cost - tokens) / rate)</code> works cleanly for <code>cost &gt; 1.0</code>!
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: SQLite-Backed Idempotency Store With `IN_PROGRESS` Lock <DifficultyBadge level="hard" />
+
+Replace the in-memory dictionary in `IdempotencyStore` with an `:memory:` SQLite table:
+
+```sql
+CREATE TABLE idempotency_keys (
+    client_id TEXT NOT NULL,
+    idem_key TEXT NOT NULL,
+    request_sha256 TEXT NOT NULL,
+    state TEXT NOT NULL,         -- 'in_progress' | 'completed'
+    status_code INTEGER,
+    response_json TEXT,
+    expires_at REAL NOT NULL,
+    PRIMARY KEY (client_id, idem_key)
+);
+```
+
+Implement three methods:
+1. `begin(client_id, idem_key, request_sha256) -> tuple[str, dict | None]`:
+   - Deletes any expired row for `(client_id, idem_key)` first.
+   - Inserts `state='in_progress'` atomically; if a row already exists:
+     - Raise `IdempotencyConflictError` if `request_sha256` differs.
+     - Raise `IdempotencyInProgressError` (`409` / `425`) if `state == 'in_progress'`.
+     - Return `("replay", parsed_response)` if `state == 'completed'`.
+2. `complete(client_id, idem_key, status_code, body)` updating `state='completed'`.
+3. `abort(client_id, idem_key)` deleting the `in_progress` row if the handler raised a transient `500` error so clients can safely retry.
+
+Verify all four lifecycle paths (`new`, `in_progress` collision, `completed` replay, `abort` recovery) in `pytest`.
+
+<Hint label="Hint — Catch sqlite3.IntegrityError on PRIMARY KEY insert">
+  Trying <code>INSERT INTO idempotency_keys ...</code> and catching <code>sqlite3.IntegrityError</code> mimics PostgreSQL's atomic unique-constraint claim!
+</Hint>
+
+---
+
+### Exercise 6 — Hard Integration Challenge: End-to-End Resilient Client + Server Simulation <DifficultyBadge level="hard" />
+
+Combine Chapter 7's client retry loop (`call_with_retries`) with `ResilientBookingApp` in a deterministic simulation test:
+1. Wrap `ResilientBookingApp` with a flaky transport simulator whose **first attempt** executes on the server (creating `bk-0001`) but drops the response (`503` / timeout), and whose **second attempt** hits a temporary `429 Too Many Requests` (`Retry-After: 2`) before advancing the fake clock by the requested backoff delay.
+2. Have the client generate **one** `Idempotency-Key` before entering the retry loop and send that exact same key on every retry.
+3. Assert in `pytest` that:
+   - The client receives `201 Created` with `id == "bk-0001"` and `Idempotency-Replayed == "true"`,
+   - `app.booking_count == 1` (zero double bookings!), and
+   - The client's simulated clock honored `Retry-After` cleanly.
+
+<Hint label="Hint — Pass sleep_fn that advances your mutable fake clock">
+  Inside your test, set <code>def advance(sec: float) -&gt; None: nonlocal now; now += sec</code> and pass <code>sleep_fn=advance</code> to <code>call_with_retries</code>!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have written and verified your answers locally, open <a href="/book-03/chapter-07/solutions/"><strong>4. Solutions</strong></a> to compare your Token Bucket math, SQLite idempotency state machine, and end-to-end retry test.
+</Callout>

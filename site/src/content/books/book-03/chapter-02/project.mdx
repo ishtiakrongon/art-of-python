@@ -1,0 +1,211 @@
+---
+title: "Chapter 2 Project: Raw HTTP/1.1 Parser & Conditional ETag Responder"
+subtitle: "Parse raw HTTP/1.1 wire bytes, serialize RFC-compliant responses with CRLF injection guards, negotiate media types, and serve conditional 304 ETag responses across four milestones."
+bookId: "book-03"
+chapterId: "B03-C02"
+chapterNumber: 2
+part: "Part I — Modern System Design & Web Networking"
+section: "project"
+readingTime: "28 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: build a zero-dependency HTTP/1.1 wire parser, response serializer, strong ETag validator, and conditional GET/HEAD/PUT/DELETE engine."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building a **Raw HTTP/1.1 Parser & Conditional ETag Responder** (`http_engine.py`) using only the Python 3.14+ standard library. Instead of hiding behind a framework, your engine ingests raw `bytes` exactly as they arrive off a TCP socket and returns exact RFC 9112 wire `bytes`.
+
+### Functional & Protocol Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Parse raw HTTP/1.1 request `bytes` (`parse_http_request`): require `\r\n\r\n`, validate method & `HTTP/1.1`, normalize header names to lowercase, enforce mandatory `Host` header, and reject truncated `Content-Length` bodies with `HttpParseError`. |
+| **R2** | Serialize `HttpResponse` into valid wire bytes (`serialize_http_response`): block CRLF header injection (`\r`/`\n`), compute exact byte `Content-Length`, and omit wire bodies on `204`, `304`, and `HEAD` requests. |
+| **R3** | Implement strong SHA-256 `ETag` hashing (`compute_etag`), `If-None-Match` matching (`etag_matches`, supporting `*`, weak `W/` tags, and comma-separated lists), and `Accept` content negotiation (`application/json`, `text/plain`, or `406`). |
+| **R4** | Assemble `HttpEngine.handle_raw(raw_request: bytes) -> bytes` supporting `GET`, `HEAD`, idempotent `PUT` (`201`/`200`), idempotent `DELETE` (`204`), `400`, `404`, `405`, `406`, and `304 Not Modified`. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch02_http
+cd D:\python-practice\b03_ch02_http
+```
+
+Create two files inside `b03_ch02_http/`:
+
+```text frame="none"
+b03_ch02_http/
+  http_engine.py        # Evolving implementation (Milestones 1 -> 4)
+  test_http_engine.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Strict HTTP/1.1 Request Wire Parser
+
+**Goal:** Parse raw bytes into a frozen `HttpRequest` with case-insensitive header lookup and strict RFC 9112 guards (Requirement **R1**).
+
+<CodeFile
+  src="book-03/ch-02/project/m1_request_parser.py"
+  title="http_engine.py (Milestone 1)"
+  mark={[22, 29, 54, 56, 67]}
+/>
+
+Run it in PowerShell:
+
+```powershell title="PowerShell"
+uv run python http_engine.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+Parsed: GET /rooms/402 (HTTP/1.1)
+Host=api.staygrid.example Accept=application/json
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice <code>req.header("HOST")</code> and <code>req.header("accept")</code> both succeed seamlessly because every header name is lowercased during parsing!
+</Callout>
+
+---
+
+## Milestone 2: Response Serializer With CRLF Injection Guards
+
+**Goal:** Convert `HttpResponse` into exact HTTP/1.1 wire bytes while blocking header-injection attacks and obeying RFC no-body rules for `204`, `304`, and `HEAD` (Requirement **R2**).
+
+<CodeFile
+  src="book-03/ch-02/project/m2_response_serializer.py"
+  title="http_engine.py (Milestone 2)"
+  ins={[25, 29, 34, 41, 49]}
+/>
+
+Look closely at line 41–50: for a `HEAD` request (`omit_body=True`), we **still** emit `Content-Length: <len(body)>` in the headers (so clients know the size of the resource), while returning **zero body bytes** on the wire!
+
+---
+
+## Milestone 3: Strong `ETag` Matching & Content Negotiation
+
+**Goal:** Hash exact serialized bytes into a strong `ETag`, compare `If-None-Match` lists safely, and negotiate `application/json` vs. `text/plain` (Requirement **R3**).
+
+<CodeFile
+  src="book-03/ch-02/project/m3_etag_cache.py"
+  title="http_engine.py (Milestone 3)"
+  ins={[9, 15, 27, 39]}
+/>
+
+Notice why `json.dumps(data, sort_keys=True, separators=(",", ":"))` is critical: deterministic canonical serialization guarantees identical dictionary content always produces the **exact same `ETag`** across every stateless API worker!
+
+---
+
+## Milestone 4: Complete Reference — End-to-End `HttpEngine`
+
+**Goal:** Wire parser, negotiation, conditional ETag validation, idempotent `PUT`/`DELETE`, and wire serialization together in `HttpEngine` (Requirement **R4**).
+
+Replace `http_engine.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-03/ch-02/project/http_engine.py"
+  title="http_engine.py (Complete Reference)"
+  ins={[169, 180, 209, 232, 240]}
+/>
+
+Run the finished engine in PowerShell:
+
+```powershell title="PowerShell"
+uv run python http_engine.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+1st GET: HTTP/1.1 200 OK | 47 B
+  ETag: "9a68f9421113e0d9"
+2nd GET: HTTP/1.1 304 Not Modified | 0 B
+HEAD   : HTTP/1.1 200 OK | 0 B
+```
+
+Verify all three behaviors right from the wire output:
+- **1st `GET`:** Returns `200 OK`, `47` UTF-8 JSON bytes, and strong `ETag: "9a68f9421113e0d9"`.
+- **2nd `GET` with `If-None-Match`:** Returns `304 Not Modified` with **`0 B`** body!
+- **`HEAD`:** Returns `200 OK` with full `ETag` and `Content-Length: 47` headers and **`0 B`** body!
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Create `test_http_engine.py` beside `http_engine.py`:
+
+```python title="test_http_engine.py"
+import pytest
+from http_engine import (
+    HttpEngine,
+    HttpParseError,
+    HttpResponse,
+    parse_http_request,
+)
+
+
+def test_parser_enforces_host_and_framing() -> None:
+    with pytest.raises(HttpParseError, match="Host"):
+        parse_http_request(b"GET / HTTP/1.1\r\n\r\n")
+    with pytest.raises(HttpParseError, match="Truncated"):
+        parse_http_request(
+            b"PUT /a HTTP/1.1\r\nHost: x\r\nContent-Length: 8\r\n\r\nabc"
+        )
+
+
+def test_response_blocks_crlf_injection() -> None:
+    with pytest.raises(ValueError, match="CRLF"):
+        HttpResponse(200, {"X-Bad": "val\r\nX-Injected: 1"}, b"ok")
+
+
+def test_conditional_etag_head_and_negotiation() -> None:
+    engine = HttpEngine({"/rooms/402": {"room": "402", "rate_yen": 18500}})
+    resp1 = engine.handle_raw(
+        b"GET /rooms/402 HTTP/1.1\r\nHost: api.example\r\n\r\n"
+    )
+    head1, _, body1 = resp1.partition(b"\r\n\r\n")
+    etag = [
+        line.split(": ", 1)[1]
+        for line in head1.decode("ascii").split("\r\n")
+        if line.startswith("ETag:")
+    ][0]
+
+    resp2 = engine.handle_raw(
+        b"GET /rooms/402 HTTP/1.1\r\n"
+        b"host: api.example\r\n"
+        b"if-none-match: " + etag.encode("ascii") + b"\r\n\r\n"
+    )
+    assert resp2.startswith(b"HTTP/1.1 304 Not Modified\r\n")
+    assert resp2.endswith(b"\r\n\r\n")
+
+    resp_head = engine.handle_raw(
+        b"HEAD /rooms/402 HTTP/1.1\r\nHost: api.example\r\n\r\n"
+    )
+    assert f"Content-Length: {len(body1)}".encode() in resp_head
+    assert resp_head.endswith(b"\r\n\r\n")
+```
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Zero Sockets Needed to Test Protocol Correctness">
+  By modeling HTTP parsing and dispatch as pure <code>bytes -&gt; bytes</code> functions, our entire RFC test suite executes in under 50 milliseconds with zero bound ports, zero flaky sleeps, and 100% deterministic coverage.
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Take `http_engine.py` one step further on your own:
+1. Add **optimistic concurrency control (`If-Match`)** to `PUT`: if the client sends `If-Match: "<old_etag>"` and it does not match the current stored resource's `ETag`, reject the stale overwrite with **`412 Precondition Failed`**!
+2. Support **quality weights (`q=`)** in `Accept` headers (e.g. `Accept: text/plain;q=0.5, application/json;q=0.9`) so the higher-priority format always wins regardless of header ordering.

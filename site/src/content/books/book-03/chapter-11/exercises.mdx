@@ -1,0 +1,143 @@
+---
+title: "Chapter 11 Exercises"
+subtitle: "Six exercises covering ACID failure modes, interval overlap math, BEGIN DEFERRED deadlocks, optimistic HTTP ETag updates, migration checksum integrity, and expand-and-contract rollout planning."
+bookId: "book-03"
+chapterId: "B03-C11"
+chapterNumber: 11
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "exercises"
+readingTime: "40–55 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice reasoning through half-open stay overlaps, ACID guarantees, fixing SQLite BEGIN DEFERRED lock bugs, building atomic cancellation + rebooking, and designing zero-downtime PostgreSQL migrations."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code before checking the Solutions tab.
+
+---
+
+### Exercise 1 — Trace Interval Math: Half-Open Stay Overlaps <DifficultyBadge level="easy" />
+
+Room `201` has one active booking from `check_in = '2026-08-10'` to `check_out = '2026-08-14'`.
+Using our overlap predicate `existing.check_in < new_out AND existing.check_out > new_in`, evaluate each candidate booking as **OVERLAP (409)** or **ALLOWED (201)**:
+
+1. `2026-08-08` → `2026-08-10`
+2. `2026-08-14` → `2026-08-16`
+3. `2026-08-12` → `2026-08-13`
+4. `2026-08-09` → `2026-08-15`
+
+<Hint label="Hint — Check strict inequalities (&lt; and &gt;)">
+  Because both comparisons are strict (<code>&lt;</code> and <code>&gt;</code>, NOT <code>&lt;=</code> / <code>&gt;=</code>), touching endpoints like <code>2026-08-10</code> or <code>2026-08-14</code> evaluate to <code>False</code>—allowing back-to-back check-outs and check-ins on the same morning!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: ACID & Concurrency Trade-Offs <DifficultyBadge level="easy" />
+
+Answer concisely in 2–3 sentences each:
+1. Why is `PRAGMA journal_mode = WAL` superior to SQLite's legacy `DELETE` rollback journal for a multi-request web backend?
+2. Why can you **not** use `SELECT ... FOR UPDATE` (pessimistic lock) to protect a room-edit web form while a clerk spends 2 minutes typing notes in their browser?
+3. Why must a migration runner **refuse to start** if the SHA-256 checksum of an already-applied migration changes?
+
+<Hint label="Hint — Think about reader/writer blocking, connection lifetime, and environment drift">
+  Consider how long an HTTP request lasts vs. how long a user edits a form in a browser, and what happens if staging runs an edited <code>001.sql</code> while production already applied the original <code>001.sql</code>!
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Two Subtle Transaction & Migration Bugs <DifficultyBadge level="medium" />
+
+Identify **both bugs** in the snippet below and fix them:
+
+```python title="buggy_tx.py"
+import sqlite3
+
+
+def buggy_run_migration(conn: sqlite3.Connection, version: int, sql: str) -> None:
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.executescript(sql)  # BUG 1
+        conn.execute(
+            "INSERT INTO schema_migrations (version) VALUES (?)",
+            (version,),
+        )
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def buggy_transfer_room(
+    conn: sqlite3.Connection, booking_id: int, new_room_id: int
+) -> None:
+    # BUG 2: Uses default implicit BEGIN DEFERRED with two separate statements
+    exists = conn.execute(
+        "SELECT 1 FROM rooms WHERE id = ?", (new_room_id,)
+    ).fetchone()
+    if exists is None:
+        raise ValueError("Room not found")
+    conn.execute(
+        "UPDATE bookings SET room_id = ? WHERE id = ?",
+        (new_room_id, booking_id),
+    )
+```
+
+<Hint label="Hint — Check what executescript() silently does and what happens under concurrent writers">
+  In Bug 1, <code>conn.executescript()</code> silently issues an implicit <code>COMMIT</code> before running! In Bug 2, running a <code>SELECT</code> before an <code>UPDATE</code> under <code>BEGIN DEFERRED</code> causes a lock-upgrade conflict if another connection holds a write lock.
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Atomic Booking Cancellation & Re-Booking <DifficultyBadge level="medium" />
+
+Add a typed function `cancel_booking_atomically(conn: sqlite3.Connection, booking_code: str) -> None` to `tx_and_migrations.py` that:
+1. Runs inside `immediate_transaction(conn)`.
+2. Executes `UPDATE bookings SET status = 'CANCELLED' WHERE booking_code = ? AND status IN ('CONFIRMED', 'CHECKED_IN')` (raising `ValueError` if `rowcount == 0`, e.g., unknown or already cancelled).
+3. Inserts a matching `'CANCELLED'` row into `audit_events` in the same transaction.
+4. Proves with `pytest` that:
+   - Cancelling `BK-001` (`2026-05-01..2026-05-04`) allows a brand-new booking `BK-004` for the exact same dates to succeed immediately!
+   - Calling `cancel_booking_atomically` a second time on `BK-001` raises `ValueError` and writes zero duplicate audit rows.
+
+<Hint label="Hint — Guard status transition inside WHERE so double-cancellation is impossible">
+  Checking <code>cur.rowcount == 0</code> after <code>WHERE booking_code = ? AND status IN ('CONFIRMED', 'CHECKED_IN')</code> atomically prevents cancelling an already-cancelled booking!
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Optimistic Compare-and-Swap With `If-Match` ETag Helper <DifficultyBadge level="hard" />
+
+Connect Part I/II's HTTP `ETag` contract directly to Chapter 11's optimistic concurrency control!
+
+Write two small helpers (`format_room_etag(version: int) -> str` producing `'"v1"'`, and `parse_if_match_version(header_value: str | None) -> int`) plus `patch_room_status_with_etag(conn, room_id, if_match_header, new_status) -> tuple[int, str]` that:
+1. Raises `ValueError` (mapping to `428 Precondition Required` / `400 Bad Request`) if `if_match_header` is missing or malformed (doesn't match `'"v<positive_int>"'`).
+2. Calls `update_room_status_optimistic(conn, room_id, expected_version, new_status)` so stale `If-Match` headers raise `StaleVersionConflictError` (mapping to `412 Precondition Failed` / `409 Conflict`).
+3. Returns `(new_version, new_etag)` on success and proves the full `GET -> ETag -> PATCH(If-Match)` conflict cycle in `pytest`!
+
+<Hint label="Hint — Strip surrounding double quotes cleanly and verify leading 'v'">
+  Strict validation on <code>If-Match</code> (e.g., <code>raw.startswith('"v') and raw.endswith('"')</code> and positive integer check) turns messy HTTP headers into typed integers before touching SQL!
+</Hint>
+
+---
+
+### Exercise 6 — Production Rollout Plan: Splitting `guests.full_name` Into `first_name` + `last_name` With Zero Downtime <DifficultyBadge level="hard" />
+
+Your production PostgreSQL 16 `guests` table has 2 million rows and a live `NOT NULL` column `full_name` queried by 12 running API pods. Product now wants separate `first_name` and `last_name` columns and wants `full_name` removed eventually—with **zero downtime** and **zero failed requests**.
+
+Design the exact **4-phase Expand-Backfill-Switch-Contract rollout plan**, writing out:
+1. The exact SQL for **Phase 1 (Expand)** — why must `first_name` and `last_name` start **nullable**?
+2. The exact Python/SQL strategy for **Phase 2 (Dual-Write + Batched Backfill)** — why must you backfill in chunks of 1,000 rows instead of one giant `UPDATE guests SET ...` across all 2 million rows?
+3. How PostgreSQL **`ADD CONSTRAINT ... NOT VALID`** followed by **`VALIDATE CONSTRAINT`** avoids blocking live writes when adding `NOT NULL` checks!
+4. The exact cutover criteria for **Phase 3 (Switch)** and SQL for **Phase 4 (Contract)**.
+
+<Hint label="Hint — Think about PostgreSQL MVCC table bloat and ACCESS EXCLUSIVE locks">
+  Updating 2 million rows in one transaction locks every row, doubles table disk usage with dead MVCC tuples, and spikes replication lag! And in PostgreSQL, adding a <code>CHECK (first_name IS NOT NULL) NOT VALID</code> takes only a brief metadata lock, then <code>VALIDATE CONSTRAINT</code> verifies existing rows using a <code>SHARE UPDATE EXCLUSIVE</code> lock that does NOT block reads or writes!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare Your Concurrency & Migration Designs?">
+  Open <a href="/book-03/chapter-11/solutions/"><strong>4. Solutions</strong></a> for complete annotated code and production rollout answers.
+</Callout>

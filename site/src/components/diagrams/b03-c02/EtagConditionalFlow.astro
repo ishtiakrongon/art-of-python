@@ -1,0 +1,54 @@
+---
+---
+<svg viewBox="0 0 860 310" width="860" height="310" role="img" aria-labelledby="b03-c02-f3-title b03-c02-f3-desc">
+  <title id="b03-c02-f3-title">Conditional GET With ETag and 304 Not Modified</title>
+  <desc id="b03-c02-f3-desc">Sequence diagram showing Client fetching GET /rooms/402 for 200 OK with ETag, revalidating with If-None-Match to get a zero-body 304 Not Modified, then fetching again after a PUT update to get 200 OK with a brand-new ETag.</desc>
+  <defs>
+    <marker id="b03-c02-f3-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b03-c02-f3-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b03-c02-f3-am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)" />
+    </marker>
+  </defs>
+
+  <!-- Lifelines -->
+  <rect x="44" y="14" width="166" height="36" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5" />
+  <text x="127" y="37" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">CLIENT / CDN CACHE</text>
+  <line x1="127" y1="50" x2="127" y2="274" stroke="var(--svg-border)" stroke-width="2" stroke-dasharray="5 4" />
+
+  <rect x="650" y="14" width="166" height="36" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="733" y="37" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">HTTP/1.1 ORIGIN API</text>
+  <line x1="733" y1="50" x2="733" y2="274" stroke="var(--svg-border)" stroke-width="2" stroke-dasharray="5 4" />
+
+  <!-- Step 1: Initial GET -->
+  <line x1="136" y1="80" x2="720" y2="80" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c02-f3-acc)" />
+  <text x="430" y="72" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">1. GET /rooms/402  (no cache validator yet)</text>
+
+  <!-- Step 2: 200 OK + ETag -->
+  <line x1="720" y1="116" x2="136" y2="116" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b03-c02-f3-em)" />
+  <text x="430" y="108" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">2. 200 OK · ETag: "9a68f942..." · Cache-Control: max-age=60 · [47 B body]</text>
+
+  <!-- Step 3: Conditional Revalidation -->
+  <line x1="136" y1="160" x2="720" y2="160" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c02-f3-acc)" />
+  <text x="430" y="152" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">3. GET /rooms/402 · If-None-Match: "9a68f942..."</text>
+
+  <!-- Step 4: 304 Not Modified -->
+  <line x1="720" y1="196" x2="136" y2="196" stroke="var(--svg-emerald)" stroke-width="2.4" marker-end="url(#b03-c02-f3-em)" />
+  <rect x="236" y="176" width="388" height="22" rx="5" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1" />
+  <text x="430" y="191" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="800" fill="var(--svg-emerald)">4. 304 Not Modified · ETag matches · [0 B body saved!]</text>
+
+  <!-- Step 5: Mutation Note + Fresh Fetch -->
+  <rect x="646" y="212" width="174" height="24" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.1" />
+  <text x="733" y="228" text-anchor="middle" font-family="var(--font-mono)" font-size="9.4" font-weight="700" fill="var(--svg-amber)">PUT updates rate_yen</text>
+
+  <line x1="720" y1="258" x2="136" y2="258" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#b03-c02-f3-am)" />
+  <text x="430" y="250" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-amber)">5. Next conditional GET → ETag mismatch → 200 OK · ETag: "4f1e08a7..." · [new body]</text>
+
+  <text x="430" y="294" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Conditional GET turns unchanged payload transfers into tiny 304 responses without risking stale data.
+  </text>
+</svg>

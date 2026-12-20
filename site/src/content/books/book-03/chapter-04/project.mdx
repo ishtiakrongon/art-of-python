@@ -1,0 +1,165 @@
+---
+title: "Chapter 4 Project: Hotel Rooms & Bookings REST Resource Service"
+subtitle: "Build a stdlib WSGI REST service modeling rooms and nested bookings with 201 Created + Location, 204 No Content, strict PUT vs RFC 7396 PATCH, and 409 Conflict guards."
+bookId: "book-03"
+chapterId: "B03-C04"
+chapterNumber: 4
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: implement a resource-oriented REST service for hotel rooms and booking sub-resources with PUT/PATCH separation, overlap detection, and state-transition enforcement."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building **Hotel Rooms & Bookings REST Resource Service** (`rest_hotel.py`), a zero-dependency Python 3.14+ WSGI service for Sakura Inn that enforces clean resource modeling and strict HTTP method semantics.
+
+### Functional & Contract Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model immutable `Room` and `Booking` resources with consistent JSON representations (whole-yen `int` currency + `"JPY"`, ISO-8601 UTC `"Z"` `created_at`). |
+| **R2** | Implement `POST /rooms` returning `201 Created` + `Location: /rooms/{id}` (and `409 Conflict` on duplicate ID), `GET /rooms/{id}` (`200`/`404`), and `DELETE /rooms/{id}` returning `204 No Content` with an empty body (`409` if active bookings exist). |
+| **R3** | Enforce strict `PUT /rooms/{id}` full replacement (reject partial payloads missing required fields with `400`) alongside `PATCH /rooms/{id}` using **RFC 7396 JSON Merge Patch** (omitted keys kept, explicit `null` removes optional fields and returns `422` for required fields). |
+| **R4** | Expose nested sub-resources `GET/POST /rooms/{id}/bookings` and `GET/PATCH /rooms/{id}/bookings/{booking_id}` returning `Location` on `201`, computing `total_yen` from nights x nightly rate, and returning `409 Conflict` on overlapping stays, maintenance rooms, or illegal booking transitions. |
+| **R5** | Expose a stdlib WSGI `__call__` adapter and in-process `call_wsgi` helper so every route, header, and status line is testable deterministically without binding OS ports. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch04_rest_hotel
+cd D:\python-practice\b03_ch04_rest_hotel
+```
+
+Create two files inside `b03_ch04_rest_hotel/`:
+
+```text frame="none"
+b03_ch04_rest_hotel/
+  rest_hotel.py        # Evolving implementation (Milestones 1 -> 4)
+  test_rest_hotel.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Core Room Resources (`201 + Location`, `204 No Content`)
+
+**Goal:** Implement the frozen `Room` model and collection/item operations returning exact `201`, `200`, `204`, `404`, and `409` responses (Requirements **R1–R2**).
+
+<CodeFile
+  src="book-03/ch-04/project/m1_room_resources.py"
+  title="rest_hotel.py (Milestone 1)"
+  mark={[10, 44, 59, 62, 79]}
+/>
+
+Run it in PowerShell:
+
+```powershell title="PowerShell"
+uv run python rest_hotel.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+POST /rooms -> 201 headers=(('Location', '/rooms/rm-301'),)
+DELETE /rooms/rm-301 -> 204 body=None
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice that <code>Room.to_dict()</code> omits <code>"notes"</code> cleanly when <code>self.notes is None</code>, and <code>delete_room()</code> returns <code>body=None</code> so the WSGI layer writes zero response bytes for <code>204 No Content</code>.
+</Callout>
+
+---
+
+## Milestone 2: Strict `PUT` Replacement vs. RFC 7396 `PATCH`
+
+**Goal:** Eliminate the Debugging Lab's field-wiping bug by enforcing full payloads on `PUT` while supporting safe partial updates and `null` deletion on `PATCH` (Requirement **R3**).
+
+<CodeFile
+  src="book-03/ch-04/project/m2_put_vs_patch.py"
+  title="rest_hotel.py (Milestone 2)"
+  ins={[40, 64, 76, 96, 103, 106]}
+/>
+
+Look at how clean the contrast is:
+- `put_room()` checks `REQUIRED_ROOM_FIELDS` *before* constructing `Room`, rejecting partial payloads with `400 Bad Request`.
+- `patch_room()` merges against `existing.to_dict()` via `apply_merge_patch`, preserving untouched attributes, removing `"notes"` when `"notes": None` is sent, and rejecting `"name": None` with `422`.
+
+---
+
+## Milestone 3: Booking Sub-Resources & `409 Conflict` Transitions
+
+**Goal:** Add `/rooms/{room_id}/bookings`, half-open stay overlap detection `[check_in, check_out)`, and an explicit booking state-transition table (Requirement **R4**).
+
+<CodeFile
+  src="book-03/ch-04/project/m3_booking_subresources.py"
+  title="rest_hotel.py (Milestone 3)"
+  ins={[50, 66, 97, 129, 133, 143]}
+/>
+
+Why does `dates_overlap` use strict `<` (`start_a < end_b and start_b < end_a`)? Because hotel stays are **half-open intervals** `[check_in, check_out)`: Guest A checking out on `2026-05-13` does **not** conflict with Guest B checking in on `2026-05-13`!
+
+---
+
+## Milestone 4: Complete Reference With WSGI Adapter (`rest_hotel.py`)
+
+**Goal:** Assemble the complete `HotelRestApp` with URI routing, `405 Method Not Allowed` + `Allow` headers, active-booking delete guards, and a stdlib WSGI interface (Requirement **R5**).
+
+<CodeFile
+  src="book-03/ch-04/project/rest_hotel.py"
+  title="rest_hotel.py (Complete Reference)"
+  ins={[109, 118, 306, 460, 504]}
+/>
+
+Run the finished service demo in PowerShell:
+
+```powershell title="PowerShell"
+uv run python rest_hotel.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+POST /rooms -> 201 Created | Location=/rooms/rm-301
+PATCH /rooms/rm-301 -> 200 OK | {'currency': 'JPY', 'floor': 3, 'id': 'rm-301', 'name': 'Sakura Suite', 'nightly_rate_yen': 15500, 'status': 'available'}
+POST /rooms/rm-301/bookings -> 201 Created | Location=/rooms/rm-301/bookings/bk-0001
+  total_yen=46500
+Overlap POST -> 409 Conflict | {'error': "Room 'rm-301' overlaps booking 'bk-0001'."}
+```
+
+Verify the arithmetic: after `PATCH` raised `nightly_rate_yen` from `14000` to `15500` (and removed `"notes"`), a 3-night stay (`May 10` to `May 13`) computed `3 * 15500 = 46500` yen, and the overlapping `May 12..14` request immediately returned `409 Conflict`.
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Save the automated verification suite below and run `uv run pytest`:
+
+<CodeFile
+  src="book-03/ch-04/tests/test_b03_c04.py"
+  title="test_b03_c04.py"
+  mark={[49, 73, 119, 189]}
+/>
+
+Run the full quality gate:
+
+```powershell title="PowerShell"
+uv run pytest -v
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Testing HTTP Contracts Without Sockets">
+  Because <code>HotelRestApp</code> implements the standard WSGI protocol (<code>__call__(environ, start_response)</code>), <code>call_wsgi</code> tests real JSON encoding, status phrases, and HTTP headers (<code>Location</code>, <code>Allow</code>, <code>Content-Type</code>) in milliseconds with zero flaky port collisions—and can be served live via <code>wsgiref.simple_server.make_server</code> with zero changes!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Extend `rest_hotel.py` on your own:
+1. Add **`ETag` + `If-Match` optimistic concurrency** on `GET /rooms/{id}` and `PATCH /rooms/{id}` so two desk clerks editing the same room simultaneously get `412 Precondition Failed` instead of a lost update.
+2. Add a **`HEAD /rooms/{id}`** handler that returns the exact same `200`/`404` status and headers as `GET`, with an empty body.

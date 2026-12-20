@@ -1,0 +1,247 @@
+---
+title: "Chapter 7 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and resilience trade-offs for all six exercises."
+bookId: "book-03"
+chapterId: "B03-C07"
+chapterNumber: 7
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "solutions"
+readingTime: "16 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 7: Token Bucket trace, retry classification & jitter, fixing hash/clamp bugs, weighted endpoint quotas, SQLite IN_PROGRESS idempotency lock, and end-to-end retry simulation."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Resilience requires cooperation from both server and client">
+  Idempotency keys make writes safe to retry; Token Buckets protect the server from overload; Full Jitter + Retry-After make clients polite citizens during recovery.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand: Token Bucket Refill & `Retry-After`
+
+After `R1..R4` at `t = 0.0s`, the bucket drops from `4.0` to **`0.0` tokens**.
+
+- **`R5` at `t = 0.0s`:**
+  - Tokens before check: **`0.0`** (`< 1.0`) → **Throttled (`429`)**
+  - Deficit = `1.0 - 0.0 = 1.0`; `ceil(1.0 / 0.5)` → **`Retry-After: 2`**
+- **`R6` at `t = 1.0s`:**
+  - Tokens before check: `0.0 + 1.0 * 0.5 =` **`0.5`** (`< 1.0`) → **Throttled (`429`)**
+  - Deficit = `1.0 - 0.5 = 0.5`; `ceil(0.5 / 0.5)` → **`Retry-After: 1`**
+- **`R7` at `t = 2.0s`:**
+  - Tokens before check: `0.5 + 1.0 * 0.5 =` **`1.0`** (`>= 1.0`) → **Allowed (`201`)**, remaining tokens = `0.0`.
+
+---
+
+### Solution 2 — Retry Safety & Jitter
+
+1. **Retry vs. Abort:** Retry **`429`** and **`503`** (transient throttling or temporary server overload). Abort immediately on **`400`**, **`409`**, and **`422`**—those are permanent client/state errors that will fail identically on every retry.
+2. **Why Full Jitter beats deterministic backoff:** Deterministic delays (`1s`, `2s`, `4s`) keep thousands of failed clients synchronized in lockstep waves (thundering herd). Full Jitter distributes retries randomly across `[0, ceiling]`, flattening load spikes so the backend can recover smoothly.
+3. **Why scope keys by `client_id`:** Unscoped global keys create cross-tenant collisions and information leaks! If Tenant B accidentally sends `"order-1"` after Tenant A used `"order-1"`, Tenant B would either get a mysterious `409 Conflict` or (worse) see Tenant A's cached booking data.
+
+---
+
+### Solution 3 — Bug Hunt: Fixing Canonical Hash & Token Clamping
+
+```python title="fixed_resilience.py"
+import hashlib
+import json
+from typing import Any
+
+
+def canonical_hash(payload: dict[str, Any]) -> str:
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def safe_refill(
+    tokens: float, elapsed: float, rate: float, capacity: float
+) -> tuple[bool, float]:
+    # Clamp elapsed >= 0 (clock skew guard) AND clamp tokens <= capacity!
+    tokens = min(capacity, tokens + max(0.0, elapsed) * rate)
+    if tokens < 1.0:
+        return False, tokens
+    return True, tokens - 1.0
+```
+
+Sorting keys + compact separators guarantees identical JSON objects hash identically regardless of client serializer order, while `min(capacity, ...)` prevents an idle client from stockpiling infinite burst tokens overnight.
+
+---
+
+### Solution 4 — Endpoint-Weighted Token Consumption
+
+```python title="weighted_limiter.py"
+from resilience_guard import RateLimitDecision, TokenBucketLimiter
+
+ENDPOINT_COSTS: dict[tuple[str, str], float] = {
+    ("GET", "/rooms"): 1.0,
+    ("POST", "/bookings"): 2.0,
+    ("POST", "/reports/export"): 5.0,
+}
+
+
+def check_endpoint_quota(
+    limiter: TokenBucketLimiter,
+    client_id: str,
+    method: str,
+    path: str,
+    *,
+    bucket_capacity: int,
+) -> RateLimitDecision:
+    cost = ENDPOINT_COSTS.get((method.upper(), path), 1.0)
+    if cost > bucket_capacity:
+        raise ValueError(
+            f"Endpoint cost {cost} exceeds bucket capacity {bucket_capacity}."
+        )
+    return limiter.consume(client_id, cost=cost)
+```
+
+Weighted tokens let one unified Token Bucket protect both lightweight reads and CPU-heavy report exports cleanly—with a startup invariant preventing impossible `cost > capacity` deadlocks.
+
+---
+
+### Solution 5 — SQLite-Backed Idempotency Store With `IN_PROGRESS` Lock
+
+```python title="sqlite_idempotency.py"
+import json
+import sqlite3
+from collections.abc import Callable
+from typing import Any
+
+
+class IdempotencyConflictError(Exception):
+    pass
+
+
+class IdempotencyInProgressError(Exception):
+    pass
+
+
+class SqliteIdempotencyStore:
+    def __init__(
+        self, *, ttl_seconds: float, clock: Callable[[], float]
+    ) -> None:
+        self._ttl = ttl_seconds
+        self._clock = clock
+        self._conn = sqlite3.connect(":memory:")
+        self._conn.execute(
+            """
+            CREATE TABLE idempotency_keys (
+                client_id TEXT NOT NULL,
+                idem_key TEXT NOT NULL,
+                request_sha256 TEXT NOT NULL,
+                state TEXT NOT NULL,
+                status_code INTEGER,
+                response_json TEXT,
+                expires_at REAL NOT NULL,
+                PRIMARY KEY (client_id, idem_key)
+            )
+            """
+        )
+
+    def begin(
+        self, client_id: str, idem_key: str, req_hash: str
+    ) -> tuple[str, tuple[int, dict[str, Any]] | None]:
+        now = self._clock()
+        self._conn.execute(
+            "DELETE FROM idempotency_keys "
+            "WHERE client_id = ? AND idem_key = ? AND expires_at <= ?",
+            (client_id, idem_key, now),
+        )
+        try:
+            self._conn.execute(
+                "INSERT INTO idempotency_keys VALUES "
+                "(?, ?, ?, 'in_progress', NULL, NULL, ?)",
+                (client_id, idem_key, req_hash, now + self._ttl),
+            )
+            self._conn.commit()
+            return "new", None
+        except sqlite3.IntegrityError:
+            row = self._conn.execute(
+                "SELECT request_sha256, state, status_code, response_json "
+                "FROM idempotency_keys WHERE client_id = ? AND idem_key = ?",
+                (client_id, idem_key),
+            ).fetchone()
+            assert row is not None
+            saved_hash, state, status_code, resp_json = row
+            if saved_hash != req_hash:
+                raise IdempotencyConflictError("Payload hash mismatch.")
+            if state == "in_progress":
+                raise IdempotencyInProgressError(
+                    "Request with this Idempotency-Key is already in progress."
+                )
+            return "replay", (int(status_code), json.loads(resp_json))
+
+    def complete(
+        self,
+        client_id: str,
+        idem_key: str,
+        status_code: int,
+        body: dict[str, Any],
+    ) -> None:
+        self._conn.execute(
+            "UPDATE idempotency_keys SET state = 'completed', "
+            "status_code = ?, response_json = ? "
+            "WHERE client_id = ? AND idem_key = ?",
+            (status_code, json.dumps(body), client_id, idem_key),
+        )
+        self._conn.commit()
+
+    def abort(self, client_id: str, idem_key: str) -> None:
+        self._conn.execute(
+            "DELETE FROM idempotency_keys "
+            "WHERE client_id = ? AND idem_key = ? AND state = 'in_progress'",
+            (client_id, idem_key),
+        )
+        self._conn.commit()
+```
+
+---
+
+### Solution 6 — End-to-End Flaky Transport + Idempotent Retry Simulation
+
+```python title="test_e2e_retry.py"
+import random
+from exponential_backoff_jitter import SimulatedReply, call_with_retries
+from resilience_guard import ResilientBookingApp, call_wsgi
+
+
+def test_timeout_and_429_retry_converges_without_double_booking() -> None:
+    now = 0.0
+    app = ResilientBookingApp(capacity=1, refill_per_sec=0.5, clock=lambda: now)
+    req = {"room_id": "rm-301", "guest_name": "Aoi", "nights": 2}
+    idem_key = "checkout-uuid-001"
+    attempt_num = 0
+
+    def flaky_send() -> SimulatedReply:
+        nonlocal attempt_num
+        attempt_num += 1
+        st, hdrs, body = call_wsgi(
+            app, client_id="app-1", idempotency_key=idem_key, payload=req
+        )
+        code = int(st.split()[0])
+        if attempt_num == 1:
+            # Server committed bk-0001, but response dropped in the tunnel!
+            return SimulatedReply(503, {"error": "simulated network timeout"})
+        retry_after = float(hdrs["Retry-After"]) if "Retry-After" in hdrs else None
+        return SimulatedReply(code, {**body, "_replayed": hdrs.get("Idempotency-Replayed")}, retry_after)
+
+    def advance_clock(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+
+    final, waits = call_with_retries(
+        flaky_send,
+        max_attempts=5,
+        sleep_fn=advance_clock,
+        rng=random.Random(1),
+    )
+    assert final.status == 201
+    assert final.body["id"] == "bk-0001"
+    assert final.body["_replayed"] == "true"
+    assert app.booking_count == 1
+    assert len(waits) >= 2
+```
+
+Attempt 1 creates `bk-0001` (consuming the 1 token) and simulates a lost response; Attempt 2 hits `429 Retry-After: 2`; `advance_clock` moves time forward by `2.0s`; Attempt 3 replays `bk-0001` with `Idempotency-Replayed: true` and `booking_count == 1`!

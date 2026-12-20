@@ -1,0 +1,51 @@
+---
+---
+<svg viewBox="0 0 860 302" width="860" height="302" role="img" aria-labelledby="b03-c05-f2-title b03-c05-f2-desc">
+  <title id="b03-c05-f2-title">Backward-Compatible Additive Changes vs Breaking Changes and Sunset Lifecycle</title>
+  <desc id="b03-c05-f2-desc">Contrasts safe additive API evolution against breaking changes that require a new major version prefix plus Deprecation, Sunset, and Link headers on the old version.</desc>
+  <defs>
+    <marker id="b03-c05-f2-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+  </defs>
+
+  <!-- Top Left: Safe Additive Changes -->
+  <rect x="16" y="16" width="404" height="148" rx="12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="218" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="11.8" font-weight="800" fill="var(--svg-emerald)">SAFE ADDITIVE EVOLUTION (NO NEW VERSION)</text>
+  <text x="34" y="68" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-emerald)">+ Add optional request field with default</text>
+  <text x="34" y="90" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-emerald)">+ Add new field to response JSON object</text>
+  <text x="34" y="112" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-emerald)">+ Add a brand-new endpoint or query filter</text>
+  <text x="34" y="134" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-emerald)">+ Relax validation (e.g. max guests 4 -&gt; 6)</text>
+
+  <!-- Top Right: Breaking Changes -->
+  <rect x="440" y="16" width="404" height="148" rx="12" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.8" />
+  <text x="642" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="11.8" font-weight="800" fill="var(--svg-rose)">BREAKING CHANGES (REQUIRE /v2 + SUNSET)</text>
+  <text x="458" y="68" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-rose)">x Rename or remove an existing JSON key</text>
+  <text x="458" y="90" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-rose)">x Change a field type (int -&gt; string / object)</text>
+  <text x="458" y="112" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-rose)">x Make an optional request field required</text>
+  <text x="458" y="134" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-rose)">x Change status code or enum meaning</text>
+
+  <!-- Bottom: Deprecation & Sunset Timeline -->
+  <rect x="16" y="182" width="828" height="86" rx="12" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="430" y="204" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-amber)">GRACEFUL /v1 -&gt; /v2 SUNSET LIFECYCLE</text>
+
+  <rect x="36" y="216" width="224" height="38" rx="7" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="148" y="233" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-ink)">1. Ship /v2 beside /v1</text>
+  <text x="148" y="248" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">Both active; zero downtime</text>
+
+  <line x1="260" y1="235" x2="294" y2="235" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c05-f2-arr)" />
+
+  <rect x="300" y="216" width="276" height="38" rx="7" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.2" />
+  <text x="438" y="233" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-amber)">2. Advertise Headers on /v1</text>
+  <text x="438" y="248" text-anchor="middle" font-family="var(--font-mono)" font-size="9.1" fill="var(--svg-ink)">Deprecation: true | Sunset: ... | Link</text>
+
+  <line x1="576" y1="235" x2="610" y2="235" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c05-f2-arr)" />
+
+  <rect x="616" y="216" width="208" height="38" rx="7" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="720" y="233" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-rose)">3. Retire /v1 -&gt; 410 Gone</text>
+  <text x="720" y="248" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">After telemetry hits 0 calls</text>
+
+  <text x="430" y="288" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Prefer additive evolution first; reserve /v2 prefixes for genuine breaking shifts paired with Sunset headers.
+  </text>
+</svg>

@@ -1,0 +1,175 @@
+---
+title: "Chapter 2: HTTP From First Principles"
+subtitle: "Dissect raw HTTP/1.1 wire bytes, master safe vs. idempotent methods, design crisp status codes and content negotiation, and slash bandwidth with ETag 304 caching."
+bookId: "book-03"
+chapterId: "B03-C02"
+chapterNumber: 2
+part: "Part I — Modern System Design & Web Networking"
+section: "theory"
+readingTime: "26 min read"
+pythonVersion: "Python 3.14+"
+description: "Understand HTTP/1.1 wire framing, CRLF boundaries, safe vs. idempotent HTTP methods, status code families, content negotiation, ETag conditional caching, and HTTP/2 & HTTP/3 evolution."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import HttpWireAnatomy from '@/components/diagrams/b03-c02/HttpWireAnatomy.astro';
+import MethodSafetyMatrix from '@/components/diagrams/b03-c02/MethodSafetyMatrix.astro';
+import EtagConditionalFlow from '@/components/diagrams/b03-c02/EtagConditionalFlow.astro';
+
+## 2.1 The Opening Tension: Treating HTTP as Magic Causes Production Bugs
+
+Most backend developers learn web development *top-down*: they decorate a Python function with `@app.get("/rooms")` and never look at what actually crosses the TCP socket. Everything feels effortless—until a proxy, CDN, or browser behaves in a way that looks like dark magic:
+
+- A browser link prefetcher silently hits `GET /bookings/101/cancel` and **deletes a customer's reservation before they even click**.
+- Your CDN strips mixed casing (`If-None-Match` becomes `if-none-match` over HTTP/2), breaking your caching layer and tripling origin database load.
+- A client sends UTF-8 Japanese text `"東京"` (`6` bytes, `2` characters), your server sets `Content-Length: 2`, and every downstream parser truncates the JSON mid-string.
+
+Every one of those incidents disappears the moment you stop viewing HTTP as framework syntax and see it for what it really is: **a strict, byte-level state-transfer protocol** governed by RFC 9110 and RFC 9112.
+
+---
+
+## 2.2 Raw HTTP/1.1 Wire Format & Framing
+
+Over a raw TCP stream, an HTTP/1.1 message has **four strict regions**:
+
+1. **Start line:** `METHOD SP request-target SP HTTP/1.1\r\n` for requests (or `HTTP/1.1 SP status-code SP reason-phrase\r\n` for responses).
+2. **Header block:** Zero or more ASCII `Field-Name: field-value\r\n` lines. **Header names are strictly case-insensitive** (`Host`, `host`, and `HOST` are identical). In HTTP/1.1, the `Host` header is **mandatory** on every request so one IP address can host multiple virtual domains.
+3. **Header terminator:** An empty line—literally **`\r\n\r\n`** (`CRLF-CRLF`)—marks the exact byte boundary between headers and body.
+4. **Message body:** Raw bytes—*never* characters—framed either by an exact byte count in **`Content-Length`** or by `Transfer-Encoding: chunked`.
+
+<Figure
+  number="2.1"
+  caption="Every HTTP/1.1 request and response splits cleanly at the blank \r\n\r\n boundary. Content-Length always counts raw UTF-8 bytes, never Python str characters."
+>
+  <HttpWireAnatomy />
+</Figure>
+
+You do not need a single library to parse an HTTP/1.1 message—just `bytes.partition(b"\r\n\r\n")`:
+
+<CodeFile
+  src="book-03/ch-02/examples/raw_http_parse.py"
+  title="raw_http_parse.py"
+  mark={[10, 15, 25, 27, 28]}
+/>
+
+Look closely at line 25: `headers[name.strip().lower()] = value.strip()`. Normalizing every header name to lowercase at the parser boundary makes case-sensitive header bugs structurally impossible everywhere downstream!
+
+---
+
+## 2.3 Safe vs. Idempotent Methods
+
+Two orthogonal properties govern how browsers, CDNs, and load balancers are *legally allowed* to treat your endpoints:
+
+- **Safe (`GET`, `HEAD`, `OPTIONS`):** Calling the method must cause **zero intended server state mutation**. Because `GET` is safe, search crawlers, browser prefetchers, and link previewers are allowed to hit any `GET` URL automatically without asking the user!
+- **Idempotent (`GET`, `HEAD`, `PUT`, `DELETE`):** Sending the **exact same request `N` times** produces the **same resulting server state** as sending it once. *(Note: the HTTP status code may differ—e.g. first `DELETE` returns `204`, second returns `204` or `404`—what matters is the server state.)*
+- **Non-Idempotent (`POST`, `PATCH`):** Repeating `POST /payments` without an explicit `Idempotency-Key` (which we will engineer with SQLite/PostgreSQL in Chapter 6) charges the customer twice!
+
+<Figure
+  number="2.2"
+  caption="Proxies and SDKs may automatically retry idempotent methods after a dropped TCP socket, but must never blindly retry POST unless the API supports idempotency keys."
+>
+  <MethodSafetyMatrix />
+</Figure>
+
+<CodeFile
+  src="book-03/ch-02/examples/method_semantics.py"
+  title="method_semantics.py"
+  mark={[15, 17, 41, 46]}
+/>
+
+---
+
+## 2.4 Status Code Families & Content Negotiation
+
+Every three-digit HTTP status code signals *whose fault* an outcome is and *what the client should do next*:
+
+| Family | Meaning | Key Backend Codes to Know Cold |
+|---|---|---|
+| **`2xx` Success** | Request accepted & fulfilled | `200 OK`, `201 Created` (with `Location`), `204 No Content` (empty body) |
+| **`3xx` Redirection / Cache** | Further action or cached copy valid | `301` Permanent Redirect, `304 Not Modified` (empty body), `307`/`308` Method-Preserving Redirect |
+| **`4xx` Client Error** | Caller sent invalid/unauthorized request — **do NOT blindly retry** | `400 Bad Request`, `401 Unauthorized` (unauthenticated), `403 Forbidden` (authenticated, no permission), `404 Not Found`, `405 Method Not Allowed`, `406 Not Acceptable`, `409 Conflict`, `422 Unprocessable`, `429 Too Many Requests` |
+| **`5xx` Server Error** | Backend failed to fulfill valid request — **alert on-call** | `500 Internal Server Error`, `502 Bad Gateway`, `503 Service Unavailable`, `504 Gateway Timeout` |
+
+**Content negotiation (`Accept` + `Vary`):** A single URI like `/rooms/402` can represent the same resource in JSON (`Accept: application/json`) or plain text (`Accept: text/plain`). When the client asks for a format your API refuses to produce (say `Accept: application/xml`), return **`406 Not Acceptable`**—and whenever your response varies by `Accept`, always include **`Vary: Accept`** so shared caches never serve plain text to a JSON client!
+
+---
+
+## 2.5 Conditional Caching With `ETag` and `304 Not Modified`
+
+The fastest, cheapest bytes you ever transmit are the bytes you **never send at all**.
+
+HTTP gives you a built-in optimistic cache validator:
+1. On the initial `GET /rooms/402`, the server hashes the representation bytes into a **strong `ETag`** (e.g. `ETag: "9a68f9421113e0d9"`) and includes `Cache-Control: public, max-age=60, must-revalidate`.
+2. When the cached copy expires after 60 seconds, the client sends **`If-None-Match: "9a68f9421113e0d9"`**.
+3. If the room data has not changed, the server returns **`304 Not Modified`** with **zero body bytes**, saving full payload serialization and egress bandwidth!
+4. The instant a `PUT /rooms/402` changes the nightly rate, the hash changes—so the next conditional `GET` cleanly misses and sends `200 OK` with the fresh body and new `ETag`.
+
+<Figure
+  number="2.3"
+  caption="Strong ETag revalidation eliminates redundant body transfers when state is unchanged while guaranteeing immediate freshness the instant a PUT mutates the resource."
+>
+  <EtagConditionalFlow />
+</Figure>
+
+<CodeFile
+  src="book-03/ch-02/examples/etag_conditional.py"
+  title="etag_conditional.py"
+  mark={[8, 10, 24, 26, 27]}
+/>
+
+<Callout kind="under-the-hood" title="HTTP/1.1 → HTTP/2 Multiplexing → HTTP/3 QUIC">
+  <strong>HTTP/1.1</strong> sends one request/response at a time per TCP socket, causing <em>HTTP head-of-line blocking</em> (browsers open 6 parallel TCP sockets to compensate). <strong>HTTP/2</strong> keeps the exact same methods, headers, and status codes, but frames them into binary <strong>multiplexed streams</strong> over a single TCP connection with HPACK header compression (and mandates lowercase header names!). <strong>HTTP/3</strong> swaps TCP for <strong>QUIC over UDP</strong> so a single dropped wireless packet stalls only one stream instead of freezing every stream on the connection. Notice that your Python API semantics stay 100% identical across all three!
+</Callout>
+
+---
+
+## 2.6 Debugging Lab: Case-Sensitive Headers & The State-Mutating `GET`
+
+Here is a compact reproduction of two classic HTTP spec violations that pass naive local tests yet fail spectacularly behind real browsers and proxies:
+
+<CodeFile
+  src="book-03/ch-02/examples/errors/header_case_and_get_bug.py"
+  title="header_case_and_get_bug.py (Intentional Bug)"
+  mark={[18, 22, 34, 46]}
+/>
+
+Running `trigger_bug()` immediately catches the lowercase HTTP/2 proxy header mismatch:
+
+```text frame="terminal"
+AssertionError: Case-sensitive header bug! Expected 304, got 200
+```
+
+<Callout kind="debugging" title="Two Permanent HTTP Invariants">
+  <ol>
+    <li><strong>Always lowercase header names on ingress</strong> (e.g., <code>headers[name.lower()]</code>) so <code>If-None-Match</code>, <code>IF-NONE-MATCH</code>, and <code>if-none-match</code> behave identically.</li>
+    <li><strong>Never mutate state in <code>GET</code> or <code>HEAD</code></strong>: require <code>POST</code>, <code>PUT</code>, <code>PATCH</code>, or <code>DELETE</code> for every state change so prefetchers, crawlers, and caches can never trigger side effects.</li>
+  </ol>
+</Callout>
+
+---
+
+## 2.7 Engineering Judgment: When NOT to Over-Cache
+
+<Callout kind="engineering-note" title="When NOT to Emit public Cache-Control Headers">
+  <ul>
+    <li><strong>Never mark authenticated or personalized payloads <code>public</code>:</strong> Setting <code>Cache-Control: public</code> on <code>/me/profile</code> lets a shared CDN cache Alice's private billing address and serve it to Bob! Use <code>Cache-Control: private, no-store</code> for sensitive user data.</li>
+    <li><strong>Don't forget <code>Vary</code>:</strong> If a response changes based on <code>Accept</code> or <code>Accept-Encoding</code>, omitting <code>Vary</code> causes cache poisoning across clients.</li>
+    <li><strong>ETags still require a server round-trip:</strong> A <code>304 Not Modified</code> saves payload bytes, not network RTT. For truly immutable static assets (hashed JS/CSS bundles), pair <code>Cache-Control: public, max-age=31536000, immutable</code> so the browser avoids the round-trip entirely.</li>
+  </ul>
+</Callout>
+
+---
+
+## 2.8 Chapter Summary & Mastery Check
+
+Verify you can answer these five questions clearly before starting the Guided Project:
+
+1. **Framing Boundary:** How does an HTTP/1.1 parser know where the header block stops and the body begins, and why must `Content-Length` measure UTF-8 `bytes` rather than `len(str)`?
+2. **CRLF Injection:** Why is allowing raw `\r` or `\n` inside a response header value a critical security vulnerability (*HTTP Response Splitting*)?
+3. **Safe vs. Idempotent:** Give one HTTP method that is **idempotent but NOT safe**, and explain why a load balancer can safely retry it.
+4. **HEAD Semantics:** What must a `HEAD /rooms/402` response include in its headers, and how many body bytes may it send on the wire?
+5. **ETag + Vary:** Why must a negotiated endpoint returning JSON or plain text include `Vary: Accept` alongside `ETag`?
+
+Ready to code? Switch to **2. Guided Project** to build a **Raw HTTP/1.1 Parser & Conditional ETag Responder** from scratch!

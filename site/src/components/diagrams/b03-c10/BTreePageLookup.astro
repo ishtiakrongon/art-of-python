@@ -1,0 +1,99 @@
+---
+---
+<svg viewBox="0 0 880 350" width="880" height="350" role="img" aria-labelledby="b03-c10-f1-title b03-c10-f1-desc">
+  <title id="b03-c10-f1-title">Balanced B-Tree Page Lookup O(log n) vs Full Table Scan O(n)</title>
+  <desc id="b03-c10-f1-desc">Contrasts a 3-hop Root to Branch to Leaf B-tree disk page traversal finding a booking in O(log n) page reads against an unindexed Full Table Scan reading every page sequentially in O(n).</desc>
+  <defs>
+    <marker id="b03-c10-f1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b03-c10-f1-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-border)" />
+    </marker>
+    <marker id="b03-c10-f1-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- Left Panel: B-Tree Search O(log n) -->
+  <rect x="14" y="14" width="538" height="296" rx="12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="14" y="14" width="538" height="32" rx="12" fill="var(--svg-emerald-soft)" />
+  <text x="283" y="35" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">B-TREE INDEX SEARCH — O(log n) (3 PAGE READS FOR 1M+ ROWS)</text>
+
+  <!-- Root Page -->
+  <rect x="172" y="60" width="222" height="44" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="283" y="78" text-anchor="middle" font-family="var(--font-display)" font-size="10" font-weight="800" fill="var(--svg-emerald)">ROOT PAGE (Level 0)</text>
+  <text x="283" y="95" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">BK-00001 | BK-00500 | BK-01200</text>
+
+  <!-- Branch Pages -->
+  <rect x="34" y="138" width="146" height="44" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="107" y="156" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">BRANCH A</text>
+  <text x="107" y="172" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">00001 .. 00499</text>
+
+  <rect x="208" y="138" width="150" height="44" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="283" y="156" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" font-weight="800" fill="var(--svg-emerald)">BRANCH B (hit!)</text>
+  <text x="283" y="172" text-anchor="middle" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-ink)">00500 .. 01199</text>
+
+  <rect x="386" y="138" width="146" height="44" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="459" y="156" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">BRANCH C</text>
+  <text x="459" y="172" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">01200 .. 02000</text>
+
+  <!-- Leaf Pages -->
+  <rect x="34" y="218" width="154" height="58" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="111" y="236" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">LEAF 1 (00500..00699)</text>
+  <text x="111" y="256" text-anchor="middle" font-family="var(--font-mono)" font-size="8.8" fill="var(--svg-muted)">sorted keys + rowids</text>
+
+  <rect x="204" y="218" width="176" height="58" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="2" />
+  <text x="292" y="236" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" font-weight="800" fill="var(--svg-emerald)">LEAF 2: BK-00750 FOUND!</text>
+  <text x="292" y="252" text-anchor="middle" font-family="var(--font-mono)" font-size="9" fill="var(--svg-ink)">rowid=750 (+ cover cols)</text>
+  <text x="292" y="267" text-anchor="middle" font-family="var(--font-mono)" font-size="8.8" fill="var(--svg-emerald)">Covering = 0 heap hops!</text>
+
+  <rect x="396" y="218" width="136" height="58" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="464" y="236" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">LEAF 3 (00900..)</text>
+  <text x="464" y="256" text-anchor="middle" font-family="var(--font-mono)" font-size="8.8" fill="var(--svg-muted)">linked for ranges</text>
+
+  <!-- Tree Edges -->
+  <line x1="226" y1="104" x2="112" y2="136" stroke="var(--svg-border)" stroke-width="1.4" marker-end="url(#b03-c10-f1-muted)" />
+  <line x1="283" y1="104" x2="283" y2="134" stroke="var(--svg-emerald)" stroke-width="2.6" marker-end="url(#b03-c10-f1-em)" />
+  <line x1="340" y1="104" x2="454" y2="136" stroke="var(--svg-border)" stroke-width="1.4" marker-end="url(#b03-c10-f1-muted)" />
+
+  <line x1="246" y1="182" x2="122" y2="215" stroke="var(--svg-border)" stroke-width="1.4" marker-end="url(#b03-c10-f1-muted)" />
+  <line x1="288" y1="182" x2="290" y2="214" stroke="var(--svg-emerald)" stroke-width="2.6" marker-end="url(#b03-c10-f1-em)" />
+  <line x1="322" y1="182" x2="450" y2="215" stroke="var(--svg-border)" stroke-width="1.4" marker-end="url(#b03-c10-f1-muted)" />
+
+  <!-- Doubly-linked leaf sibling arrows -->
+  <line x1="188" y1="247" x2="202" y2="247" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <line x1="380" y1="247" x2="394" y2="247" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="283" y="298" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Sorted leaf pages chain left→right so range queries (&gt;=, BETWEEN) glide linearly.</text>
+
+  <!-- Right Panel: Full Table Scan O(n) -->
+  <rect x="572" y="14" width="294" height="296" rx="12" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.8" />
+  <rect x="572" y="14" width="294" height="32" rx="12" fill="var(--svg-rose-soft)" />
+  <text x="719" y="35" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-rose)">FULL TABLE SCAN — O(n)</text>
+
+  <text x="719" y="68" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" font-weight="700" fill="var(--svg-rose)">EXPLAIN: SCAN bookings</text>
+
+  <rect x="594" y="84" width="250" height="34" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="719" y="105" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-ink)">Page 1: check rows 1..50 (miss)</text>
+
+  <rect x="594" y="128" width="250" height="34" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="719" y="149" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-ink)">Page 2: check rows 51..100 (miss)</text>
+
+  <rect x="594" y="172" width="250" height="34" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="719" y="193" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-ink)">... read EVERY page in table ...</text>
+
+  <rect x="594" y="216" width="250" height="34" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.4" />
+  <text x="719" y="237" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-rose)">Page N: check rows 1951..2000</text>
+
+  <line x1="719" y1="118" x2="719" y2="126" stroke="var(--svg-rose)" stroke-width="1.6" marker-end="url(#b03-c10-f1-rose)" />
+  <line x1="719" y1="162" x2="719" y2="170" stroke="var(--svg-rose)" stroke-width="1.6" marker-end="url(#b03-c10-f1-rose)" />
+  <line x1="719" y1="206" x2="719" y2="214" stroke="var(--svg-rose)" stroke-width="1.6" marker-end="url(#b03-c10-f1-rose)" />
+
+  <text x="719" y="276" text-anchor="middle" font-family="var(--font-body)" font-size="9.8" fill="var(--svg-ink)">Latency grows linearly with table size.</text>
+  <text x="719" y="294" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Fast at 2,000 rows; deadly at 20,000,000!</text>
+
+  <!-- Footer -->
+  <text x="440" y="334" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Every secondary B-tree index trades slightly slower INSERT/UPDATE writes for dramatically faster O(log n) selective reads.
+  </text>
+</svg>

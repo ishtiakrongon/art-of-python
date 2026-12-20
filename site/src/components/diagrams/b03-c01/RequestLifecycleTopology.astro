@@ -1,0 +1,81 @@
+---
+---
+<svg viewBox="0 0 860 300" width="860" height="300" role="img" aria-labelledby="b03-c01-f1-title b03-c01-f1-desc">
+  <title id="b03-c01-f1-title">End-to-End Backend Request Lifecycle Topology</title>
+  <desc id="b03-c01-f1-desc">Traces a client request through DNS, TCP and TLS handshake, reverse proxy load balancer, a horizontally scalable stateless API worker pool, and into the stateful cache and primary database tier.</desc>
+  <defs>
+    <marker id="b03-c01-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b03-c01-f1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b03-c01-f1-am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)" />
+    </marker>
+  </defs>
+
+  <!-- Cold Connection Setup Band -->
+  <rect x="14" y="14" width="280" height="62" rx="10" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.4" stroke-dasharray="5 4" />
+  <text x="154" y="36" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-amber)">COLD CONNECTION SETUP (~44 ms)</text>
+  <text x="154" y="57" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">DNS (18ms) → TCP (12ms) → TLS 1.3 (14ms)</text>
+
+  <!-- Keep-Alive Annotation -->
+  <rect x="314" y="14" width="532" height="62" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="580" y="36" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-emerald)">WARM KEEP-ALIVE REQUEST PATH (~9 ms total)</text>
+  <text x="580" y="57" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">Reuses open TLS socket &amp; DB connection pool — skips ~44 ms of handshakes</text>
+
+  <!-- Client Box -->
+  <rect x="14" y="120" width="112" height="86" rx="10" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="70" y="148" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">Client</text>
+  <text x="70" y="168" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-muted)">Browser / App</text>
+  <text x="70" y="188" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-accent)">HTTPS GET/POST</text>
+
+  <line x1="126" y1="163" x2="162" y2="163" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c01-f1-arr)" />
+
+  <!-- Reverse Proxy / LB -->
+  <rect x="170" y="114" width="140" height="98" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="240" y="140" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-accent)">Reverse Proxy</text>
+  <text x="240" y="159" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-ink)">TLS Termination</text>
+  <text x="240" y="177" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-ink)">Load Balancer</text>
+  <text x="240" y="196" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">~1.5 ms hop</text>
+
+  <!-- Arrows LB -> Stateless Workers -->
+  <line x1="310" y1="148" x2="362" y2="132" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b03-c01-f1-em)" />
+  <line x1="310" y1="178" x2="362" y2="196" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b03-c01-f1-em)" />
+
+  <!-- Stateless Tier Container -->
+  <rect x="366" y="92" width="214" height="156" rx="12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="473" y="112" text-anchor="middle" font-family="var(--font-display)" font-size="10.2" font-weight="800" fill="var(--svg-emerald)">STATELESS API TIER (Scale N+1)</text>
+
+  <rect x="384" y="122" width="178" height="46" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.3" />
+  <text x="473" y="142" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">api-worker-1</text>
+  <text x="473" y="159" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">No local session RAM (~4 ms)</text>
+
+  <rect x="384" y="182" width="178" height="46" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.3" />
+  <text x="473" y="202" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">api-worker-2</text>
+  <text x="473" y="219" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">Identical · Replaceable</text>
+
+  <!-- Boundary Line -->
+  <line x1="604" y1="88" x2="604" y2="256" stroke="var(--svg-rose)" stroke-width="1.6" stroke-dasharray="6 4" />
+
+  <!-- Arrows Workers -> Stateful Data Tier -->
+  <line x1="580" y1="145" x2="626" y2="145" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#b03-c01-f1-am)" />
+  <line x1="580" y1="205" x2="626" y2="205" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#b03-c01-f1-am)" />
+
+  <!-- Stateful Tier Container -->
+  <rect x="630" y="92" width="216" height="156" rx="12" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <text x="738" y="112" text-anchor="middle" font-family="var(--font-display)" font-size="10.2" font-weight="800" fill="var(--svg-violet)">STATEFUL DATA TIER</text>
+
+  <rect x="648" y="122" width="180" height="46" rx="8" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.3" />
+  <text x="738" y="142" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-violet)">Shared Cache / Sessions</text>
+  <text x="738" y="159" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">Redis / Valkey (~0.5 ms)</text>
+
+  <rect x="648" y="182" width="180" height="46" rx="8" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="738" y="202" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">Primary SQL Database</text>
+  <text x="738" y="219" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">PostgreSQL / SQLite (~2.8 ms)</text>
+
+  <text x="430" y="282" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Keep API workers completely stateless so any node can die or autoscale without breaking active user sessions.
+  </text>
+</svg>

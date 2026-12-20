@@ -1,0 +1,79 @@
+---
+---
+<svg viewBox="0 0 860 300" width="860" height="300" role="img" aria-labelledby="b03-c03-f2-title b03-c03-f2-desc">
+  <title id="b03-c03-f2-title">Onion Middleware Pipeline Execution Order</title>
+  <desc id="b03-c03-f2-desc">Shows incoming Request flowing left to right through RequestID, Timing and JSON Logger, CORS, ErrorBoundary, and Router into the Handler, then the Response flowing right to left back out through each layer.</desc>
+  <defs>
+    <marker id="b03-c03-f2-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b03-c03-f2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Ingress Flow Label -->
+  <text x="430" y="26" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">REQUEST INGRESS (Outer → Inner) →</text>
+
+  <!-- Top Ingress Arrows -->
+  <line x1="158" y1="74" x2="184" y2="74" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#b03-c03-f2-acc)" />
+  <line x1="336" y1="74" x2="362" y2="74" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#b03-c03-f2-acc)" />
+  <line x1="494" y1="74" x2="520" y2="74" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#b03-c03-f2-acc)" />
+  <line x1="668" y1="74" x2="694" y2="74" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#b03-c03-f2-acc)" />
+
+  <!-- Layer 1: RequestID -->
+  <rect x="14" y="42" width="144" height="196" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="86" y="66" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-accent)">1. RequestID</text>
+  <text x="86" y="92" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-ink)">Reads or mints</text>
+  <text x="86" y="108" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-ink)">req_id UUID</text>
+  <line x1="28" y1="140" x2="144" y2="140" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="4 3" />
+  <text x="86" y="172" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" font-weight="700" fill="var(--svg-emerald)">Sets header</text>
+  <text x="86" y="190" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-ink)">X-Request-Id</text>
+
+  <!-- Layer 2: Timing + JSON Log -->
+  <rect x="190" y="42" width="146" height="196" rx="10" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <text x="263" y="66" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-violet)">2. Timing + Log</text>
+  <text x="263" y="92" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-ink)">t0 = perf_counter()</text>
+  <line x1="204" y1="140" x2="322" y2="140" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="4 3" />
+  <text x="263" y="172" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" font-weight="700" fill="var(--svg-emerald)">X-Process-Time-Ms</text>
+  <text x="263" y="190" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-ink)">Emits JSON log</text>
+
+  <!-- Layer 3: CORS -->
+  <rect x="368" y="42" width="126" height="196" rx="10" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="431" y="66" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-amber)">3. CORS</text>
+  <text x="431" y="92" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-ink)">Passes request</text>
+  <text x="431" y="108" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-ink)">downstream</text>
+  <line x1="382" y1="140" x2="480" y2="140" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="4 3" />
+  <text x="431" y="172" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" font-weight="700" fill="var(--svg-emerald)">Allow-Origin</text>
+  <text x="431" y="190" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-ink)">Allow-Methods</text>
+
+  <!-- Layer 4: ErrorBoundary -->
+  <rect x="526" y="42" width="142" height="196" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.6" />
+  <text x="597" y="66" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-rose)">4. ErrorBoundary</text>
+  <text x="597" y="92" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-ink)">try: call_next()</text>
+  <line x1="540" y1="140" x2="654" y2="140" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="4 3" />
+  <text x="597" y="170" text-anchor="middle" font-family="var(--font-mono)" font-size="9.1" font-weight="700" fill="var(--svg-rose)">HttpError → 4xx</text>
+  <text x="597" y="188" text-anchor="middle" font-family="var(--font-mono)" font-size="9.1" font-weight="700" fill="var(--svg-rose)">Exception → 500</text>
+  <text x="597" y="206" text-anchor="middle" font-family="var(--font-mono)" font-size="8.8" fill="var(--svg-muted)">No leaked stacks</text>
+
+  <!-- Core: Router + Handler -->
+  <rect x="700" y="42" width="146" height="196" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="773" y="66" text-anchor="middle" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-emerald)">5. Router+Handler</text>
+  <text x="773" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="9.3" fill="var(--svg-ink)">/rooms/&#123;room_id&#125;</text>
+  <text x="773" y="114" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-muted)">404 / 405 checks</text>
+  <rect x="714" y="138" width="118" height="46" rx="7" fill="var(--svg-bg)" stroke="var(--svg-emerald)" stroke-width="1.2" />
+  <text x="773" y="158" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-ink)">get_room(req)</text>
+  <text x="773" y="174" text-anchor="middle" font-family="var(--font-mono)" font-size="9" fill="var(--svg-emerald)">returns Response</text>
+
+  <!-- Bottom Return Arrows -->
+  <line x1="696" y1="208" x2="672" y2="208" stroke="var(--svg-emerald)" stroke-width="2.2" marker-end="url(#b03-c03-f2-em)" />
+  <line x1="522" y1="208" x2="498" y2="208" stroke="var(--svg-emerald)" stroke-width="2.2" marker-end="url(#b03-c03-f2-em)" />
+  <line x1="364" y1="208" x2="340" y2="208" stroke="var(--svg-emerald)" stroke-width="2.2" marker-end="url(#b03-c03-f2-em)" />
+  <line x1="186" y1="208" x2="162" y2="208" stroke="var(--svg-emerald)" stroke-width="2.2" marker-end="url(#b03-c03-f2-em)" />
+
+  <!-- Egress Flow Label -->
+  <text x="430" y="264" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">← RESPONSE EGRESS (Inner → Outer: Guaranteed RequestID &amp; Timing Even on 500!)</text>
+  <text x="430" y="286" text-anchor="middle" font-family="var(--font-body)" font-size="11" font-weight="600" fill="var(--svg-muted)">
+    Placing ErrorBoundary inside Timing and RequestID guarantees every 500 crash still gets logged with its latency and trace ID.
+  </text>
+</svg>

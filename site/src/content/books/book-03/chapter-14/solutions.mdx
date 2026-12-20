@@ -1,0 +1,182 @@
+---
+title: "Chapter 14 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ implementations, and operational trade-offs for all six Chapter 14 exercises."
+bookId: "book-03"
+chapterId: "B03-C14"
+chapterNumber: 14
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "solutions"
+readingTime: "16 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 14: TTL+LRU trace, /healthz vs /readyz and multi-worker caching, fixing cache aliasing and redaction, recursive redactor, negative caching, and Prometheus text export."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Observe Everything That Can Fail Silently">
+  Cache hit ratio, invalidation counts, latency buckets, and probe status codes turn "it feels slow" into hard numbers you can alert on before users even notice.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand: TTL + LRU Eviction Sequence
+
+1. `t = 0.0`: `set("R1", 100)` → order `["R1" (exp 10.0)]`.
+2. `t = 2.0`: `set("R2", 200)` → order `["R1" (exp 10.0), "R2" (exp 12.0)]`.
+3. `t = 5.0`: `get("R1")` → returns **`100`**, moves `"R1"` to MRU end → order `["R2" (exp 12.0), "R1" (exp 10.0)]`.
+4. `t = 6.0`: `set("R3", 300)` → exceeds `max_size=2`, evicts LRU `"R2"` → order `["R1" (exp 10.0), "R3" (exp 16.0)]`.
+5. `t = 11.0`: `get("R1")` → `11.0 >= 10.0` (expired!), deletes `"R1"` and returns **`None`**.
+6. `t = 11.0`: `get("R3")` → `11.0 < 16.0`, returns **`300`**.
+
+**Remaining key after Step 6:** Only **`"R3"`** (`300`, expires at `16.0`).
+
+---
+
+### Solution 2 — Probes & Multi-Worker Cache Consistency
+
+1. **Why `/healthz` must NOT query the DB:** Orchestrators like Kubernetes *kill and restart* containers whose `/healthz` fails. During a brief 5-second database failover, every healthy Python app process would fail `/healthz` simultaneously, triggering a cluster-wide restart storm and cold-start CPU spike right when the DB recovers! Putting `SELECT 1` in `/readyz` instead merely removes the instance from load-balancer rotation until the DB returns.
+2. **Multi-worker stale read:** Worker 3 has its own isolated RAM and will continue serving the stale room rate until its local TTL expires. Two standard production fixes: (a) move the cache out of process memory into a shared **Redis** instance so Worker 1's `DEL room:301` takes effect globally, or (b) keep local TTLs very short (e.g., 5–10s) for tolerably-stale read-mostly catalog views (or broadcast invalidations via Redis Pub/Sub).
+
+---
+
+### Solution 3 — Fixing Cache Aliasing & Shallow Redaction
+
+1. **Bug 1 (Cache aliasing):** Returning the raw mutable `dict` reference from `cache.get(room_id)` lets callers mutate cached state directly! Fix: store immutable tuples/frozen dataclasses or return `dict(val)` / `copy.deepcopy(val)`.
+2. **Bug 2 (Shallow redaction):** Only inspecting top-level keys leaks secrets nested inside `"headers"` or sub-dictionaries. Fix: redact recursively (shown in Solution 4).
+
+---
+
+### Solution 4 — Recursive JSON Log Redactor
+
+```python title="recursive_redactor.py"
+DEFAULT_SENSITIVE = frozenset(
+    {"password", "secret", "signing_secret", "token", "authorization"}
+)
+
+
+def redact_recursive(
+    value: object,
+    *,
+    sensitive: frozenset[str] = DEFAULT_SENSITIVE,
+) -> object:
+    if isinstance(value, dict):
+        return {
+            k: (
+                "***REDACTED***"
+                if isinstance(k, str) and k.lower() in sensitive
+                else redact_recursive(v, sensitive=sensitive)
+            )
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [redact_recursive(item, sensitive=sensitive) for item in value]
+    if isinstance(value, tuple):
+        return tuple(
+            redact_recursive(item, sensitive=sensitive) for item in value
+        )
+    return value
+```
+
+---
+
+### Solution 5 — Negative Caching With Short TTL
+
+```python title="negative_cache.py"
+import sqlite3
+from collections import OrderedDict
+from collections.abc import Callable
+
+_NOT_FOUND = object()
+
+
+class NegativeAwareRoomCache:
+    """Cache found rooms for normal TTL and missing IDs for a short TTL."""
+
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        max_size: int = 128,
+        positive_ttl_s: float = 30.0,
+        negative_ttl_s: float = 5.0,
+        clock: Callable[[], float],
+    ) -> None:
+        self._conn = conn
+        self._max_size = max_size
+        self._pos_ttl = positive_ttl_s
+        self._neg_ttl = negative_ttl_s
+        self._clock = clock
+        self._store: OrderedDict[str, tuple[object, float]] = OrderedDict()
+
+    def _put(self, key: str, value: object, ttl_s: float) -> None:
+        self._store[key] = (value, self._clock() + ttl_s)
+        self._store.move_to_end(key)
+        while len(self._store) > self._max_size:
+            self._store.popitem(last=False)
+
+    def get_room(self, room_id: str) -> dict[str, object] | None:
+        entry = self._store.get(room_id)
+        if entry is not None:
+            val, exp = entry
+            if self._clock() < exp:
+                self._store.move_to_end(room_id)
+                return None if val is _NOT_FOUND else dict(val)  # type: ignore[arg-type]
+            del self._store[room_id]
+
+        row = self._conn.execute(
+            "SELECT room_id, name, rate_yen FROM rooms WHERE room_id = ?",
+            (room_id,),
+        ).fetchone()
+        if row is None:
+            self._put(room_id, _NOT_FOUND, self._neg_ttl)
+            return None
+        room = {
+            "room_id": str(row[0]),
+            "name": str(row[1]),
+            "rate_yen": int(row[2]),
+        }
+        self._put(room_id, room, self._pos_ttl)
+        return dict(room)
+
+    def invalidate(self, room_id: str) -> None:
+        self._store.pop(room_id, None)
+```
+
+**Trade-off:** Negative caching stops database exhaustion from random-ID scraping, while keeping `negative_ttl_s` short (and explicitly calling `invalidate` on writes) prevents newly created rooms from appearing missing.
+
+---
+
+### Solution 6 — Prometheus Text Exposition Formatter
+
+```python title="prometheus_render.py"
+def _bucket_sort_key(label: str) -> float:
+    if label == "le_inf":
+        return float("inf")
+    return float(label.removeprefix("le_").removesuffix("ms"))
+
+
+def render_prometheus(snapshot: dict[str, object]) -> str:
+    lines: list[str] = []
+    counters = snapshot.get("counters", {})
+    if isinstance(counters, dict):
+        for name in sorted(counters):
+            lines.append(f"# TYPE {name} counter")
+            lines.append(f"{name} {counters[name]}")
+
+    histograms = snapshot.get("histograms", {})
+    if isinstance(histograms, dict):
+        for name in sorted(histograms):
+            lines.append(f"# TYPE {name} histogram")
+            buckets = histograms[name]
+            if isinstance(buckets, dict):
+                for label in sorted(buckets, key=_bucket_sort_key):
+                    le_val = (
+                        "+Inf"
+                        if label == "le_inf"
+                        else label.removeprefix("le_").removesuffix("ms")
+                    )
+                    lines.append(
+                        f'{name}_bucket{{le="{le_val}"}} {buckets[label]}'
+                    )
+    return "\n".join(lines) + ("\n" if lines else "")
+```

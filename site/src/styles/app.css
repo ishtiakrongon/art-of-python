@@ -449,6 +449,17 @@ html[data-focus="true"] .reading-toc {
   box-shadow: inset 0 2px 0 0 var(--brand-coral);
 }
 
+.slice-panel.tone-violet {
+  --slice-accent: var(--violet);
+  --slice-seam: color-mix(in oklch, var(--violet) 55%, var(--border-default));
+  background-color: var(--slice-violet-rest);
+}
+.slice-panel.tone-violet:hover,
+.slice-panel.tone-violet:focus-visible {
+  background-color: var(--slice-violet-hover);
+  box-shadow: inset 0 2px 0 0 var(--violet);
+}
+
 /* Locked Volume Tones — Quiet Frosted Editorial Slate */
 .slice-panel.is-locked {
   --slice-seam: var(--border-default);

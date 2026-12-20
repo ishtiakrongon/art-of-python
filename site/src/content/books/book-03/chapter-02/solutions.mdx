@@ -1,0 +1,223 @@
+---
+title: "Chapter 2 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ protocol code, and RFC trade-offs for all six Chapter 2 exercises."
+bookId: "book-03"
+chapterId: "B03-C02"
+chapterNumber: 2
+part: "Part I — Modern System Design & Web Networking"
+section: "solutions"
+readingTime: "15 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 2: HTTP/1.1 framing errors, status code semantics, UTF-8 Content-Length & CRLF fixes, chunked decoding, If-Match 412 locking, and Accept q-weight parsing."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Bytes vs. Strings at Every Protocol Boundary">
+  Encode text to UTF-8 <code>bytes</code> <strong>before</strong> computing <code>Content-Length</code> or hashing an <code>ETag</code>. Every HTTP wire bug involving non-ASCII text comes from measuring character count instead of byte count.
+</Callout>
+
+---
+
+### Solution 1 — Three RFC 9112 Wire Violations
+
+1. **Invalid origin-form target:** `rooms/402` is missing its leading slash (must be `/rooms/402`).
+2. **Missing mandatory `Host` header:** RFC 9112 requires every HTTP/1.1 request to include a `Host` header.
+3. **Truncated body / mismatched `Content-Length`:** `Content-Length: 14` promises `14` bytes, but `{"ok":true}` is only **`11` bytes**!
+
+---
+
+### Solution 2 — Status Codes & Retry Semantics
+
+1. **`401 Unauthorized`:** The caller provided no authentication credentials (despite the legacy name, `401` means *unauthenticated* and prompts the client to authenticate).
+2. **`403 Forbidden`:** The caller's identity is known, so re-logging in will not help; their role lacks permission for admin deletion.
+3. **`412 Precondition Failed`:** The client's `If-Match` precondition failed because another writer updated the room first; the client must re-fetch the latest state before retrying.
+4. **`304 Not Modified`:** The client's cached representation still matches the origin's current `ETag`, so the server skips sending the response body.
+
+---
+
+### Solution 3 — Bug Hunt: UTF-8 `Content-Length` & CRLF Guard
+
+With `text = "東京ホテル"`, `len(text)` is `5`, while `text.encode("utf-8")` is `15` bytes—truncating the payload by 10 bytes on the wire! And passing `custom_tag = "ok\r\nSet-Cookie: admin=1"` injects an arbitrary attacker-controlled header.
+
+```python title="fixed_http_serializer.py"
+def serialize_text_response(
+    status: int, custom_tag: str, text: str
+) -> bytes:
+    if "\r" in custom_tag or "\n" in custom_tag:
+        raise ValueError("CRLF characters are forbidden in header values.")
+    body = text.encode("utf-8")
+    headers = (
+        f"HTTP/1.1 {status} OK\r\n"
+        f"Content-Type: text/plain; charset=utf-8\r\n"
+        f"X-Tag: {custom_tag}\r\n"
+        f"Content-Length: {len(body)}\r\n"
+        f"\r\n"
+    )
+    return headers.encode("ascii") + body
+
+
+wire = serialize_text_response(200, "jp-east", "東京ホテル")
+assert b"Content-Length: 15\r\n" in wire
+```
+
+---
+
+### Solution 4 — Chunked Transfer-Encoding Decoder
+
+```python title="chunked_decoder.py"
+def decode_chunked_body(raw: bytes) -> bytes:
+    chunks: list[bytes] = []
+    pos = 0
+    while True:
+        crlf = raw.find(b"\r\n", pos)
+        if crlf == -1:
+            raise ValueError("Missing CRLF after chunk size.")
+        size_token = raw[pos:crlf].split(b";", 1)[0].strip()
+        try:
+            size = int(size_token, 16)
+        except ValueError as exc:
+            raise ValueError(f"Invalid hex chunk size: {size_token!r}") from exc
+        if size < 0:
+            raise ValueError("Chunk size must be non-negative.")
+
+        data_start = crlf + 2
+        if size == 0:
+            if raw[data_start : data_start + 2] != b"\r\n":
+                raise ValueError("Missing terminating CRLF after 0 chunk.")
+            return b"".join(chunks)
+
+        data_end = data_start + size
+        if len(raw) < data_end + 2:
+            raise ValueError("Truncated chunk payload.")
+        if raw[data_end : data_end + 2] != b"\r\n":
+            raise ValueError("Missing CRLF after chunk data.")
+        chunks.append(raw[data_start:data_end])
+        pos = data_end + 2
+
+
+assert decode_chunked_body(b"5\r\nHello\r\n7\r\n, HTTP!\r\n0\r\n\r\n") == (
+    b"Hello, HTTP!"
+)
+```
+
+Notice `.split(b";", 1)[0]`—RFC 9112 also allows optional chunk extensions after a semicolon on the size line, so stripping extensions makes the decoder spec-compliant.
+
+---
+
+### Solution 5 — Optimistic Locking With `If-Match` (`412 Precondition Failed`)
+
+```python title="conditional_put.py"
+import json
+from http_engine import (
+    HttpRequest,
+    HttpResponse,
+    compute_etag,
+    encode_resource,
+    etag_matches,
+)
+
+
+def conditional_put(
+    store: dict[str, dict[str, object]],
+    req: HttpRequest,
+) -> HttpResponse:
+    if_match = req.header("if-match")
+    existing = store.get(req.target)
+
+    if if_match is not None:
+        if existing is None:
+            return HttpResponse(
+                412, {"Content-Type": "text/plain"}, b"Precondition Failed"
+            )
+        current_etag = compute_etag(
+            encode_resource(existing, "application/json")
+        )
+        if not etag_matches(if_match, current_etag):
+            return HttpResponse(
+                412, {"Content-Type": "text/plain"}, b"Precondition Failed"
+            )
+
+    parsed = json.loads(req.body.decode("utf-8"))
+    store[req.target] = dict(parsed)
+    payload = encode_resource(store[req.target], "application/json")
+    return HttpResponse(
+        200 if existing is not None else 201,
+        {"Content-Type": "application/json", "ETag": compute_etag(payload)},
+        payload,
+    )
+```
+
+HTTP optimistic locking via `ETag` + `If-Match` eliminates lost updates across stateless clients without ever holding a database row lock across user think-time!
+
+---
+
+### Solution 6 — RFC 9110 `Accept` Quality-Weight Parser
+
+```python title="accept_negotiator.py"
+def pick_media_type(
+    accept: str | None,
+    supported: tuple[str, ...],
+) -> str | None:
+    if not accept or not accept.strip():
+        return supported[0] if supported else None
+
+    rules: list[tuple[str, float]] = []
+    for item in accept.split(","):
+        parts = [p.strip() for p in item.split(";") if p.strip()]
+        if not parts:
+            continue
+        media = parts[0].lower()
+        q = 1.0
+        for param in parts[1:]:
+            if param.lower().startswith("q="):
+                try:
+                    q = float(param[2:])
+                except ValueError:
+                    q = -1.0
+        if 0.0 <= q <= 1.0:
+            rules.append((media, q))
+
+    best_media: str | None = None
+    best_q = 0.0
+    for candidate in supported:
+        cand_lower = candidate.lower()
+        cand_type = cand_lower.split("/", 1)[0]
+        matched_spec = -1
+        matched_q = 0.0
+        for pattern, q in rules:
+            if pattern == cand_lower:
+                spec = 2
+            elif pattern == f"{cand_type}/*":
+                spec = 1
+            elif pattern == "*/*":
+                spec = 0
+            else:
+                continue
+            if spec > matched_spec or (spec == matched_spec and q > matched_q):
+                matched_spec = spec
+                matched_q = q
+        if matched_q > best_q:
+            best_q = matched_q
+            best_media = candidate
+
+    return best_media
+
+
+assert (
+    pick_media_type(
+        "text/plain;q=0.5, application/json;q=0.9, application/xml;q=1.0",
+        ("text/plain", "application/json"),
+    )
+    == "application/json"
+)
+assert (
+    pick_media_type(
+        "application/json;q=0, text/plain;q=0.8",
+        ("application/json", "text/plain"),
+    )
+    == "text/plain"
+)
+```
+
+Notice how `q=0` explicitly excludes `application/json` even if a later `*/*` wildcard existed—because exact specificity (`2`) beats wildcard specificity (`0`), locking `matched_q = 0.0`!

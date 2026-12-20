@@ -1,0 +1,53 @@
+---
+---
+<svg viewBox="0 0 860 286" width="860" height="286" role="img" aria-labelledby="b03-c14-f2-title b03-c14-f2-desc">
+  <title id="b03-c14-f2-title">Backend Observability Pillars: Correlation IDs, JSON Logs, Metrics, and Health Probes</title>
+  <desc id="b03-c14-f2-desc">Shows an incoming HTTP request stamped with X-Request-ID flowing through service logic and emitting three observability signals: structured redacted JSON logs, counters and latency histogram buckets, and distinct /healthz liveness vs /readyz database readiness probes.</desc>
+  <defs>
+    <marker id="b03-c14-f2-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b03-c14-f2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Incoming Request with X-Request-ID -->
+  <rect x="14" y="84" width="194" height="106" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="111" y="110" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">Incoming Request</text>
+  <text x="111" y="132" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-ink)">X-Request-ID:</text>
+  <text x="111" y="150" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-accent)">req-05a8f2</text>
+  <text x="111" y="174" text-anchor="middle" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-muted)">Echoed in response</text>
+
+  <!-- Branches to 3 pillars -->
+  <line x1="208" y1="110" x2="276" y2="54" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b03-c14-f2-arr)" />
+  <line x1="208" y1="137" x2="276" y2="137" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#b03-c14-f2-arr)" />
+  <line x1="208" y1="164" x2="276" y2="218" stroke="var(--svg-emerald)" stroke-width="1.8" marker-end="url(#b03-c14-f2-em)" />
+
+  <!-- Pillar 1: Structured JSON Logs -->
+  <rect x="284" y="16" width="560" height="72" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5" />
+  <text x="304" y="38" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-accent)">1. Structured JSON Logs (Redacted &amp; Correlated)</text>
+  <text x="304" y="60" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-ink)">&#123;"event":"room.fetched","level":"INFO","request_id":"req-05a8f2","source":"cache"&#125;</text>
+  <text x="304" y="77" font-family="var(--font-body)" font-size="9.4" fill="var(--svg-muted)">Sensitive keys (token, password, signing_secret) masked as ***REDACTED***</text>
+
+  <!-- Pillar 2: Metrics & Latency Histograms -->
+  <rect x="284" y="102" width="560" height="72" rx="10" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.5" />
+  <text x="304" y="124" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-violet)">2. Metrics Counters &amp; Latency Histograms (/metrics)</text>
+  <text x="304" y="146" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-ink)">cache_hits_total=128 · cache_misses_total=14 · room_read_ms[le_5.0ms]=139</text>
+  <text x="304" y="163" font-family="var(--font-body)" font-size="9.4" fill="var(--svg-muted)">Aggregates system health &amp; tail latency across thousands of requests</text>
+
+  <!-- Pillar 3: Health Probes -->
+  <rect x="284" y="188" width="270" height="68" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="419" y="210" text-anchor="middle" font-family="var(--font-display)" font-size="10.8" font-weight="800" fill="var(--svg-emerald)">3a. /healthz (Liveness)</text>
+  <text x="419" y="230" text-anchor="middle" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-ink)">200 OK · process alive</text>
+  <text x="419" y="246" text-anchor="middle" font-family="var(--font-body)" font-size="9.2" fill="var(--svg-muted)">Zero DB call (avoid restart storms)</text>
+
+  <rect x="574" y="188" width="270" height="68" rx="10" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5" />
+  <text x="709" y="210" text-anchor="middle" font-family="var(--font-display)" font-size="10.8" font-weight="800" fill="var(--svg-amber)">3b. /readyz (Readiness)</text>
+  <text x="709" y="230" text-anchor="middle" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-ink)">SELECT 1 → 200 or 503</text>
+  <text x="709" y="246" text-anchor="middle" font-family="var(--font-body)" font-size="9.2" fill="var(--svg-muted)">Pulls node from LB when DB fails</text>
+
+  <text x="430" y="276" text-anchor="middle" font-family="var(--font-body)" font-size="11" font-weight="600" fill="var(--svg-muted)">
+    Logs tell you why one request failed; metrics tell you how often; probes tell orchestrators when to route traffic.
+  </text>
+</svg>

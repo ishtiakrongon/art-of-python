@@ -1,0 +1,172 @@
+---
+title: "Chapter 6: Pagination, Filtering, Sorting & Query Contracts"
+subtitle: "Eliminate OFFSET/LIMIT row drift and deep-page performance cliffs with B-tree keyset cursor pagination, opaque base64url cursors, and allow-listed query parsers."
+bookId: "book-03"
+chapterId: "B03-C06"
+chapterNumber: 6
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "theory"
+readingTime: "24 min read"
+pythonVersion: "Python 3.14+"
+description: "Learn why OFFSET/LIMIT duplicates rows and degrades at O(offset + limit), how keyset cursor pagination seeks in O(log n) with deterministic tie-breakers, and how to enforce allow-listed filter/sort query contracts."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import OffsetDriftVsKeyset from '@/components/diagrams/b03-c06/OffsetDriftVsKeyset.astro';
+import OpaqueCursorAnatomy from '@/components/diagrams/b03-c06/OpaqueCursorAnatomy.astro';
+
+## 6.1 The Opening Tension: Why `OFFSET` Breaks Under Real Traffic
+
+Nearly every first REST API implements list pagination with two integers:
+
+```sql
+SELECT * FROM bookings ORDER BY created_at DESC LIMIT 20 OFFSET 40;
+```
+
+It looks harmless in a local database with 50 rows. In production with live bookings arriving every second and 5 million rows in PostgreSQL, `OFFSET/LIMIT` fails in **two fundamental ways**:
+
+1. **Silent row duplication and skipped rows (Drift):** A front-desk dashboard fetches Page 1 (`OFFSET 0, LIMIT 2`) and receives `[bk-0005, bk-0004]`. One second later, a new guest books `bk-0006` at the top of the list. The dashboard requests Page 2 (`OFFSET 2, LIMIT 2`). Because every row shifted down by 1 position, the database skips `bk-0006` and `bk-0005`—and returns **`bk-0004` a second time!** Worse, if a row on Page 1 was deleted, `OFFSET 2` **silently skips** an unread booking altogether!
+2. **`O(offset + limit)` performance cliff:** SQL databases cannot teleport to row `500,000` in a B-tree. To execute `LIMIT 20 OFFSET 500000`, PostgreSQL and SQLite must walk and discard **500,000 index entries** just to hand back 20 rows. Deep pages spike CPU and disk I/O until the database melts under a single scraping client.
+
+And if an endpoint forgets to cap `limit`, a single request to `GET /bookings?limit=1000000` can exhaust worker RAM in one shot!
+
+---
+
+## 6.2 Keyset (Cursor) Pagination in `O(log n)`
+
+**Keyset pagination** (also called **seek pagination** or **cursor pagination**) solves both drift and deep-page cost in one stroke: instead of telling the database *"skip N rows"*, you tell the database ***"give me the next rows strictly after the last item I saw."***
+
+### The Deterministic Tie-Breaker Rule
+
+Never keyset-paginate on a non-unique column like `created_at` or `total_yen` alone! If two bookings share the exact same timestamp (`2026-05-03T09:00:00Z`), filtering `WHERE created_at < '2026-05-03T09:00:00Z'` **permanently drops** the second booking at that timestamp.
+
+Always pair the sort column with a **unique, immutable tie-breaker** (typically the primary key `id`) and a matching composite index `(created_at, id)`:
+
+```sql
+-- Descending keyset seek in SQLite & PostgreSQL:
+SELECT id, room_id, guest_name, total_yen, created_at
+FROM bookings
+WHERE (created_at < ?) OR (created_at = ? AND id < ?)
+ORDER BY created_at DESC, id DESC
+LIMIT ?;
+```
+
+*(In PostgreSQL and modern SQLite, row-value syntax `WHERE (created_at, id) < (?, ?)` expresses the exact same tuple inequality cleanly and uses the composite B-tree index directly for an **`O(log N + limit)`** seek—making Page 10,000 just as fast as Page 1!)*
+
+<CodeFile
+  src="book-03/ch-06/examples/offset_vs_keyset_sql.py"
+  title="offset_vs_keyset_sql.py"
+  mark={[19, 20, 44, 51, 53, 54]}
+/>
+
+<Figure
+  number="6.1"
+  caption="When bk-0006 arrives between Page 1 and Page 2, OFFSET 2 shifts and duplicates bk-0004. Keyset seek anchored on (created_at, id) jumps straight to bk-0003 with zero duplicates and O(log N) cost."
+>
+  <OffsetDriftVsKeyset />
+</Figure>
+
+---
+
+## 6.3 Opaque Base64url Cursors & the `limit + 1` Lookahead Trick
+
+Never expose raw SQL columns (`?after_created_at=2026-05-03T09:00:00Z&after_id=bk-0004`) directly in your public URL contract. If clients construct cursor URLs by hand, you can never change your tie-breaker column or sort representation without breaking every client.
+
+Instead, serialize the anchor tuple as a compact JSON object encoded in **URL-safe Base64 (`base64.urlsafe_b64encode`) without `=` padding**, and treat it as an **opaque string** (`next_cursor`). Include a schema version (`"v": 1`) and the active sort field/direction (`"f"`, `"d"`) so the server can reject a cursor if a client changes `sort=` mid-pagination!
+
+<CodeFile
+  src="book-03/ch-06/examples/opaque_cursor_codec.py"
+  title="opaque_cursor_codec.py"
+  mark={[17, 26, 29, 35, 44]}
+/>
+
+### How to Compute `has_more` Without `SELECT COUNT(*)`
+
+Running `SELECT COUNT(*)` on every list page forces the database to scan all matching rows—throwing away half the benefit of keyset pagination! Instead, use the **`limit + 1` lookahead trick**:
+
+1. Query `LIMIT (limit + 1)` rows from the database.
+2. Check `has_more = len(rows) > limit`.
+3. Slice `page_rows = rows[:limit]` before serializing the response.
+4. If `has_more` is `True`, encode the anchor of `page_rows[-1]` as `next_cursor`; otherwise set `next_cursor = None`.
+
+<Figure
+  number="6.2"
+  caption="Fetching limit + 1 rows tells you whether another page exists without a costly COUNT(*) scan. The last returned row becomes an opaque base64url next_cursor."
+>
+  <OpaqueCursorAnatomy />
+</Figure>
+
+<Callout kind="under-the-hood" title="PostgreSQL Parity: Composite B-Tree Indexes & Backward Scans">
+  In both SQLite and PostgreSQL, a composite B-tree index on <code>(created_at, id)</code> can be scanned forward for <code>ORDER BY created_at ASC, id ASC</code> <em>and</em> backward for <code>ORDER BY created_at DESC, id DESC</code> without sorting in memory! Always verify your query plan with <code>EXPLAIN QUERY PLAN</code> (SQLite) or <code>EXPLAIN ANALYZE</code> (PostgreSQL) to confirm an index seek instead of a <code>USE TEMP B-TREE FOR ORDER BY</code> or sequential scan.
+</Callout>
+
+---
+
+## 6.4 Allow-Listed Filter, Sort & Limit Query Contracts
+
+Because SQLite and PostgreSQL cannot bind **column names** or `ASC`/`DESC` keywords using `?` / `$1` parameters, filtering and sorting endpoints are a prime target for SQL injection and unindexed full-table scans.
+
+Enforce three non-negotiable query-contract rules at the trust boundary:
+
+1. **Strict parameter allow-list:** Reject unknown query keys (`?password=123` or typos like `?staus=confirmed`) with `400`/`422` instead of silently ignoring them and returning unfiltered data!
+2. **Map sort fields through a hardcoded dictionary:** Look up `sort_key` in `ALLOWED_SORT_FIELDS: dict[str, str]` and interpolate **only the hardcoded dictionary value** (and literal `"ASC"` / `"DESC"`), never raw user input.
+3. **Enforce bounded `limit` caps:** Apply a calm default (`DEFAULT_LIMIT = 20`) and a hard upper cap (`MAX_LIMIT = 100`), rejecting `limit=0`, negative numbers, or `limit=1000000`.
+
+<CodeFile
+  src="book-03/ch-06/examples/allowlist_query_parser.py"
+  title="allowlist_query_parser.py"
+  mark={[9, 13, 14, 29, 52, 60]}
+/>
+
+---
+
+## 6.5 Debugging Lab: Unbounded `limit` & `OFFSET` Row Duplication
+
+Here is a compact SQLite reproduction of both production bugs—accepting `limit=1_000_000` unchecked and duplicating `bk-0004` across Page 1 and Page 2 when `bk-0006` arrives between requests:
+
+<CodeFile
+  src="book-03/ch-06/examples/errors/offset_drift_bug.py"
+  title="offset_drift_bug.py (Intentional Bug)"
+  mark={[16, 38, 41, 44, 51, 56]}
+/>
+
+<Callout kind="debugging" title="Live Failure Output">
+  Running <code>trigger_bug()</code> reproduces both failures deterministically:
+</Callout>
+
+```text frame="terminal"
+AssertionError: OFFSET drift duplicated ['bk-0004'] across pages
+  (page1=['bk-0005', 'bk-0004'], page2=['bk-0004', 'bk-0003']) AND accepted limit=1000000!
+```
+
+**Why this hurts real systems:** Duplicate items in a billing or booking export can trigger duplicate emails, double-counted revenue reports, or broken React list keys (`key={booking.id}`).
+
+**The fix:** Replace `OFFSET` with `(sort_col, id)` keyset pagination, enforce `1 <= limit <= 100`, and bind every cursor to the active sort column and direction.
+
+---
+
+## 6.6 Engineering Judgment: When `OFFSET` Is Actually Acceptable
+
+<Callout kind="engineering-note" title="When NOT to Force Keyset Cursor Pagination">
+  <ul>
+    <li><strong>Small, static admin tables needing arbitrary page jumps ("Jump to Page 7 of 12"):</strong> Keyset pagination only navigates forward/backward relative to a cursor—it cannot jump directly to Page 47 without scanning. For tiny, mostly static admin tables (&lt; 5,000 rows) where users demand numbered page buttons, bounded <code>OFFSET</code> (with a strict max offset cap!) is completely reasonable.</li>
+    <li><strong>Complex ad-hoc relevance search (Elasticsearch / full-text ranking):</strong> Dynamically computed BM25 scores change frequently; use search-engine <code>search_after</code> tokens or snapshot point-in-time IDs instead of SQL keyset cursors.</li>
+    <li><strong>Never drop the <code>limit</code> cap on ANY pagination style:</strong> Even on an internal admin table, always enforce <code>1 &le; limit &le; 100</code>.</li>
+  </ul>
+</Callout>
+
+---
+
+## 6.7 Chapter Summary & Mastery Check
+
+Confirm you can explain these five mechanics before building the Guided Project:
+
+1. **Drift vs. Stability:** Walk through what happens to Page 2 under `OFFSET 2` vs. keyset `(created_at, id) < (?, ?)` when a new row is inserted at the top of the table.
+2. **Why Tie-Breakers Are Mandatory:** What silent bug happens if you keyset-paginate on `WHERE total_yen < ?` without pairing it with `id`?
+3. **`limit + 1` Lookahead:** How do you determine `has_more` accurately without issuing a second `SELECT COUNT(*)` query?
+4. **Opaque Cursor Integrity:** Why should the encoded cursor store the sort field (`"f"`) and direction (`"d"`) alongside the anchor values?
+5. **SQL Injection Defense:** Why can't SQL `?` placeholders bind `ORDER BY ?`, and how does an allow-list dictionary close the injection vector completely?
+
+Ready to code? Open **2. Guided Project** to build the **Keyset Cursor Pagination & Safe Query Filter Engine**!

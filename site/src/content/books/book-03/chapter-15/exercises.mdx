@@ -1,0 +1,123 @@
+---
+title: "Chapter 15 Exercises"
+subtitle: "Six capstone architecture, security, concurrency, and extension exercises spanning ADRs, cross-layer invariants, token logout, ETag caching, audit trails, and Book IV migration."
+bookId: "book-03"
+chapterId: "B03-C15"
+chapterNumber: 15
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "exercises"
+readingTime: "40–60 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice auditing modular monolith boundaries, diagnosing idempotency/overlap race conditions, adding POST /v1/auth/logout revocation, implementing ETag/304 room caching, adding transactional audit logs, and mapping Book III to PostgreSQL/FastAPI."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Architecture Review: Layered Dependency Direction <DifficultyBadge level="easy" />
+
+In `ops_service/`, list **two architectural consequences** if a teammate modifies `models.py` to import `OpsRepository` from `repository.py`, or modifies `repository.py` to read `HTTP_AUTHORIZATION` headers directly from a WSGI `environ` dictionary.
+
+<Hint label="Hint — Think about circular imports and testability">
+  Ask yourself: (1) What happens at Python import time when <code>repository.py</code> already imports <code>models.py</code>? (2) Could you still reuse <code>OpsRepository</code> inside a background CLI job or async worker if it depended on WSGI <code>environ</code>?
+</Hint>
+
+---
+
+### Exercise 2 — Production Parity Check: SQLite → PostgreSQL Migration Map <DifficultyBadge level="easy" />
+
+You are preparing a migration memo to move `ops_service/` from single-node SQLite to a multi-worker FastAPI + PostgreSQL deployment (Book IV). Name the **exact production replacement** and **why** it is needed for each of these three stdlib components:
+
+1. `BEGIN IMMEDIATE` overlap query in `repository.py`
+2. Process-local `TokenBucketLimiter` & `TtlLruCache` in `resilience.py`
+3. In-memory `SignedTokenService._revoked: set[str]` in `auth.py`
+
+<Hint label="Hint — Think about multiple stateless app workers">
+  Whenever you scale from 1 Python process to 4 independent worker processes, any state stored in a local Python <code>dict</code> or <code>set</code> is no longer shared across workers!
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Broken Idempotency & Overlap Ordering <DifficultyBadge level="medium" />
+
+A teammate refactors `create_booking_atomic` to check date overlaps **before** checking `idempotency_keys`:
+
+```python title="buggy_order.py"
+def buggy_create_booking(conn, room_id, check_in, check_out, idem_key):
+    conn.execute("BEGIN IMMEDIATE")
+    # BUG: Overlap check runs BEFORE idempotency check!
+    overlap = conn.execute(
+        "SELECT booking_id FROM bookings "
+        "WHERE room_id = ? AND status = 'confirmed' "
+        "AND check_in < ? AND check_out > ?",
+        (room_id, check_out, check_in),
+    ).fetchone()
+    if overlap is not None:
+        conn.execute("ROLLBACK")
+        raise ConflictError("Room already booked!")
+
+    existing = conn.execute(
+        "SELECT response_json FROM idempotency_keys WHERE idempotency_key = ?",
+        (idem_key,),
+    ).fetchone()
+    ...
+```
+
+1. Trace step-by-step what happens when Hana's mobile app creates a booking for Room `301` (`2026-07-10` to `2026-07-13`) with `Idempotency-Key: k1`, loses cellular signal before receiving the `201` response, and automatically retries the exact same request with `Idempotency-Key: k1`.
+2. Explain why the bug breaks idempotency completely and how to fix it.
+
+<Hint label="Hint — The first request already committed to bookings!">
+  On retry #2, the row created by request #1 is already sitting in <code>bookings</code> with status <code>'confirmed'</code> for those exact dates!
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Wire `POST /v1/auth/logout` Token Revocation <DifficultyBadge level="medium" />
+
+Add a logout endpoint to `ops_service/`:
+1. Add `OpsService.logout(self, claims: TokenClaims, *, request_id: str) -> None` calling `self._tokens.revoke(claims.token_id)` and emitting a structured JSON log event `"auth.logout"`.
+2. Route `POST /v1/auth/logout` in `OpsApplication._route(...)`, requiring a valid `Bearer` token and returning `204 No Content`.
+3. Write an end-to-end `pytest` test proving that after `POST /v1/auth/logout`, calling `GET /v1/bookings` with that same bearer token returns RFC 9457 **`401 Unauthorized`**!
+
+<Hint label="Hint — SignedTokenService.revoke() already exists in auth.py!">
+  Check <code>ops_service/auth.py</code>: <code>SignedTokenService</code> already exposes <code>revoke(token_id: str)</code> and enforces <code>if jti in self._revoked: raise UnauthorizedError(...)</code> inside <code>verify()</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Conditional `ETag` & `304 Not Modified` on `GET /v1/rooms/{id}` <DifficultyBadge level="hard" />
+
+Reduce bandwidth on repeated room catalog reads by adding HTTP conditional caching to `GET /v1/rooms/{id}`:
+1. Compute a deterministic strong or weak ETag hash from the serialized room JSON (`hashlib.sha256(...).hexdigest()[:16]`, formatted as `W/"<hex>"`).
+2. Always include `ETag: W/"<hex>"` in the `200 OK` response for `GET /v1/rooms/{id}`.
+3. If the incoming request contains `If-None-Match` matching that `ETag`, return **`304 Not Modified`** with an empty body (`b""`) and the same `ETag` header.
+4. Prove with `pytest` that: (a) initial `GET` returns `200` with `ETag`, (b) second `GET` with `If-None-Match` returns `304` and empty body, and (c) after staff `PATCH /v1/rooms/301` updates `rate_yen`, sending the old `If-None-Match` returns `200` with the updated price and a **new** `ETag`!
+
+<Hint label="Hint — Check environ.get('HTTP_IF_NONE_MATCH') in _route">
+  Compute the ETag from <code>json.dumps(room_dict, sort_keys=True).encode("utf-8")</code>. Because <code>PATCH /v1/rooms/301</code> invalidates <code>room_cache</code> after committing SQLite, the fresh <code>room_dict</code> automatically produces a brand-new ETag!
+</Hint>
+
+---
+
+### Exercise 6 — Hard Persistence Challenge: Transactional Audit Log Migration (v4) <DifficultyBadge level="hard" />
+
+Compliance requires an immutable **`booking_audit_events`** table recording every booking creation, patch, and deletion atomically inside the **same SQLite transaction** as the mutation itself:
+
+1. Add **Migration v4** to `MIGRATIONS` in `migrations.py` creating `booking_audit_events (event_id INTEGER PRIMARY KEY AUTOINCREMENT, booking_id TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, detail_json TEXT NOT NULL, created_at TEXT NOT NULL)`.
+2. Update `OpsRepository.create_booking_atomic` (and `patch_booking` / `delete_booking`) to insert an audit row **inside the existing `BEGIN IMMEDIATE ... COMMIT` block**—so if a booking fails due to overlap (`409`) or rolls back, **zero phantom audit rows** are written!
+3. Prove with `pytest` that: (a) a successful booking creates 1 audit row, (b) an exact idempotent replay creates **0 additional audit rows**, and (c) a failed overlapping booking (`409`) creates **0 audit rows**.
+
+<Hint label="Hint — Transactional Outbox / Audit Pattern">
+  Placing the <code>INSERT INTO booking_audit_events</code> inside the exact same <code>BEGIN IMMEDIATE</code> block before <code>COMMIT</code> gives you free ACID atomicity: either both the booking and its audit trail commit together, or both roll back together!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have written and verified your answers locally, open <a href="/book-03/chapter-15/solutions/"><strong>4. Solutions</strong></a> to review annotated capstone solutions and production trade-offs.
+</Callout>

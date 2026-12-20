@@ -1,0 +1,136 @@
+---
+title: "Chapter 2 Exercises"
+subtitle: "Six HTTP protocol exercises spanning wire framing, safe/idempotent semantics, status code design, CRLF/UTF-8 bugs, If-Match optimistic locking, and Accept quality-weight negotiation."
+bookId: "book-03"
+chapterId: "B03-C02"
+chapterNumber: 2
+part: "Part I — Modern System Design & Web Networking"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice dissecting HTTP/1.1 wire bytes, diagnosing UTF-8 Content-Length bugs, choosing accurate status codes, implementing If-Match 412 guards, and parsing Accept q-values."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Wire Trace: Spot Every Protocol Error <DifficultyBadge level="easy" />
+
+Inspect the raw HTTP/1.1 request below and list **all three RFC 9112 violations**:
+
+```text
+GET rooms/402 HTTP/1.1\r\n
+Content-Type: application/json\r\n
+Content-Length: 14\r\n
+\r\n
+{"ok":true}
+```
+
+<Hint label="Hint — Check target path, mandatory headers, and byte count">
+  Count the exact length of <code>&#123;"ok":true&#125;</code>, check whether the request target starts with <code>/</code>, and check which header HTTP/1.1 requires on every single request!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Status Codes & Retry Semantics <DifficultyBadge level="easy" />
+
+Pick the **most accurate HTTP status code** for each backend scenario and explain why in 1–2 sentences:
+
+1. A client requests `GET /bookings/99` without sending an `Authorization` token.
+2. A client logs in as a regular guest (`Authorization: Bearer ...`) and tries to call `DELETE /admin/hotels/7`.
+3. A client sends `PUT /rooms/402` with valid JSON, but the room was already modified by another desk clerk (`If-Match` ETag mismatch).
+4. A client sends `GET /rooms/402` with `If-None-Match` matching the current `ETag`.
+
+<Hint label="Hint — Distinguish 401 vs 403 carefully">
+  <code>401</code> means "who are you?" (unauthenticated); <code>403</code> means "I know who you are, and you aren't allowed to do this" (unauthorized).
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: UTF-8 `Content-Length` & Weak Header Injection <DifficultyBadge level="medium" />
+
+Spot **both bugs** in the serializer below and fix them:
+
+```python title="buggy_http_serializer.py"
+def serialize_text_response(status: int, custom_tag: str, text: str) -> bytes:
+    # BUG 1: Multi-byte UTF-8 characters break Content-Length!
+    # BUG 2: Unsanitized custom_tag allows HTTP Response Splitting!
+    headers = (
+        f"HTTP/1.1 {status} OK\r\n"
+        f"Content-Type: text/plain; charset=utf-8\r\n"
+        f"X-Tag: {custom_tag}\r\n"
+        f"Content-Length: {len(text)}\r\n"
+        f"\r\n"
+    )
+    return headers.encode("ascii") + text.encode("utf-8")
+```
+
+Demonstrate with a concrete input (`text = "東京ホテル"` and `custom_tag = "ok\r\nSet-Cookie: admin=1"`) how both bugs break protocol integrity, and write the fixed function.
+
+<Hint label="Hint — Encode body first, then measure len(body_bytes)">
+  In UTF-8, <code>len("東京ホテル")</code> is <code>5</code> characters, whereas <code>len("東京ホテル".encode("utf-8"))</code> is <strong>15 bytes</strong>!
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Chunked Transfer-Encoding Decoder <DifficultyBadge level="medium" />
+
+When an HTTP/1.1 server streams a response whose total length is unknown upfront, it sends `Transfer-Encoding: chunked` instead of `Content-Length`. Each chunk is formatted as:
+
+`<hex-size>\r\n<exact-bytes>\r\n`
+
+ending with a zero-length chunk: `0\r\n\r\n`.
+
+Write a typed function `decode_chunked_body(raw: bytes) -> bytes` that:
+- Parses each hex length line (`int(size_hex, 16)`), reads exact byte count, verifies the trailing `\r\n`, and stops at `0\r\n\r\n`.
+- Raises `ValueError` on malformed hex, missing `\r\n`, or truncated chunk payloads.
+- Proves with `pytest` that `b"5\r\nHello\r\n7\r\n, HTTP!\r\n0\r\n\r\n"` decodes cleanly to `b"Hello, HTTP!"`.
+
+<Hint label="Hint — Advance an integer cursor pos through raw">
+  Use <code>crlf = raw.find(b"\r\n", pos)</code> to locate the chunk-size line, parse <code>size = int(raw[pos:crlf], 16)</code>, slice <code>raw[start : start + size]</code>, and verify <code>raw[start + size : start + size + 2] == b"\r\n"</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Optimistic Locking With `If-Match` (`412 Precondition Failed`) <DifficultyBadge level="hard" />
+
+Extend `HttpEngine._handle_put` (or write a standalone `conditional_put` function) to prevent the **lost-update anomaly** when two clerks edit `/rooms/402` simultaneously:
+
+1. If the incoming `PUT` includes an `If-Match` header:
+   - Compute the current stored resource's `ETag` (or `None` if the resource does not yet exist).
+   - If the resource does not exist (and `If-Match` is not `"*"`) **or** the current `ETag` does not match any tag in `If-Match`, refuse the write and return **`412 Precondition Failed`** without mutating state!
+2. If `If-Match` matches (or is absent), apply the `PUT` and return `200`/`201` with the **new** `ETag`.
+3. Prove with `pytest` that Clerk A (`ETag v1`) succeeds (`200 OK`, producing `ETag v2`), and Clerk B retrying with stale `If-Match: v1` receives `412 Precondition Failed` while Clerk A's update stays intact!
+
+<Hint label="Hint — Reuse compute_etag and etag_matches cleanly">
+  Compute <code>current_etag = compute_etag(encode_resource(existing, "application/json"))</code> before mutating <code>self._resources[target]</code>!
+</Hint>
+
+---
+
+### Exercise 6 — Hard Protocol Challenge: RFC 9110 `Accept` Quality-Weight Parser <DifficultyBadge level="hard" />
+
+Clients send prioritized `Accept` headers like:
+
+`Accept: text/plain;q=0.5, application/json;q=0.9, application/xml;q=1.0`
+
+Write a typed function `pick_media_type(accept: str | None, supported: tuple[str, ...]) -> str | None` that:
+1. Parses each comma-separated media range and optional `;q=<float>` weight (default `q = 1.0`, valid range `0.0 <= q <= 1.0`; ignore invalid or `q == 0.0` entries).
+2. Scores each `supported` media type by its **highest matching quality weight**, preferring exact matches (`application/json`) over type wildcards (`application/*`) over global wildcards (`*/*`).
+3. Returns the best supported media type (breaking ties by order in `supported`), or `None` if no supported type has `q > 0.0` (so the caller returns `406 Not Acceptable`).
+4. Verify with `pytest` that given `supported=("text/plain", "application/json")`, header `"text/plain;q=0.5, application/json;q=0.9, application/xml;q=1.0"` selects **`"application/json"`**, while `"application/json;q=0, text/plain;q=0.8"` selects **`"text/plain"`**!
+
+<Hint label="Hint — Track (specificity, q) per candidate rule">
+  Assign specificity <code>2</code> for exact match, <code>1</code> for <code>type/*</code>, and <code>0</code> for <code>*/*</code>. For a given supported type, find the most specific matching rule first and read its <code>q</code> score!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have written and tested your solutions locally, open <a href="/book-03/chapter-02/solutions/"><strong>4. Solutions</strong></a> to compare your protocol parsers and handlers.
+</Callout>

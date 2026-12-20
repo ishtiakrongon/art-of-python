@@ -1,0 +1,134 @@
+---
+title: "Chapter 13: Async I/O, Event Loops & Bounded Concurrency (asyncio)"
+subtitle: "Overlap network I/O on a single cooperative event loop with asyncio.TaskGroup, enforce backpressure with Semaphore and asyncio.timeout, and offload blocking work safely."
+bookId: "book-03"
+chapterId: "B03-C13"
+chapterNumber: 13
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "theory"
+readingTime: "26 min read"
+pythonVersion: "Python 3.14+"
+description: "Master Python 3.14+ asyncio for backend engineers: cooperative event-loop scheduling, structured concurrency via asyncio.TaskGroup, Semaphore backpressure, asyncio.timeout, graceful cancellation, and asyncio.to_thread."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import EventLoopScheduling from '@/components/diagrams/b03-c13/EventLoopScheduling.astro';
+import BoundedSemaphorePool from '@/components/diagrams/b03-c13/BoundedSemaphorePool.astro';
+
+## 13.1 The Opening Tension: Waiting Is Expensive—and Unbounded Concurrency Is Worse
+
+Our hotel backend wants to show guests live room prices compared across five Online Travel Agency (OTA) partners (`KyotoDirect`, `KansaiStay`, `NipponTravel`, `SlowLegacyOTA`, `FlakyPartner`). Each partner HTTP call spends 99% of its wall-clock time **waiting on network sockets**:
+
+- **Sequential synchronous calls:** Five 300 ms partner calls run back-to-back = **1,500 ms** just waiting on idle TCP sockets!
+- **Naive "fire-and-forget" async:** Launching 500 concurrent coroutines at once whenever traffic spikes exhausts file descriptors, saturates partner rate limits, and triggers cascading `503` outages.
+- **Hidden sync call inside `async def`:** Calling synchronous `time.sleep(...)`, `urllib.request.urlopen(...)`, or an un-offloaded `sqlite3` query inside a coroutine **freezes every other concurrent request** sharing that event loop!
+
+Mastering `asyncio` in Python `3.14+` means balancing three invariants simultaneously: **overlap I/O waits**, **cap peak in-flight concurrency**, and **never block the event loop thread**.
+
+---
+
+## 13.2 I/O-Bound vs. CPU-Bound & Single-Threaded Cooperative Scheduling
+
+Before reaching for `async def`, classify the bottleneck:
+
+| Workload | Bottleneck | Best Python `3.14+` Strategy |
+|---|---|---|
+| **I/O-bound** (HTTP APIs, DB sockets, Redis, webhooks) | Waiting on kernel network/disk readiness | `asyncio` event loop + `TaskGroup` + `Semaphore` |
+| **Blocking sync libraries** (`sqlite3`, legacy SDKs) | Blocks the calling OS thread during I/O | `await asyncio.to_thread(fn, *args)` |
+| **CPU-bound** (image resizing, `scrypt` hashing, ML) | Saturates CPU cores executing bytecode | `ProcessPoolExecutor` or `asyncio.to_thread` (offloading C/free-threaded work) |
+
+Unlike OS threads—which the kernel **preemptively** interrupts at arbitrary instructions—an `asyncio` event loop runs on **one OS thread** using **cooperative multitasking**. A coroutine runs uninterrupted until it hits an `await` expression, voluntarily handing control back to the event loop so another ready coroutine can make progress.
+
+<Figure
+  number="13.1"
+  caption="Cooperative coroutines overlap network I/O waits on a single thread; one blocking time.sleep() call stalls the entire thread and starves every sibling task."
+>
+  <EventLoopScheduling />
+</Figure>
+
+### Structured Concurrency With `asyncio.TaskGroup`
+
+Older Python code relied heavily on `asyncio.gather(...)` or detached `asyncio.create_task(...)` calls that could silently leak orphaned background tasks when an exception occurred. Modern Python `3.14+` defaults to **`asyncio.TaskGroup`**:
+
+- Every task created inside `async with asyncio.TaskGroup() as tg:` is **guaranteed to finish (or be cancelled cleanly)** before execution leaves the `async with` block.
+- If any unhandled exception escapes a child task, `TaskGroup` immediately cancels sibling tasks and raises an `ExceptionGroup`—preventing silent task leaks.
+
+<CodeFile
+  src="book-03/ch-13/examples/cooperative_event_loop.py"
+  title="cooperative_event_loop.py"
+  mark={[11, 24, 26, 29]}
+/>
+
+---
+
+## 13.3 Bounded Concurrency, Deadlines & Sync Offloading
+
+Real production aggregators never let `TaskGroup` unleash unbounded parallelism onto external APIs or databases. Pair `TaskGroup` with three standard-library safeguards:
+
+1. **Backpressure with `asyncio.Semaphore(limit)`:** Wrap the external call in `async with sem:`. Even if 50 partner jobs are queued inside `TaskGroup`, at most `limit` coroutines hold active sockets at the same instant.
+2. **Deadlines with `asyncio.timeout(seconds)`:** A hung partner socket should *never* stall an entire checkout page forever. Wrap each call in `async with asyncio.timeout(timeout_s):` and catch `TimeoutError` inside the worker to return a degraded outcome rather than failing sibling partners.
+3. **Sync offloading with `asyncio.to_thread(fn, *args)`:** Python's standard `sqlite3` driver is synchronous C I/O. Running heavy writes inside `await asyncio.to_thread(...)` executes them on a bounded worker thread pool while the event loop continues serving other requests smoothly.
+
+<Figure
+  number="13.2"
+  caption="TaskGroup manages task lifetimes, Semaphore(2) enforces hard backpressure, asyncio.timeout caps tail latency per partner, and asyncio.to_thread keeps synchronous SQLite off the event loop."
+>
+  <BoundedSemaphorePool />
+</Figure>
+
+<CodeFile
+  src="book-03/ch-13/examples/bounded_semaphore_timeout.py"
+  title="bounded_semaphore_timeout.py"
+  mark={[31, 33, 36, 55]}
+/>
+
+<Callout kind="under-the-hood" title="Never Swallow asyncio.CancelledError!">
+  In Python <code>3.14+</code>, <code>asyncio.CancelledError</code> inherits from <code>BaseException</code> (not <code>Exception</code>) specifically so <code>except Exception:</code> does not accidentally trap cancellation. If you ever write a bare <code>except BaseException:</code> or explicitly catch <code>CancelledError</code> to run cleanup, <strong>always re-raise it</strong>—swallowing <code>CancelledError</code> breaks <code>asyncio.timeout</code> and hangs graceful server shutdown!
+</Callout>
+
+---
+
+## 13.4 Debugging Lab: Event-Loop Starvation & Unbounded Task Storms
+
+Both async production outages below look innocent in code review—until traffic hits:
+
+<CodeFile
+  src="book-03/ch-13/examples/errors/blocking_event_loop_bug.py"
+  title="blocking_event_loop_bug.py (Intentional Bugs)"
+  mark={[11, 27, 57]}
+/>
+
+<Callout kind="debugging" title="Two Classic asyncio Production Outages">
+  Running <code>trigger_blocking_loop_bug()</code> and <code>trigger_unbounded_storm_bug()</code> reproduces both failures deterministically:
+  <pre><code>AssertionError: Event loop starved! Blocking time.sleep delayed concurrent heartbeat to 92ms.
+AssertionError: Unbounded task storm! Peak in-flight concurrency hit 12 (safe pool limit was 3).</code></pre>
+  <p><strong>The fixes:</strong> (1) Replace synchronous waits with <code>await asyncio.sleep(...)</code> or offload blocking sync libraries via <code>await asyncio.to_thread(...)</code>. (2) Guard every fan-out worker with <code>async with sem:</code> so peak in-flight concurrency can never exceed your downstream connection pool!</p>
+</Callout>
+
+---
+
+## 13.5 Engineering Judgment: When NOT to Use `asyncio`
+
+<Callout kind="engineering-note" title="Don't Make Everything Async by Reflex">
+  <ul>
+    <li><strong>Simple CRUD over synchronous drivers:</strong> If your service speaks strictly to synchronous SQLite or a synchronous PostgreSQL driver with moderate concurrency, multi-worker WSGI (Gunicorn/uWSGI threads/processes) is simpler and avoids the "colored function" viral spread of <code>async</code>/<code>await</code>.</li>
+    <li><strong>Pure CPU computation:</strong> Adding <code>async def</code> to a tight Python loop or <code>scrypt</code> hash does <em>not</em> make it concurrent—it makes it block the event loop! Use worker threads/processes for CPU-heavy work.</li>
+    <li><strong>Where <code>asyncio</code> shines:</strong> High-fan-out API aggregators, WebSockets/SSE streaming, long-lived HTTP/2 clients, and modern ASGI services (FastAPI + async PostgreSQL drivers in Book IV).</li>
+  </ul>
+</Callout>
+
+---
+
+## 13.6 Chapter Summary & Mastery Check
+
+Check that you can answer these five questions clearly before starting the Guided Project:
+
+1. **Cooperative vs. Preemptive:** Why can one accidental `time.sleep(2)` inside an `async def` handler stall 1,000 healthy concurrent connections?
+2. **Structured Concurrency:** What leak does `asyncio.TaskGroup` prevent compared to scattering raw `asyncio.create_task(...)` calls?
+3. **Backpressure Placement:** Should `async with asyncio.timeout(t):` go *inside* or *outside* `async with sem:`—and how do the two placements differ in what time budget they measure?
+4. **Cancellation Integrity:** Why does catching and suppressing `asyncio.CancelledError` break both `asyncio.timeout` and `TaskGroup` shutdown?
+5. **Sync Libraries:** How do you safely invoke synchronous `sqlite3` writes from inside an `async def` aggregator without blocking sibling coroutines?
+
+Ready to code? Open **2. Guided Project** to build the **Bounded Async Partner Feed Aggregator & Timeout Worker**!

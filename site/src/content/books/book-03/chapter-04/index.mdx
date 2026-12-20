@@ -1,0 +1,179 @@
+---
+title: "Chapter 4: Resource-Oriented REST API Design"
+subtitle: "Model domain nouns as predictable URI hierarchies, distinguish PUT full replacement from RFC 7396 PATCH merge semantics, and enforce state transitions with crisp HTTP status codes."
+bookId: "book-03"
+chapterId: "B03-C04"
+chapterNumber: 4
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "theory"
+readingTime: "24 min read"
+pythonVersion: "Python 3.14+"
+description: "Learn resource-oriented REST API modeling, nested sub-resource URI design, 201 Created + Location, 204 No Content, PUT vs RFC 7396 JSON Merge Patch, 409 Conflict transitions, and JSON representation rules."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import RpcVsRestModeling from '@/components/diagrams/b03-c04/RpcVsRestModeling.astro';
+import PutVsPatchSemantics from '@/components/diagrams/b03-c04/PutVsPatchSemantics.astro';
+
+## 4.1 The Opening Tension: When Every Endpoint Is `POST /doSomething`
+
+Imagine onboarding onto a hotel booking backend whose HTTP endpoints look like this:
+
+- `POST /createRoom`
+- `POST /getRoomById`
+- `POST /updateRoomRate`
+- `POST /changeRoomNotes`
+- `POST /bookRoomForGuest`
+- `POST /cancelUserBooking`
+
+Every single route accepts `POST` and returns `200 OK`—even when a booking fails (`{"ok": false, "msg": "already booked"}`). Within six months, this API hurts every team touching it:
+
+1. **HTTP caches and CDNs are blind:** Because reads use `POST /getRoomById`, proxies cannot cache responses, browsers warn before refreshing, and load balancers cannot safely retry dropped connections.
+2. **Every new feature invents a new verb:** Need to update room status? Someone adds `POST /setRoomMaintenance`, another engineer adds `POST /markRoomUnavailable`, and the surface area doubles every quarter.
+3. **Monitoring tools see 100% green `200 OK`:** When overlapping bookings surge, your HTTP dashboard reports zero `4xx` errors because every domain failure is buried inside a `200` JSON body.
+
+**Resource-oriented REST** flips the design around. Instead of tunneling custom verbs through HTTP, you model your domain as **nouns (resources)** addressed by stable URIs, manipulate them with **standard HTTP methods**, and communicate outcomes through **status codes and headers**.
+
+---
+
+## 4.2 Modeling Domain Nouns & Sub-Resource Hierarchies
+
+In a resource-oriented design, **URIs name things, never actions**. Plural collection nouns identify sets of resources, and path segments express natural ownership:
+
+| Operation | HTTP Method & URI | Success Status | Key Headers / Semantics |
+|---|---|---|---|
+| List rooms | `GET /rooms` | `200 OK` | Safe, cacheable, idempotent |
+| Create a room | `POST /rooms` | `201 Created` | `Location: /rooms/rm-301` |
+| Read one room | `GET /rooms/{id}` | `200 OK` | `404 Not Found` if absent |
+| Replace entire room | `PUT /rooms/{id}` | `200 OK` | Full representation; idempotent |
+| Partially edit room | `PATCH /rooms/{id}` | `200 OK` | RFC 7396 merge patch |
+| Delete a room | `DELETE /rooms/{id}` | `204 No Content` | Empty body (`b""`), `409` if active bookings |
+| Book a specific room | `POST /rooms/{id}/bookings` | `201 Created` | `Location: /rooms/{id}/bookings/{bid}` |
+| List room's bookings | `GET /rooms/{id}/bookings` | `200 OK` | Scoped cleanly to parent room |
+
+Notice the **sub-resource rule**: `/rooms/{room_id}/bookings` works beautifully because a booking belongs to a room in our domain. Keep nesting shallow—**at most two levels deep** (`/parent/{id}/children/{child_id}`). Deeper trees like `/hotels/{h}/floors/{f}/rooms/{r}/bookings/{b}/guests/{g}` couple clients to internal hierarchy changes and become painful to route and cache.
+
+<CodeFile
+  src="book-03/ch-04/examples/rpc_vs_rest_routes.py"
+  title="rpc_vs_rest_routes.py"
+  mark={[23, 24, 25, 26, 27, 28]}
+/>
+
+<Figure
+  number="4.1"
+  caption="Verb-heavy RPC tunnels every action through POST and 200 OK. Resource-oriented REST leverages HTTP methods, noun hierarchies, Location headers, and semantic status codes."
+>
+  <RpcVsRestModeling />
+</Figure>
+
+### Two Essential Status-Code Habits
+
+- **`201 Created` + `Location` header:** Whenever `POST` creates a new resource, return `201 Created` along with `Location: /rooms/rm-301` (or `/rooms/rm-301/bookings/bk-0001`) pointing to the canonical URI of the newly created resource. Clients never have to guess how to construct the resource URL.
+- **`204 No Content` with an empty body:** When `DELETE /rooms/rm-301` succeeds, return `204 No Content` and **zero bytes** in the response body (and no `Content-Type` header). Sending JSON inside a `204` violates RFC 9110 and breaks strict HTTP proxies and clients.
+
+---
+
+## 4.3 `PUT` Full Replacement vs. `PATCH` (RFC 7396 JSON Merge Patch)
+
+One of the costliest mistakes in REST APIs is blurring `PUT` and `PATCH`:
+
+- **`PUT /rooms/{id}` means complete replacement.** The client sends the *entire* target state of the room. Sending the exact same `PUT` twice produces the exact same stored resource (**idempotent**). If a required field like `name` or `floor` is missing, a strict server MUST reject the request with `400 Bad Request` rather than silently overwriting those fields with blanks or zeros!
+- **`PATCH /rooms/{id}` means partial modification.** Under **RFC 7396 (JSON Merge Patch)**, the patch document follows three crystal-clear rules:
+  1. **Present key with non-`null` value:** Set or overwrite that field.
+  2. **Omitted key:** Leave the existing field untouched.
+  3. **Present key with explicit `null` (`None` in Python):** Delete that optional field (or reject with `422` if the field is required!).
+
+<CodeFile
+  src="book-03/ch-04/examples/merge_patch_rfc7396.py"
+  title="merge_patch_rfc7396.py"
+  mark={[16, 17, 19, 21, 22, 24]}
+/>
+
+<Figure
+  number="4.2"
+  caption="A partial body sent to an unguarded PUT wipes omitted fields. RFC 7396 PATCH preserves omitted fields, updates supplied keys, and removes optional keys explicitly set to null."
+>
+  <PutVsPatchSemantics />
+</Figure>
+
+<Callout kind="under-the-hood" title="Why JSON Merge Patch Cannot Patch Individual Array Elements">
+  RFC 7396 treats JSON arrays as atomic values: patching <code>"tags": ["quiet"]</code> replaces the whole <code>tags</code> array rather than appending to it. That simplicity is a feature—it keeps merge semantics predictable and tiny to implement. When you genuinely need surgical array operations (insert at index 2, test-and-swap), use <strong>RFC 6902 JSON Patch</strong> (<code>application/json-patch+json</code>) with explicit <code>op: "add" | "remove" | "replace"</code> instructions.
+</Callout>
+
+---
+
+## 4.4 `409 Conflict` & Consistent JSON Representation Rules
+
+Not every client error is a syntax problem (`400`) or field-format violation (`422`). When a request is **syntactically valid** yet violates the **current state of the resource**, return **`409 Conflict`**:
+
+- Creating `POST /rooms` with an `id` that already exists.
+- Booking `POST /rooms/rm-301/bookings` on dates overlapping an active reservation, or on a room whose status is `"maintenance"`.
+- Transitioning a booking from `"checked_out"` back to `"cancelled"` (invalid state-machine edge).
+- Deleting `DELETE /rooms/rm-301` while active bookings still reference that room.
+
+Equally critical is **representation consistency** across every endpoint in your service:
+
+1. **Timestamps:** Always serialize instants in **ISO-8601 UTC with trailing `Z`** (`"2026-05-01T09:30:00Z"`), and calendar-only dates as `"YYYY-MM-DD"`. Never emit local server timezone offsets or locale-formatted strings like `"05/01/2026"`.
+2. **Money:** Never serialize monetary amounts as IEEE-754 floats (`140.10` suffers binary rounding drift). Use **integer minor units** (whole yen `total_yen: 42000` for JPY, or integer cents `total_cents` for USD/EUR) alongside an explicit ISO-4217 `currency` field (`"JPY"`).
+3. **Opaque string IDs:** Prefix resource IDs (`"rm-301"`, `"bk-0001"`) so logs, support tickets, and foreign keys are immediately recognizable and never overflow 53-bit JavaScript `Number` limits.
+
+<CodeFile
+  src="book-03/ch-04/examples/representation_rules.py"
+  title="representation_rules.py"
+  mark={[23, 24, 29, 30, 31, 32, 34]}
+/>
+
+---
+
+## 4.5 Debugging Lab: The Accidental Field-Wiping `PUT` Bug
+
+Here is a real production incident disguised as a 20-line handler. A backend exposes `PUT /rooms/{id}` using `.get(field, default)` for every attribute. Months later, a frontend engineer builds a "Quick Price Edit" modal and sends `{"nightly_rate_yen": 16000}` to `PUT /rooms/rm-301`, assuming it behaves like `PATCH`:
+
+<CodeFile
+  src="book-03/ch-04/examples/errors/put_wipes_fields_bug.py"
+  title="put_wipes_fields_bug.py (Intentional Bug)"
+  mark={[14, 15, 16, 17, 18, 38]}
+/>
+
+<Callout kind="debugging" title="Live Failure Output">
+  Running <code>trigger_bug()</code> catches the silent data destruction immediately:
+</Callout>
+
+```text frame="terminal"
+AssertionError: PUT silently wiped omitted fields!
+  Got name='', floor=0, notes=None
+```
+
+**Why this bug is so dangerous:** The server returned `200 OK`, no exception fired, and the room's name, floor, and notes vanished from the database!
+
+**The architectural fix:**
+1. Validate that **every required field** is present inside `PUT` handlers—reject incomplete payloads with `400 Bad Request` instead of substituting empty defaults.
+2. Provide a dedicated `PATCH` endpoint implementing RFC 7396 merge semantics for partial edits, and enforce that `null` cannot erase required fields (`422`).
+
+---
+
+## 4.6 Engineering Judgment: When NOT to Force Pure REST
+
+<Callout kind="engineering-note" title="When NOT to Use Resource-Oriented REST">
+  <ul>
+    <li><strong>Complex multi-entity actions:</strong> Not every business workflow maps cleanly to CRUD on a single noun. Operations like "transfer funds between two accounts" or "run nightly billing batch" can be modeled as creating a command resource (<code>POST /transfers</code>) or, for internal service-to-service calls, using typed RPC (gRPC) directly.</li>
+    <li><strong>Deeply nested client-driven graphs:</strong> If mobile screens need 14 different combinations of rooms, reviews, host profiles, and amenities in one round-trip, forcing pure REST causes N+1 round-trips or bloated payloads. Consider tailored BFF endpoints or GraphQL when read-shape flexibility dominates.</li>
+    <li><strong>Never fake REST with <code>POST</code> everything:</strong> If you choose HTTP/JSON REST, commit to real HTTP methods, <code>Location</code> headers, and accurate <code>2xx</code>/<code>4xx</code>/<code>5xx</code> status codes so caches, proxies, and observability tools work out of the box.</li>
+  </ul>
+</Callout>
+
+---
+
+## 4.7 Chapter Summary & Mastery Check
+
+Check your understanding before jumping into the Guided Project:
+
+1. **Nouns vs. Verbs:** How do you redesign `POST /cancelBooking` and `POST /getRoomBookings` into clean resource-oriented REST endpoints?
+2. **`201` vs. `204`:** Which response headers belong on `201 Created`, and why must `204 No Content` carry zero body bytes?
+3. **RFC 7396 Merge Semantics:** In a `PATCH /rooms/rm-301` payload, what is the exact difference between omitting `"notes"` and sending `"notes": null`?
+4. **Status-Code Precision:** When should a hotel API return `400`, `404`, `409`, and `422`?
+5. **Money & Time Invariants:** Why are integer whole-yen/cents and UTC `"Z"` ISO-8601 strings mandatory in public JSON contracts?
+
+Ready to build? Open **2. Guided Project** to implement the **Hotel Rooms & Bookings REST Resource Service**!

@@ -1,0 +1,163 @@
+---
+title: "Chapter 10 Project: Index Tuning Lab & Automated Query Plan Verifier"
+subtitle: "Seed a deterministic 2,000-row hotel dataset, parse EXPLAIN QUERY PLAN outputs into typed assertions, and verify SCAN → SEARCH USING INDEX → USING COVERING INDEX transitions automatically in pytest."
+bookId: "book-03"
+chapterId: "B03-C10"
+chapterNumber: 10
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: build an automated SQLite EXPLAIN QUERY PLAN verifier on a deterministic 2,000-row dataset proving composite, covering, partial, and expression index behavior."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+Performance tuning shouldn't rely on eyeballing wall-clock milliseconds on a noisy laptop. In this Guided Project, you will build the **Index Tuning Lab & Automated Query Plan Verifier** (`index_lab.py`), proving index usage **deterministically** via SQLite's `EXPLAIN QUERY PLAN` right inside `pytest`.
+
+### Engineering & Verification Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Generate a **100% deterministic 2,000-row** in-memory `bookings` dataset (70% `CHECKED_OUT`, 20% `CANCELLED`, 10% `CONFIRMED`) plus 200 `guests` with zero randomness. |
+| **R2** | Build a typed frozen `QueryPlanReport` and `inspect_query_plan(conn, label, sql, params)` distinguishing `uses_full_scan` (`SCAN ...`), `uses_index` (`SEARCH ... USING [COVERING] INDEX`), and `uses_covering_index` (`SEARCH ... USING COVERING INDEX`). |
+| **R3** | Prove the exact transition on the hot query `WHERE status = ? AND check_in_date >= ?`: `SCAN bookings` before indexing → `SEARCH ... USING INDEX` after composite `(status, check_in_date)` → `SEARCH ... USING COVERING INDEX` after upgrading to `(status, check_in_date, room_id, nightly_rate_yen)`. |
+| **R4** | Prove the **leftmost-prefix miss**: querying `SELECT booking_code, nightly_rate_yen FROM bookings WHERE check_in_date >= ?` still produces `SCAN bookings` against `(status, check_in_date)`. |
+| **R5** | Verify both a **partial index** (`WHERE status = 'CONFIRMED'`) and an **expression index** (`LOWER(email)`) transition cleanly to `SEARCH` plans! |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch10_indexes
+cd D:\python-practice\b03_ch10_indexes
+```
+
+Create two files inside `b03_ch10_indexes/`:
+
+```text frame="none"
+b03_ch10_indexes/
+  index_lab.py        # Seed + plan inspector + index suite (Milestones 1 -> 4)
+  test_index_lab.py   # Automated EXPLAIN QUERY PLAN pytest suite
+```
+
+---
+
+## Milestone 1: Deterministic 2,000-Row Dataset Generator
+
+**Goal:** Build a reproducible 2,000-row hotel operations dataset with realistic status skew (only 10% active `CONFIRMED` bookings) so query plans behave identically on every machine (Requirement **R1**).
+
+<CodeFile
+  src="book-03/ch-10/project/m1_seed_dataset.py"
+  title="index_lab.py (Milestone 1)"
+  mark={[8, 22, 54, 68]}
+/>
+
+Run Milestone 1 locally:
+
+```powershell title="PowerShell"
+uv run python index_lab.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+Seeded 2000 bookings (200 CONFIRMED).
+```
+
+---
+
+## Milestone 2: `QueryPlanReport` & `inspect_query_plan`
+
+**Goal:** Wrap `EXPLAIN QUERY PLAN` in a typed Python inspector that separates linear **`SCAN`** plans from logarithmic **`SEARCH`** index plans (Requirement **R2**).
+
+<CodeFile
+  src="book-03/ch-10/project/m2_plan_inspector.py"
+  title="index_lab.py (Milestone 2)"
+  ins={[10, 19, 23, 31, 38]}
+/>
+
+<Callout kind="checkpoint" title="Milestone 2 Checkpoint: Why Checking `SEARCH` Matters">
+  Notice <code>uses_index</code> checks <code>step.startswith("SEARCH ")</code>, NOT merely <code>"INDEX" in step</code>! SQLite can sometimes emit <code>SCAN table USING COVERING INDEX ...</code>—which still reads every single entry in the index in <code>O(n)</code> time! Checking <code>SEARCH</code> guarantees genuine <code>O(log n)</code> B-tree seeking.
+</Callout>
+
+---
+
+## Milestone 3: Composite, Covering, Partial & Expression Indexes
+
+**Goal:** Define the four targeted B-tree indexes matching real hotel operations queries and run `ANALYZE` to refresh planner statistics (Requirements **R3–R5**).
+
+<CodeFile
+  src="book-03/ch-10/project/m3_composite_and_covering.py"
+  title="index_lab.py (Milestone 3)"
+  ins={[13, 17, 21, 26, 30]}
+/>
+
+---
+
+## Milestone 4: Complete Reference (`index_lab.py`)
+
+**Goal:** Assemble the full before/after tuning harness executing all six plan inspections on the 2,000-row dataset.
+
+Replace `index_lab.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-03/ch-10/project/index_lab.py"
+  title="index_lab.py (Complete Reference)"
+  ins={[103, 114, 140, 159, 173, 198]}
+/>
+
+Run the finished tuning lab in PowerShell:
+
+```powershell title="PowerShell"
+uv run python index_lab.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+1. Hot query BEFORE index:
+  SCAN bookings
+2. Hot query AFTER composite index:
+  SEARCH bookings USING INDEX idx_bookings_status_checkin (status=? AND check_in_date>?)
+3. Trailing-only check_in_date (leftmost miss):
+  SCAN bookings
+4. Hot query AFTER covering index:
+  SEARCH bookings USING COVERING INDEX idx_bookings_status_checkin_cover (status=? AND check_in_date>?)
+5. Room arrivals AFTER partial index:
+  SEARCH bookings USING COVERING INDEX idx_bookings_confirmed_room (room_id=?)
+6. LOWER(email) AFTER expression index:
+  SEARCH guests USING COVERING INDEX idx_guests_email_lower (<expr>=?)
+```
+
+Every single transition—from `SCAN` to `SEARCH USING INDEX` to `SEARCH USING COVERING INDEX`, plus the exact leftmost-prefix miss (`SCAN bookings`)—is proven in plain sight!
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Notice how `test_b03_c10.py` locks in query plans as permanent regression tests—if anyone accidentally drops a critical index or breaks sargability in a future refactor, CI catches it immediately:
+
+<CodeFile
+  src="book-03/ch-10/tests/test_b03_c10.py"
+  title="test_index_lab.py (Automated Query-Plan Verification Suite)"
+  mark={[41, 45, 50, 55, 59, 66, 70]}
+/>
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest -v
+uv run ruff check .
+uv run pyright
+```
+
+---
+
+## Independent Extension Challenge
+
+Take `index_lab.py` one step further:
+1. Add a **`USE TEMP B-TREE FOR ORDER BY`** detector property (`uses_temp_sort`) on `QueryPlanReport`, then show how an index on `(status, check_in_date)` eliminates the temporary sort for `WHERE status = 'CONFIRMED' ORDER BY check_in_date ASC`!
+2. Measure actual query execution time with `time.perf_counter()` across `row_count=20_000` rows before and after creating `idx_bookings_status_checkin_cover` and verify the speedup ratio locally.

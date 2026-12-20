@@ -1,0 +1,131 @@
+---
+title: "Chapter 6 Exercises"
+subtitle: "Six exercises spanning OFFSET drift tracing, composite index design, SQL injection bug hunts, HMAC-signed cursors, and bidirectional keyset pagination."
+bookId: "book-03"
+chapterId: "B03-C06"
+chapterNumber: 6
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice tracing OFFSET skip/duplicate bugs, designing composite tie-breaker indexes, fixing SQL sort injection, adding HMAC cursor signing, and implementing backward keyset navigation."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Trace by Hand: What Happens When a Row Is Deleted Under `OFFSET`? <DifficultyBadge level="easy" />
+
+A bookings table sorted `ORDER BY created_at DESC, id DESC` currently holds 5 rows:
+`[bk-5, bk-4, bk-3, bk-2, bk-1]`.
+
+1. Client fetches Page 1 with `LIMIT 2 OFFSET 0` and receives `[bk-5, bk-4]`.
+2. Before Page 2 is requested, `bk-5` is **deleted** from the table.
+3. Client requests Page 2 with `LIMIT 2 OFFSET 2`. Which exact IDs are returned, and **which booking was silently skipped**?
+4. Now repeat Step 3 using our keyset cursor anchored on `bk-4`. Which exact IDs are returned?
+
+<Hint label="Hint — Write down the remaining 4-element list after deletion">
+  After deleting <code>bk-5</code>, index 0 is <code>bk-4</code>, index 1 is <code>bk-3</code>, index 2 is <code>bk-2</code>!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Tie-Breakers & `EXPLAIN QUERY PLAN` <DifficultyBadge level="easy" />
+
+Answer each question concisely in 2–3 sentences:
+
+1. Why is `WHERE created_at < ?` **broken** for keyset pagination even if `created_at` has millisecond precision?
+2. Why does the `limit + 1` lookahead trick eliminate the need for `SELECT COUNT(*)` on infinite-scroll feeds?
+3. If your API supports `sort=-total_yen` and `sort=-created_at`, what exact two SQLite/PostgreSQL indexes should you create so neither sort triggers a full-table temporary sort?
+
+<Hint label="Hint — Match every ORDER BY pair to a composite index">
+  Look at the exact columns appearing in <code>ORDER BY sort_col, id</code>—the index columns must match that exact prefix order!
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Two Dangerous Query-Contract Bugs <DifficultyBadge level="medium" />
+
+Identify **both security/correctness bugs** in this endpoint function and fix them cleanly:
+
+```python title="buggy_query_endpoint.py"
+import sqlite3
+from urllib.parse import parse_qs
+
+
+def buggy_list_bookings(
+    conn: sqlite3.Connection, query_string: str
+) -> list[tuple[object, ...]]:
+    params = parse_qs(query_string)
+    sort_col = params.get("sort", ["created_at"])[0]
+    limit = int(params.get("limit", ["20"])[0])
+    status = params.get("status", ["confirmed"])[0]
+
+    sql = (
+        f"SELECT id, created_at FROM bookings "
+        f"WHERE status = '{status}' "
+        f"ORDER BY {sort_col} DESC LIMIT {limit}"
+    )
+    return conn.execute(sql).fetchall()
+```
+
+<Hint label="Hint 1 — Spot both SQL injection vectors">
+  Neither <code>status</code> nor <code>sort_col</code> is protected—one needs a bind parameter <code>?</code>, and the other needs an allow-list lookup!
+</Hint>
+
+<Hint label="Hint 2 — Check limit and tie-breaking">
+  What happens if a client passes <code>limit=9999999</code> or <code>limit=-1</code>? And what happens when two rows share the same <code>sort_col</code> value?
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Verify Index Usage With `EXPLAIN QUERY PLAN` <DifficultyBadge level="medium" />
+
+Using `BookingQueryEngine` from our Guided Project, write a helper function `explain_plan(conn: sqlite3.Connection, sql: str, params: list[object]) -> list[str]` that runs SQLite's `EXPLAIN QUERY PLAN ...` and returns the human-readable plan strings.
+
+Prove with `pytest` that:
+1. A keyset query sorted by `-created_at` uses `idx_created_id` (`SEARCH bookings USING INDEX idx_created_id`) and does **not** report `USE TEMP B-TREE FOR ORDER BY`.
+2. A keyset query sorted by `total_yen` uses `idx_total_id`.
+
+<Hint label="Hint — SQLite EXPLAIN QUERY PLAN returns (id, parent, notused, detail)">
+  Take <code>row[3]</code> (the <code>detail</code> column) from <code>conn.execute(f"EXPLAIN QUERY PLAN &#123;sql&#125;", params).fetchall()</code>.
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: HMAC-SHA256 Signed Opaque Cursors <DifficultyBadge level="hard" />
+
+Extend `encode_cursor` and `decode_cursor` so every opaque cursor carries an **HMAC-SHA256 signature** using `hmac.new` and `hmac.compare_digest`:
+1. Token format: `<base64url_payload>.<base64url_mac_16bytes>` (truncated to 16 bytes / 128 bits for compact URLs).
+2. `decode_signed_cursor(token, secret=..., expected_field=..., expected_dir=...)` MUST verify the signature using constant-time `hmac.compare_digest` *before* calling `json.loads`!
+3. Prove with `pytest` that flipping even a single character in either the payload or the signature raises `QueryContractError("Invalid cursor signature.")`, while untouched tokens decode cleanly.
+
+<Hint label="Hint — Sign the ASCII base64url payload bytes directly">
+  Computing <code>hmac.new(secret, payload_b64.encode("ascii"), hashlib.sha256).digest()[:16]</code> avoids any canonicalization mismatch between encoding and verification!
+</Hint>
+
+---
+
+### Exercise 6 — Hard Algorithmic Challenge: Backward Keyset Pagination (`prev_cursor`) <DifficultyBadge level="hard" />
+
+Users on an admin console want both **Next Page** and **Previous Page** buttons without reverting to `OFFSET`.
+
+Implement a `query_previous(conn, *, cursor: KeysetCursor, limit: int)` function over our `bookings` table that:
+1. Given a cursor pointing to the **first item** of Page 2 (e.g., `bk-0003` in a `-created_at` descending list `[bk-0005, bk-0004, bk-0003, bk-0001]`), retrieves the `limit` items immediately **before** `bk-0003` (`[bk-0005, bk-0004]`) in the **original descending display order**!
+2. Computes `has_prev: bool` using the `limit + 1` lookahead trick in the reversed direction.
+3. Prove with `pytest` that navigating Page 1 → Page 2 → Previous Page returns the exact original Page 1 items `[bk-0005, bk-0004]` in descending order with `has_prev=False`.
+
+<Hint label="Hint — Flip the SQL comparator AND ORDER BY, then reverse the slice in Python">
+  To walk backward from a <code>DESC</code> list, query <code>WHERE (col &gt; ?) OR (col = ? AND id &gt; ?) ORDER BY col ASC, id ASC LIMIT limit + 1</code>, slice <code>[:limit]</code>, and call <code>items.reverse()</code>!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have written and verified your answers locally, open <a href="/book-03/chapter-06/solutions/"><strong>4. Solutions</strong></a> to compare your traces, SQL plans, HMAC signatures, and backward keyset query.
+</Callout>

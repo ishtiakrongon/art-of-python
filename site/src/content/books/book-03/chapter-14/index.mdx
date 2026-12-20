@@ -1,0 +1,156 @@
+---
+title: "Chapter 14: Caching, Observability, Configuration & Backend Testing"
+subtitle: "Speed up hot reads with bounded TTL+LRU cache-aside, redact 12-factor configuration secrets, correlate structured JSON logs and metrics, and separate /healthz from /readyz."
+bookId: "book-03"
+chapterId: "B03-C14"
+chapterNumber: 14
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "theory"
+readingTime: "26 min read"
+pythonVersion: "Python 3.14+"
+description: "Build observable, configurable, fast Python 3.14+ backends: cache-aside with TTL+LRU OrderedDict, stampede awareness, 12-factor frozen config with secret redaction, JSON logs, latency histograms, health probes, and the backend testing pyramid."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import CacheAsideFlow from '@/components/diagrams/b03-c14/CacheAsideFlow.astro';
+import ObservabilityPillars from '@/components/diagrams/b03-c14/ObservabilityPillars.astro';
+
+## 14.1 The Opening Tension: Fast Until It's Stale, Silent Until It's Down
+
+At 2:00 AM during a flash sale, our hotel room catalog (`GET /v1/rooms/301`) is hit 400 times per second. You add a quick in-memory dictionary cache, and latency drops by 10x. Ten minutes later, three operational disasters unfold at once:
+
+1. **Stale pricing:** Revenue management raises Room `301` from ¥18,500 to ¥21,000, yet guests keep seeing ¥18,500 because the dictionary was never invalidated or expired.
+2. **Unbounded memory leak:** Without a maximum entry cap, caching unique query keys eventually exhausts container RAM and triggers an OOM crash.
+3. **Blind debugging + leaked secrets:** When you open the logs to trace which request got the wrong rate, there is no `X-Request-ID` linking log lines—yet your startup log accidentally dumped `OPS_SIGNING_SECRET` in plaintext!
+
+Fast backends are not merely "code with a `dict`." They combine **bounded cache-aside invariants**, **12-factor typed configuration**, **structured telemetry**, and **layered tests**.
+
+---
+
+## 14.2 Cache-Aside, TTL + Bounded LRU & Stampede Awareness
+
+The workhorse caching pattern in backend engineering is **Cache-Aside (Lazy Loading)**:
+
+1. **Read fast-path:** Check the cache first. On a **hit**, return immediately in `O(1)` without touching SQLite or PostgreSQL.
+2. **Read miss:** Query the database, write the result into the cache with a **TTL (Time-To-Live)**, and return it.
+3. **Explicit write invalidation:** Whenever a room rate updates or deletes, commit to the database **first**, then call `cache.invalidate(room_id)`. Never update the cache *before* the DB transaction commits—otherwise a rollback leaves phantom data in memory!
+
+<Figure
+  number="14.1"
+  caption="Cache-aside keeps SQLite as the single source of truth: hits short-circuit in O(1), misses populate with TTL+LRU bounds, and writes invalidate strictly after commit."
+>
+  <CacheAsideFlow />
+</Figure>
+
+Python's standard `collections.OrderedDict` gives us an **`O(1)` bounded TTL + LRU cache** in 35 lines:
+- `move_to_end(key)` marks recently accessed entries as *most recently used* in `O(1)`.
+- `popitem(last=False)` evicts the *least recently used* entry in `O(1)` whenever `len(store) > max_size`.
+- Checking `self._clock() >= expires_at` with an injectable `time.monotonic` clock prevents wall-clock NTP jumps from corrupting TTLs and makes unit tests instantaneous!
+
+<CodeFile
+  src="book-03/ch-14/examples/cache_aside_lru.py"
+  title="cache_aside_lru.py"
+  mark={[24, 32, 35, 42]}
+/>
+
+<Callout kind="under-the-hood" title="Watch Out for Cache Stampedes (Thundering Herds)">
+  When a super-hot key (like a homepage promo room) expires at the exact same millisecond under 500 concurrent requests, all 500 workers observe a cache miss and hammer the database simultaneously! Mitigations include: (1) adding small random <strong>TTL jitter</strong> (e.g., <code>30s &plusmn; 3s</code>) so keys do not expire in lockstep, (2) <strong>request coalescing (singleflight)</strong> where only one worker queries the DB while concurrent callers await its result, or (3) probabilistic early refresh in high-scale Redis fleets.
+</Callout>
+
+---
+
+## 14.3 12-Factor Typed Configuration & Secret Redaction
+
+The **12-Factor App** methodology states a golden operational rule: **store config in the environment, never hardcoded in source files**, and **fail fast at boot** if a required variable is missing or malformed.
+
+Wrap environment parsing in a `@dataclass(frozen=True)` with `from_env(environ: Mapping[str, str])`:
+- Accepting `environ: Mapping[str, str]` (instead of hardcoding `os.environ` inside every branch) makes unit testing trivial with plain dictionaries!
+- Mark secrets with `field(repr=False)` and override `__repr__` (plus provide a `safe_dict()`) so printing or logging the config **always outputs `'***REDACTED***'`**.
+
+<CodeFile
+  src="book-03/ch-14/examples/typed_config_redaction.py"
+  title="typed_config_redaction.py"
+  mark={[16, 18, 28, 33]}
+/>
+
+---
+
+## 14.4 Structured Telemetry & `/healthz` vs. `/readyz`
+
+When an incident hits at scale, `print("error happened")` is useless. Production backends emit **three orthogonal observability signals** linked by a correlation **`X-Request-ID`**:
+
+1. **Structured JSON Logs:** One valid JSON object per line (`level`, `event`, `request_id`, domain IDs) with an automatic **redaction filter** masking keys like `token`, `password`, `authorization`, and `signing_secret`.
+2. **Metrics (Counters & Latency Histograms):** Counters (`cache_hits_total`, `http_requests_total`) measure throughput and hit ratio; cumulative latency buckets (`le_5.0ms`, `le_20.0ms`, `le_100.0ms`, `le_inf`) reveal p95/p99 tail latency regressions that averages hide!
+3. **Separate Health Probes:**
+   - **`GET /healthz` (Liveness):** Answers *"Is the Python process wedged or deadlocked?"* Must do **zero database I/O**! If `/healthz` queried SQLite/PostgreSQL, a temporary DB hiccup would make Kubernetes kill and restart every healthy app container in a catastrophic restart storm.
+   - **`GET /readyz` (Readiness):** Answers *"Can this instance safely receive live traffic?"* Executes a lightweight `SELECT 1` against the database; on failure returns **`503 Service Unavailable`** so the load balancer drains traffic cleanly until the DB recovers.
+
+<Figure
+  number="14.2"
+  caption="A single X-Request-ID ties together redacted JSON logs, metrics counters/histograms, and clean liveness vs. readiness probes."
+>
+  <ObservabilityPillars />
+</Figure>
+
+<CodeFile
+  src="book-03/ch-14/examples/structured_logging_metrics.py"
+  title="structured_logging_metrics.py"
+  mark={[15, 24, 52, 62]}
+/>
+
+### The Backend Testing Pyramid
+
+A reliable backend test suite balances speed with end-to-end confidence across three tiers:
+
+| Tier | Scope | Dependencies | Speed |
+|---|---|---|---|
+| **1. Unit tests** (base) | `AppConfig`, `TtlLruCache`, `AuthorizationPolicy`, pure domain logic | Fake clocks, in-memory dicts | `< 1 ms` each |
+| **2. Integration / Repo tests** (middle) | SQLite migrations, `BEGIN IMMEDIATE` overlap locks, cache-aside invalidation | Real `:memory:` SQLite | `1–5 ms` each |
+| **3. HTTP Contract tests** (top) | Full WSGI request → auth → validation → RFC 9457 JSON response → headers | In-process WSGI dispatch (no OS ports!) | `2–10 ms` each |
+
+---
+
+## 14.5 Debugging Lab: Stale Cache & Leaked Secrets
+
+Examine both operational bugs below—neither raises a Python exception, yet both cause real production incidents:
+
+<CodeFile
+  src="book-03/ch-14/examples/errors/stale_cache_and_secret_leak_bug.py"
+  title="stale_cache_and_secret_leak_bug.py (Intentional Bugs)"
+  mark={[33, 34, 53, 54]}
+/>
+
+<Callout kind="debugging" title="Silent Data Staleness & Credential Exposure">
+  Running <code>trigger_stale_cache_bug()</code> and <code>trigger_secret_leak_bug()</code> catches both defects immediately:
+  <pre><code>AssertionError: Stale cache served! DB has 24000 but caller received 18000.
+AssertionError: Secret leaked to logs! signing_secret appeared verbatim in structured log output.</code></pre>
+  <p><strong>The fixes:</strong> (1) Always invalidate cached keys right after the DB commit succeeds (and bound staleness with a sensible TTL). (2) Funnel all log emission through a centralized formatter that strips sensitive keys and pass <code>config.safe_dict()</code> instead of raw environment mappings.</p>
+</Callout>
+
+---
+
+## 14.6 Engineering Judgment: When NOT to Add an Application Cache
+
+<Callout kind="engineering-note" title="Don't Cache What an Index Already Solves">
+  <ul>
+    <li><strong>Profile SQLite/PostgreSQL first:</strong> A missing B-tree index turns a 0.2 ms lookup into a 200 ms table scan. Adding a cache on top of an unindexed table hides the root cause while adding invalidation complexity!</li>
+    <li><strong>Skip caching write-heavy or strictly linearizable balances:</strong> Never serve account balances, seat locks, or booking overlap checks from a stale cache—those invariants belong inside a database transaction (Chapter 10 &amp; Chapter 15).</li>
+    <li><strong>Local in-process cache across multiple workers:</strong> Remember that an in-process <code>TtlLruCache</code> lives inside <em>one</em> Python process. When you scale to 4 WSGI/Uvicorn workers, updating Room 301 on Worker A will not invalidate Worker B's local cache—either keep TTLs short for mostly-static catalog data or graduate to a shared <strong>Redis</strong> cache in Book IV!</li>
+  </ul>
+</Callout>
+
+---
+
+## 14.7 Chapter Summary & Mastery Check
+
+Verify you can answer these five questions before building the Guided Project:
+
+1. **Order of Operations:** Why should a write path commit to SQLite *before* calling `cache.invalidate(key)` rather than updating the cache first?
+2. **Monotonic Clock:** Why does `TtlLruCache` default to `time.monotonic` instead of `time.time` for measuring TTL expiration?
+3. **Liveness vs. Readiness:** Why can querying the database inside `/healthz` turn a brief 5-second database failover into a 10-minute cluster-wide outage?
+4. **Why Histograms Beat Averages:** If 99 requests finish in 2 ms and 1 request hangs for 2,000 ms, what is the average latency (~22 ms) vs. what a latency histogram reveals?
+5. **12-Factor Secret Hygiene:** How does `AppConfig` prevent accidental credential leakage during crash dumps or startup logging?
+
+Ready to code? Open **2. Guided Project** to build the **Instrumented Cache-Aside Layer, Telemetry & Health Probes**!

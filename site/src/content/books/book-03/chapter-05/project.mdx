@@ -1,0 +1,164 @@
+---
+title: "Chapter 5 Project: Typed Boundary Validator & RFC 9457 Problem Details Engine"
+subtitle: "Build a strict multi-error schema validator, a unified RFC 9457 application/problem+json error mapper with sanitized 500 correlation IDs, and a /v1 -> /v2 Deprecation/Sunset lifecycle."
+bookId: "book-03"
+chapterId: "B03-C05"
+chapterNumber: 5
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: implement a strict trust-boundary validator rejecting bool-as-int traps, RFC 9457 Problem Details responses, opaque 500 correlation IDs, and versioned Deprecation/Sunset headers."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Typed Boundary Validator & RFC 9457 Problem Details Engine** (`api_contract.py`), a zero-dependency Python 3.14+ WSGI contract layer for Sakura Inn's versioned booking API (`/v1/bookings` and `/v2/bookings`).
+
+### Functional & Contract Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Implement a strict boundary validator (`validate_booking_payload`) returning a frozen `CreateBookingCommand` that rejects `bool`-as-`int` and string-as-`int` inputs, validates ISO `YYYY-MM-DD` dates + range ordering, and collects **all** `FieldIssue` errors in one pass. |
+| **R2** | Map every failure mode (`400` malformed JSON, `422` validation with `errors[]`, `404` unknown route/room, `409` domain capacity conflict, `500` unexpected crash) to **RFC 9457 `application/problem+json`** with `type`, `title`, `status`, `detail`, and `instance`. |
+| **R3** | Never expose Python tracebacks or internal exception messages on `500`: log the internal error privately tagged with an opaque `error_id` and return only that `error_id` in the RFC 9457 payload. |
+| **R4** | Support `/v1/bookings` (deprecated: emits `Deprecation: true`, `Sunset`, and `Link: </v2/bookings>; rel="successor-version"` while preserving the legacy v1 JSON fields) alongside `/v2/bookings` (additive `currency`, `loyalty_tier`, `discount_yen`). |
+| **R5** | Expose a stdlib WSGI interface and deterministic `call_wsgi` harness verified by automated `pytest` tests. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch05_api_contract
+cd D:\python-practice\b03_ch05_api_contract
+```
+
+Create two files inside `b03_ch05_api_contract/`:
+
+```text frame="none"
+b03_ch05_api_contract/
+  api_contract.py        # Evolving implementation (Milestones 1 -> 4)
+  test_api_contract.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Multi-Error Strict Field Validator
+
+**Goal:** Build `FieldIssue`, `CreateBookingCommand`, and `validate_create_booking` rejecting `bool` values passed for `guests` while collecting every invalid field in one pass (Requirement **R1**).
+
+<CodeFile
+  src="book-03/ch-05/project/m1_field_validator.py"
+  title="api_contract.py (Milestone 1)"
+  mark={[11, 25, 45, 73, 147]}
+/>
+
+Run it in PowerShell:
+
+```powershell title="PowerShell"
+uv run python api_contract.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+Collected 4 validation issues:
+  - room_id [required]: Must be a non-empty room ID string.
+  - guest_name [too_short]: Must be a string of at least 2 characters.
+  - guests [invalid_type]: Must be an integer (booleans and strings rejected).
+  - check_out [invalid_range]: check_out must be strictly after check_in.
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice that all four broken fields were reported together in one response—and <code>guests=True</code> was caught immediately as <code>invalid_type</code> instead of slipping in as <code>1</code> guest!
+</Callout>
+
+---
+
+## Milestone 2: RFC 9457 Problem Details Mapper
+
+**Goal:** Translate schema errors, domain conflicts, missing resources, and unexpected runtime exceptions into consistent `application/problem+json` envelopes with zero leaked tracebacks (Requirements **R2–R3**).
+
+<CodeFile
+  src="book-03/ch-05/project/m2_problem_details.py"
+  title="api_contract.py (Milestone 2)"
+  ins={[42, 62, 67, 100, 107, 110]}
+/>
+
+Look closely at the fallback branch in `map_exception_to_problem`: any unknown `Exception` receives a fresh opaque `error_id` (`err-...`) and a generic `detail` string—internal exception strings never reach the client.
+
+---
+
+## Milestone 3: `/v1` Deprecation & Sunset Headers With Additive `/v2`
+
+**Goal:** Model version lifecycles declaratively so deprecated routes automatically attach `Deprecation`, `Sunset`, and `Link` headers while preserving legacy v1 response shapes (Requirement **R4**).
+
+<CodeFile
+  src="book-03/ch-05/project/m3_version_deprecation.py"
+  title="api_contract.py (Milestone 3)"
+  ins={[10, 16, 20, 41]}
+/>
+
+---
+
+## Milestone 4: Complete Reference (`api_contract.py`)
+
+**Goal:** Wire the strict validator, RFC 9457 exception boundary, room-capacity domain check, and `/v1`/`/v2` WSGI routing into `ContractBookingApp` (Requirement **R5**).
+
+<CodeFile
+  src="book-03/ch-05/project/api_contract.py"
+  title="api_contract.py (Complete Reference)"
+  ins={[102, 218, 248, 272, 335, 427]}
+/>
+
+Run the completed engine demo in PowerShell:
+
+```powershell title="PowerShell"
+uv run python api_contract.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+POST /v1/bookings -> 201 Created | Deprecation=true | Sunset=Wed, 31 Dec 2026 23:59:59 GMT
+Invalid POST /v2/bookings -> 422 Unprocessable Content | Content-Type=application/problem+json; charset=utf-8
+  title='Validation Failed' | issues=3
+Over-capacity POST -> 409 Conflict | detail=Room 'rm-301' allows at most 2 guest(s), but 4 requested.
+Crash GET -> 500 Internal Server Error | error_id=err-2026demo01
+```
+
+Every single contract requirement is live and verifiable: deprecated `/v1` advertises its Sunset date, `guests=True` yields an RFC 9457 `422` listing all 3 issues, over-capacity triggers a `409` domain conflict, and `/v2/internal-crash` emits a sanitized `500` with `err-2026demo01`.
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Save and run the automated test suite:
+
+<CodeFile
+  src="book-03/ch-05/tests/test_b03_c05.py"
+  title="test_b03_c05.py"
+  mark={[45, 72, 111, 169]}
+/>
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest -v
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Why Every Error Still Carries Version Headers">
+  Notice in <code>ContractBookingApp.handle_request</code> that even <code>400</code>, <code>409</code>, <code>422</code>, and <code>500</code> responses on <code>/v1/...</code> include <code>Deprecation</code> and <code>Sunset</code> headers. Monitoring proxies and client SDKs can detect deprecated traffic on every response, not just <code>2xx</code> successes.
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Take `api_contract.py` further on your own:
+1. Add a **strict unknown-field warning header** (`X-Ignored-Fields: promo_code`) when a client sends unrecognized top-level JSON keys—helping developers spot typos like `guset_name` without breaking forward compatibility.
+2. Add a **`410 Gone`** sunset enforcement mode on `VersionLifecycle` that automatically returns RFC 9457 `410 Gone` once an injectable UTC clock passes the configured `sunset_at` timestamp!

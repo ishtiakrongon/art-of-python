@@ -1,0 +1,71 @@
+---
+---
+<svg viewBox="0 0 880 278" width="880" height="278" role="img" aria-labelledby="b03-c05-f1-title b03-c05-f1-desc">
+  <title id="b03-c05-f1-title">Trust-Boundary Validation Pipeline to RFC 9457 Problem Details</title>
+  <desc id="b03-c05-f1-desc">Shows untrusted JSON flowing through strict schema validation into a typed command, domain invariant checks, and finally mapping any failure into an RFC 9457 application/problem+json response.</desc>
+  <defs>
+    <marker id="b03-c05-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b03-c05-f1-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- Step 1: Untrusted JSON -->
+  <rect x="14" y="28" width="144" height="90" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.6" />
+  <text x="86" y="54" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-rose)">1. Untrusted Wire</text>
+  <text x="86" y="76" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">raw UTF-8 bytes</text>
+  <text x="86" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-muted)">guests: true ?!</text>
+
+  <line x1="158" y1="73" x2="188" y2="73" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c05-f1-arr)" />
+
+  <!-- Step 2: Schema Validator -->
+  <rect x="194" y="28" width="164" height="90" rx="10" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="276" y="54" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-amber)">2. Schema Validator</text>
+  <text x="276" y="76" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">reject bool-as-int</text>
+  <text x="276" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-muted)">collect ALL issues</text>
+
+  <line x1="358" y1="73" x2="388" y2="73" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c05-f1-arr)" />
+
+  <!-- Step 3: Typed Command -->
+  <rect x="394" y="28" width="164" height="90" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="476" y="54" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-accent)">3. Typed Command</text>
+  <text x="476" y="76" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">CreateBookingCommand</text>
+  <text x="476" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-muted)">frozen dataclass</text>
+
+  <line x1="558" y1="73" x2="588" y2="73" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c05-f1-arr)" />
+
+  <!-- Step 4: Domain Invariants -->
+  <rect x="594" y="28" width="152" height="90" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="670" y="54" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-emerald)">4. Domain Rules</text>
+  <text x="670" y="76" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">room exists?</text>
+  <text x="670" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-muted)">guests &le; capacity?</text>
+
+  <line x1="746" y1="73" x2="774" y2="73" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c05-f1-arr)" />
+
+  <!-- Step 5: 201 OK -->
+  <rect x="780" y="38" width="86" height="70" rx="10" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="823" y="68" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="800" fill="var(--svg-emerald)">201</text>
+  <text x="823" y="88" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-muted)">Created</text>
+
+  <!-- Failure lines dropping down to RFC 9457 Mapper -->
+  <line x1="86" y1="118" x2="86" y2="162" stroke="var(--svg-rose)" stroke-width="1.6" marker-end="url(#b03-c05-f1-rose)" />
+  <text x="98" y="145" text-anchor="start" font-family="var(--font-mono)" font-size="9.5" font-weight="600" fill="var(--svg-rose)">400 JSON</text>
+
+  <line x1="276" y1="118" x2="276" y2="162" stroke="var(--svg-rose)" stroke-width="1.6" marker-end="url(#b03-c05-f1-rose)" />
+  <text x="288" y="145" text-anchor="start" font-family="var(--font-mono)" font-size="9.5" font-weight="600" fill="var(--svg-rose)">422 errors[]</text>
+
+  <line x1="670" y1="118" x2="670" y2="162" stroke="var(--svg-rose)" stroke-width="1.6" marker-end="url(#b03-c05-f1-rose)" />
+  <text x="682" y="145" text-anchor="start" font-family="var(--font-mono)" font-size="9.5" font-weight="600" fill="var(--svg-rose)">404 / 409 / 500</text>
+
+  <!-- Bottom RFC 9457 Mapper Bar -->
+  <rect x="44" y="168" width="792" height="76" rx="12" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <text x="440" y="194" text-anchor="middle" font-family="var(--font-display)" font-size="11.8" font-weight="800" fill="var(--svg-violet)">RFC 9457 Problem Details Mapper (Content-Type: application/problem+json)</text>
+  <text x="440" y="216" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">&#123; "type", "title", "status", "detail", "instance", "errors": [...], "error_id": "err-..." &#125;</text>
+  <text x="440" y="234" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-muted)">Zero leaked tracebacks — internal exceptions log privately under an opaque correlation error_id.</text>
+
+  <text x="440" y="266" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Validate untrusted data once at the trust boundary so domain logic receives strictly typed commands.
+  </text>
+</svg>

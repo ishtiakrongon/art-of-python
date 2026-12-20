@@ -35,4 +35,9 @@
 - [x] Run full verification (`scripts/verify.py` → `337` `<CodeFile>` refs, `325` Ruff-formatted files, `0` Pyright errors, `374` passing `pytest` tests), Astro 7 static build (`165` pages), Pagefind index (`21,004` words), and live Browser Visual QA audit (Light/Dark, desktop + `780×900` split-screen)
 
 ### Phase 6 — Book III (*Backend Engineering Fundamentals*)
-- [ ] Plan and author Book III (15 chapters covering TCP/HTTP, REST, SQL & indexes, ACID transactions, security, and async I/O)
+- [x] Wire Book III catalog metadata (`site/src/data/books.ts`), Editorial Violet (`tone-violet`) homepage slice, `/book-03/` routes, Preface, and `/exercises/` filter pill (`56` total exercise sets)
+- [x] Author all 15 chapters (Parts I–IV) across 4 parallel waves: 61 MDX manuscripts, 32 theme-aware SVG diagrams, 133 verified Python `3.14+` stdlib files (SQLite + PostgreSQL parity, WSGI, REST/RFC 9457, keyset pagination, idempotency, B-tree indexes, ACID/migrations, `scrypt`/HMAC auth, `asyncio`, and `ops_service/` capstone), and 76 new `pytest` tests
+- [x] Run full verification (`scripts/verify.py` → `467` `<CodeFile>` refs, `458` Ruff-formatted files, `0` Pyright errors, `450` passing `pytest` tests), Astro 7 static build (`228` pages), Pagefind index (`227` pages / `29,642` words), and live Browser Visual QA
+
+### Phase 7 — Book IV (*The Art of FastAPI*)
+- [ ] Plan and author Book IV (16 chapters covering Pydantic v2, SQLAlchemy 2.x, Alembic, auth, Docker, and regression testing)

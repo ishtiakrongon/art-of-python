@@ -1,0 +1,68 @@
+---
+---
+<svg viewBox="0 0 860 300" width="860" height="300" role="img" aria-labelledby="b03-c12-f1-title b03-c12-f1-desc">
+  <title id="b03-c12-f1-title">Authentication vs Authorization Trust Boundary Pipeline</title>
+  <desc id="b03-c12-f1-desc">Shows an incoming HTTP request passing through Authentication (AuthN: signature, expiry, and revocation check returning 401 on failure), then Authorization (AuthZ: RBAC role matrix and resource ownership check preventing IDOR and returning 403 on failure), before reaching the booking handler.</desc>
+  <defs>
+    <marker id="b03-c12-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b03-c12-f1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b03-c12-f1-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- Step 1: Incoming Request -->
+  <rect x="14" y="48" width="166" height="106" rx="10" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="97" y="74" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">HTTP Request</text>
+  <text x="97" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-accent)">DELETE /bookings/102</text>
+  <text x="97" y="118" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-muted)">Authorization:</text>
+  <text x="97" y="135" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-muted)">Bearer eyJ...</text>
+
+  <line x1="180" y1="101" x2="216" y2="101" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c12-f1-arr)" />
+
+  <!-- Step 2: AuthN Gate -->
+  <rect x="224" y="34" width="212" height="134" rx="12" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="330" y="58" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">1. AuthN — Who Are You?</text>
+  <text x="330" y="82" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">HMAC-SHA256 signature</text>
+  <text x="330" y="102" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">hmac.compare_digest()</text>
+  <text x="330" y="122" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">now &lt; exp &amp; not revoked</text>
+  <text x="330" y="148" text-anchor="middle" font-family="var(--font-body)" font-size="10" font-weight="700" fill="var(--svg-accent)">Outputs verified TokenClaims</text>
+
+  <!-- AuthN Reject Arrow -->
+  <line x1="330" y1="168" x2="330" y2="206" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#b03-c12-f1-rose)" />
+  <rect x="234" y="212" width="192" height="48" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5" />
+  <text x="330" y="233" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="800" fill="var(--svg-rose)">401 Unauthorized</text>
+  <text x="330" y="250" text-anchor="middle" font-family="var(--font-body)" font-size="9.8" fill="var(--svg-muted)">Bad sig, expired, or revoked</text>
+
+  <line x1="436" y1="101" x2="472" y2="101" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c12-f1-arr)" />
+
+  <!-- Step 3: AuthZ Gate -->
+  <rect x="480" y="34" width="212" height="134" rx="12" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <text x="586" y="58" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-violet)">2. AuthZ — Allowed?</text>
+  <text x="586" y="82" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">RBAC: action in role_caps</text>
+  <text x="586" y="102" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">Ownership (anti-IDOR):</text>
+  <text x="586" y="122" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-violet)">booking.owner == sub</text>
+  <text x="586" y="148" text-anchor="middle" font-family="var(--font-body)" font-size="10" font-weight="700" fill="var(--svg-violet)">Enforced per-resource</text>
+
+  <!-- AuthZ Reject Arrow -->
+  <line x1="586" y1="168" x2="586" y2="206" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#b03-c12-f1-rose)" />
+  <rect x="490" y="212" width="192" height="48" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5" />
+  <text x="586" y="233" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="800" fill="var(--svg-rose)">403 Forbidden</text>
+  <text x="586" y="250" text-anchor="middle" font-family="var(--font-body)" font-size="9.8" fill="var(--svg-muted)">Wrong role or not owner</text>
+
+  <line x1="692" y1="101" x2="724" y2="101" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b03-c12-f1-em)" />
+
+  <!-- Step 4: Handler -->
+  <rect x="732" y="54" width="114" height="94" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="789" y="84" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">Handler</text>
+  <text x="789" y="106" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">cancel_booking</text>
+  <text x="789" y="128" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-emerald)">200 OK</text>
+
+  <text x="430" y="286" text-anchor="middle" font-family="var(--font-body)" font-size="11" font-weight="600" fill="var(--svg-muted)">
+    Authentication proves identity (401 on failure); Authorization enforces role + object ownership (403 on failure).
+  </text>
+</svg>

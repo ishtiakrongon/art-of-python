@@ -1,0 +1,127 @@
+---
+title: "Chapter 10 Exercises"
+subtitle: "Six exercises covering EXPLAIN QUERY PLAN reading, leftmost-prefix selection, sargable query rewrites, eliminating temp B-tree sorts, redundant index audits, and PostgreSQL INCLUDE indexes."
+bookId: "book-03"
+chapterId: "B03-C10"
+chapterNumber: 10
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice designing composite and partial indexes, rewriting non-sargable predicates, eliminating USE TEMP B-TREE sorts, auditing over-indexed tables, and porting covering indexes to PostgreSQL."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally before opening the Solutions tab.
+
+---
+
+### Exercise 1 — Leftmost-Prefix Quiz: Which Queries Hit the Index? <DifficultyBadge level="easy" />
+
+A `bookings` table has one composite index:
+```sql
+CREATE INDEX idx_room_status_date ON bookings (room_id, status, check_in_date);
+```
+
+For each `WHERE` clause below, state whether the B-tree can seek cleanly (**HIT**), partially use a prefix (**PARTIAL HIT**), or **MISS** (ignoring skip-scan):
+1. `WHERE room_id = 12 AND status = 'CONFIRMED' AND check_in_date >= '2026-06-01'`
+2. `WHERE room_id = 12 AND check_in_date >= '2026-06-01'`
+3. `WHERE status = 'CONFIRMED' AND check_in_date >= '2026-06-01'`
+4. `WHERE room_id = 12`
+
+<Hint label="Hint — Walk left to right and stop at the first gap or range">
+  A composite B-tree can seek on consecutive leading columns starting from <code>room_id</code>. A missing middle column stops exact seeking on anything to its right!
+</Hint>
+
+---
+
+### Exercise 2 — Sargable Rewrites: Un-Defeating B-Tree Indexes <DifficultyBadge level="easy" />
+
+Each predicate below silently defeats an existing B-tree index on its column. Rewrite every single one into an **equivalent sargable predicate** that enables `SEARCH ... USING INDEX`:
+1. `WHERE substr(check_in_date, 1, 7) = '2026-09'`
+2. `WHERE nightly_rate_yen + 2000 >= 25000`
+3. `WHERE booking_code LIKE '%2026-00500'` (Bonus: contrast with `LIKE 'BK-2026-%'`!)
+
+<Hint label="Hint — Keep the bare column alone on one side of the operator">
+  Move arithmetic to the constant side (<code>nightly_rate_yen &gt;= 23000</code>), and replace date string slicing with half-open range bounds <code>&gt;= '2026-09-01' AND &lt; '2026-10-01'</code>!
+</Hint>
+
+---
+
+### Exercise 3 — Index Audit: Pruning Redundant & Wasteful Indexes <DifficultyBadge level="medium" />
+
+A junior developer added five indexes to `bookings` "just to be safe":
+```sql
+CREATE UNIQUE INDEX uq_booking_code ON bookings (booking_code);
+CREATE INDEX idx_1 ON bookings (booking_code);
+CREATE INDEX idx_2 ON bookings (status);
+CREATE INDEX idx_3 ON bookings (status, check_in_date);
+CREATE INDEX idx_4 ON bookings (status, check_in_date, room_id);
+```
+
+1. Identify **which three indexes are 100% redundant** and can be dropped immediately with zero loss in read performance!
+2. Explain the exact **write-amplification** benefit of dropping those three indexes.
+
+<Hint label="Hint — Check leftmost prefixes and UNIQUE duplicates">
+  Does <code>idx_4 (status, check_in_date, room_id)</code> already cover every leftmost prefix of <code>idx_2</code> and <code>idx_3</code>? And doesn't <code>uq_booking_code</code> already build a B-tree?
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Eliminating `USE TEMP B-TREE FOR ORDER BY` <DifficultyBadge level="medium" />
+
+Run `EXPLAIN QUERY PLAN` on the 2,000-row dataset from `index_lab.py` for:
+```sql
+SELECT booking_code, check_in_date
+FROM bookings
+WHERE room_id = ?
+ORDER BY check_in_date DESC
+LIMIT 10;
+```
+
+1. Observe `SCAN bookings` and `USE TEMP B-TREE FOR ORDER BY` before indexing.
+2. Add a single **covering composite index** that satisfies `WHERE room_id = ?`, returns rows already ordered by `check_in_date DESC` (eliminating `USE TEMP B-TREE FOR ORDER BY` completely!), and covers `booking_code`.
+3. Write a `pytest` assertion proving `"USE TEMP B-TREE"` is absent and `"USING COVERING INDEX"` is present!
+
+<Hint label="Hint — B-tree leaves can be scanned backward or indexed DESC">
+  Index <code>(room_id, check_in_date DESC, booking_code)</code> so the engine seeks straight to <code>room_id = ?</code> and reads the top 10 already-sorted leaf entries in <code>O(log n + 10)</code>!
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Keyset Cursor Pagination Powered by a Composite Index <DifficultyBadge level="hard" />
+
+Recall **Keyset Cursor Pagination** from Part II (Chapter 6): `OFFSET 100000 LIMIT 20` forces the database to walk and discard 100,000 rows on every deep page.
+
+Using the 2,000-row `bookings` table from `index_lab.py`:
+1. Create a composite index on `(check_in_date, id)`.
+2. Write a typed function `fetch_bookings_page(conn, after_date: str | None, after_id: int | None, limit: int = 20)` using a row-value comparison **`WHERE (check_in_date, id) > (?, ?) ORDER BY check_in_date, id LIMIT ?`** (or initial page when `after_date is None`).
+3. Verify via `EXPLAIN QUERY PLAN` and `pytest` that:
+   - Deep page 50 uses `SEARCH bookings USING INDEX` (never `SCAN` and never `USE TEMP B-TREE`), AND
+   - Walking page by page collects all `2,000` unique bookings with zero duplicates and zero skipped rows!
+
+<Hint label="Hint — SQLite supports tuple comparisons (check_in_date, id) > (?, ?)">
+  Modern SQLite (3.15+) and PostgreSQL both support row-value syntax <code>WHERE (check_in_date, id) &gt; (?, ?)</code> directly against composite index <code>(check_in_date, id)</code>!
+</Hint>
+
+---
+
+### Exercise 6 — Production Tuning: PostgreSQL `INCLUDE` Covering Index & `CONCURRENTLY` Rollout <DifficultyBadge level="hard" />
+
+You are deploying our Chapter 10 indexes to a live 50-million-row PostgreSQL 16 `bookings` table handling 400 writes/second.
+
+1. Write the exact **PostgreSQL** `CREATE INDEX` statement for the hot query `SELECT room_id, nightly_rate_yen FROM bookings WHERE status = 'CONFIRMED' AND check_in_date >= $1` combining **partial filtering**, **non-key `INCLUDE` covering columns**, and **zero-downtime `CONCURRENTLY`**.
+2. Explain **why** putting `room_id, nightly_rate_yen` inside `INCLUDE (...)` instead of the main key tuple is superior in PostgreSQL, and **why** omitting `CONCURRENTLY` causes an outage on a live table!
+
+<Hint label="Hint — Think about branch-page fanout and ShareLock blocking writes">
+  Regular <code>CREATE INDEX</code> holds a <code>SHARE</code> lock in PostgreSQL, blocking all <code>INSERT</code>/<code>UPDATE</code>/<code>DELETE</code> statements until the entire 50M-row build finishes! And <code>INCLUDE</code> columns stay exclusively in leaf pages, keeping upper B-tree branch pages compact.
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare Your Index Plans?">
+  Open <a href="/book-03/chapter-10/solutions/"><strong>4. Solutions</strong></a> to review all six worked answers and SQLite/PostgreSQL plans.
+</Callout>

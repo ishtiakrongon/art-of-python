@@ -1,0 +1,70 @@
+---
+---
+<svg viewBox="0 0 860 310" width="860" height="310" role="img" aria-labelledby="b03-c14-f1-title b03-c14-f1-desc">
+  <title id="b03-c14-f1-title">Cache-Aside Read Fast-Path, Miss Population, and Post-Commit Write Invalidation</title>
+  <desc id="b03-c14-f1-desc">Top lane shows READ checking TTL+LRU cache first: hit returns immediately, miss queries SQLite and populates cache. Bottom lane shows WRITE committing to SQLite first and only then invalidating the cached key so rollbacks never corrupt cache.</desc>
+  <defs>
+    <marker id="b03-c14-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b03-c14-f1-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b03-c14-f1-amb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)" />
+    </marker>
+  </defs>
+
+  <!-- READ LANE -->
+  <rect x="14" y="14" width="832" height="142" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="32" y="38" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">READ PATH — Cache-Aside (GET /v1/rooms/301)</text>
+
+  <rect x="30" y="54" width="142" height="78" rx="9" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="101" y="84" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-ink)">Service</text>
+  <text x="101" y="106" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-accent)">get_room("301")</text>
+
+  <line x1="172" y1="93" x2="212" y2="93" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c14-f1-arr)" />
+
+  <rect x="220" y="50" width="184" height="86" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="312" y="74" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-emerald)">TTL + LRU Cache</text>
+  <text x="312" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">OrderedDict[room_id]</text>
+  <text x="312" y="118" text-anchor="middle" font-family="var(--font-mono)" font-size="9.4" font-weight="700" fill="var(--svg-emerald)">HIT → Fast return O(1)</text>
+
+  <line x1="404" y1="93" x2="472" y2="93" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#b03-c14-f1-amb)" />
+  <text x="438" y="84" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" font-weight="700" fill="var(--svg-amber)">MISS</text>
+
+  <rect x="480" y="54" width="154" height="78" rx="9" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.5" />
+  <text x="557" y="82" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-violet)">SQLite DB</text>
+  <text x="557" y="104" text-anchor="middle" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-ink)">SELECT ... WHERE</text>
+
+  <line x1="634" y1="93" x2="672" y2="93" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b03-c14-f1-em)" />
+
+  <rect x="680" y="54" width="150" height="78" rx="9" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5" />
+  <text x="755" y="80" text-anchor="middle" font-family="var(--font-display)" font-size="10.8" font-weight="800" fill="var(--svg-accent)">Populate Cache</text>
+  <text x="755" y="100" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-ink)">cache.set(id, row)</text>
+  <text x="755" y="118" text-anchor="middle" font-family="var(--font-mono)" font-size="9" fill="var(--svg-muted)">evict LRU if full</text>
+
+  <!-- WRITE LANE -->
+  <rect x="14" y="170" width="832" height="106" rx="12" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="32" y="194" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-amber)">WRITE PATH — Commit First, Invalidate Second (PATCH /v1/rooms/301)</text>
+
+  <rect x="30" y="208" width="184" height="54" rx="8" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="122" y="232" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-ink)">1. upsert_room("301")</text>
+  <text x="122" y="250" text-anchor="middle" font-family="var(--font-body)" font-size="9.4" fill="var(--svg-muted)">rate_yen: 18500 → 21000</text>
+
+  <line x1="214" y1="235" x2="258" y2="235" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#b03-c14-f1-amb)" />
+
+  <rect x="266" y="208" width="236" height="54" rx="8" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.5" />
+  <text x="384" y="232" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-violet)">2. SQLite UPDATE + COMMIT</text>
+  <text x="384" y="250" text-anchor="middle" font-family="var(--font-body)" font-size="9.4" fill="var(--svg-muted)">Source of truth updated durably</text>
+
+  <line x1="502" y1="235" x2="546" y2="235" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b03-c14-f1-em)" />
+
+  <rect x="554" y="208" width="276" height="54" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="692" y="232" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-emerald)">3. cache.invalidate("301")</text>
+  <text x="692" y="250" text-anchor="middle" font-family="var(--font-body)" font-size="9.4" fill="var(--svg-muted)">Next read fetches fresh 21000 from DB</text>
+
+  <text x="430" y="298" text-anchor="middle" font-family="var(--font-body)" font-size="11" font-weight="600" fill="var(--svg-muted)">
+    Invalidate after commit (never before) so rolled-back writes never poison the cache with uncommitted state.
+  </text>
+</svg>

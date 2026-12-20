@@ -1,0 +1,227 @@
+---
+title: "Chapter 1 Project: Backend Latency & Capacity Estimator"
+subtitle: "Build a typed system-design modeling engine that evaluates cold/warm request hop budgets, fan-out tail-latency SLA risk, and back-of-the-envelope QPS, storage, bandwidth, and N+1 replica capacity."
+bookId: "book-03"
+chapterId: "B03-C01"
+chapterNumber: 1
+part: "Part I — Modern System Design & Web Networking"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: build a Backend Latency & Capacity Estimator comparing modular monoliths against distributed fan-out architectures."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Backend Latency & Capacity Estimator** (`system_estimator.py`), a zero-dependency Python 3.14+ engineering calculator used during architecture design reviews to compare candidate topologies with hard math instead of guesswork.
+
+### Functional & Systems Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model `FailureDomain` (`StrEnum`) and frozen `LatencyHop` value objects; reject blank names, negative latencies, and inverted percentiles (`p99_ms < p50_ms`) with `ValueError`. |
+| **R2** | Implement `evaluate_hop_budget(hops)` returning cold `p50`, warm keep-alive `p50`, warm `p99` upper-bound sum, and distinct failure domains touched. |
+| **R3** | Implement `percentile(samples, pct)` (nearest-rank), `tail_amplification_prob(p, k)`, and `evaluate_tail_risk(...)` flagging SLA breaches cleanly. |
+| **R4** | Model validated `TrafficProfile` and `estimate_capacity(profile)` computing `avg_qps`, `peak_qps`, `yearly_storage_gib`, `peak_egress_mbps`, and `N+k` stateless worker count (minimum `2` for zero single-point-of-failure). |
+| **R5** | Compose `evaluate_architecture(...)` and `format_report(...)` to compare a Modular Monolith against a 12-RPC distributed fan-out side by side. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch01_estimator
+cd D:\python-practice\b03_ch01_estimator
+```
+
+Create two files inside `b03_ch01_estimator/`:
+
+```text frame="none"
+b03_ch01_estimator/
+  system_estimator.py        # Evolving implementation (Milestones 1 -> 4)
+  test_system_estimator.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Validated Hop Budget & Cold/Warm Modeling
+
+**Goal:** Build `FailureDomain`, `LatencyHop`, and `evaluate_hop_budget` so invalid latency specs fail fast at construction time (Requirements **R1–R2**).
+
+<CodeFile
+  src="book-03/ch-01/project/m1_hop_budget.py"
+  title="system_estimator.py (Milestone 1)"
+  mark={[10, 18, 26, 30, 44, 48]}
+/>
+
+Run it in PowerShell:
+
+```powershell title="PowerShell"
+uv run python system_estimator.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+Cold p50     : 52.50 ms
+Warm p50     : 8.50 ms
+Warm p99 sum : 34.00 ms
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Enforcing <code>p99_ms &gt;= p50_ms</code> inside <code>LatencyHop.__post_init__</code> guarantees impossible telemetry numbers can never silently corrupt an architecture report downstream.
+</Callout>
+
+---
+
+## Milestone 2: Percentiles & Tail-Latency Amplification
+
+**Goal:** Add nearest-rank `percentile(...)`, `tail_amplification_prob(...)`, and `evaluate_tail_risk(...)` to quantify how fan-out depth erodes SLA guarantees (Requirement **R3**).
+
+<CodeFile
+  src="book-03/ch-01/project/m2_tail_latency.py"
+  title="system_estimator.py (Milestone 2)"
+  ins={[41, 54, 64, 71]}
+/>
+
+Notice that `evaluate_tail_risk` compares the *exact* unrounded `amplified` probability against `max_allowed_tail_prob` before rounding for display—avoiding subtle boundary false negatives!
+
+---
+
+## Milestone 3: QPS, Storage, Bandwidth & `N+1` Capacity Planner
+
+**Goal:** Implement `TrafficProfile` and `estimate_capacity` to compute average/peak QPS, 1-year storage growth in GiB, peak network egress in Mbps, and minimum stateless worker replicas with redundancy (Requirement **R4**).
+
+<CodeFile
+  src="book-03/ch-01/project/m3_capacity_planner.py"
+  title="system_estimator.py (Milestone 3)"
+  ins={[13, 47, 57, 59]}
+/>
+
+Look closely at line 59: `max(2, base_workers + profile.redundancy_nodes)`. Even when `peak_qps` is tiny enough for one node, a production stateless tier should never run a single replica if you want zero-downtime deploys and survival across a single host crash.
+
+---
+
+## Milestone 4: Complete Reference — Modular Monolith vs. Distributed Fan-Out
+
+**Goal:** Combine all three calculators into `evaluate_architecture` and `format_report` (Requirement **R5**).
+
+Replace `system_estimator.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-03/ch-01/project/system_estimator.py"
+  title="system_estimator.py (Complete Reference)"
+  ins={[186, 206, 232, 248]}
+/>
+
+Run the finished estimator in PowerShell:
+
+```powershell title="PowerShell"
+uv run python system_estimator.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+=== Modular Monolith (1 DB hop) ===
+  Latency (p50) : cold 53.00 ms | warm 9.00 ms
+  Tail risk     : k=2 -> 1.99% slow [OK]
+  Throughput    : 115.74 avg QPS | 347.22 peak QPS
+  Capacity plan : 174.05 GiB/yr | 11.38 Mbps | 4 stateless workers
+
+=== Distributed Fan-Out (12 RPCs) ===
+  Latency (p50) : cold 72.00 ms | warm 28.00 ms
+  Tail risk     : k=12 -> 11.36% slow [SLA BREACH]
+  Throughput    : 115.74 avg QPS | 347.22 peak QPS
+  Capacity plan : 174.05 GiB/yr | 11.38 Mbps | 4 stateless workers
+```
+
+Look at what the math just proved in black and white: **for identical traffic (`347.22 peak QPS`), splitting a clean 2-call monolith into a 12-RPC distributed fan-out tripled warm p50 latency (`9 ms -> 28 ms`) and blew right past a 5% tail-risk budget (`1.99% -> 11.36% [SLA BREACH]`)!**
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Create `test_system_estimator.py` beside `system_estimator.py`:
+
+```python title="test_system_estimator.py"
+import pytest
+from system_estimator import (
+    FailureDomain,
+    LatencyHop,
+    TrafficProfile,
+    estimate_capacity,
+    evaluate_architecture,
+    evaluate_hop_budget,
+    evaluate_tail_risk,
+    percentile,
+    tail_amplification_prob,
+)
+
+
+def test_latency_hop_rejects_inverted_percentiles() -> None:
+    with pytest.raises(ValueError, match="p99_ms"):
+        LatencyHop("DB", FailureDomain.STATEFUL_DATA, p50_ms=12.0, p99_ms=4.0)
+
+
+def test_hop_budget_cold_vs_warm() -> None:
+    hops = [
+        LatencyHop("DNS+TLS", FailureDomain.EDGE, 40.0, 90.0, cold_only=True),
+        LatencyHop("API", FailureDomain.STATELESS_APP, 5.0, 12.0),
+        LatencyHop("DB", FailureDomain.STATEFUL_DATA, 3.0, 15.0),
+    ]
+    budget = evaluate_hop_budget(hops)
+    assert budget.cold_p50_ms == 48.0
+    assert budget.warm_p50_ms == 8.0
+
+
+def test_tail_amplification_and_percentiles() -> None:
+    assert abs(tail_amplification_prob(0.01, 100) - 0.6340) < 0.001
+    assert not evaluate_tail_risk(fanout_calls=2).exceeds_sla_budget
+    assert evaluate_tail_risk(fanout_calls=12).exceeds_sla_budget
+    assert percentile([10.0, 20.0, 30.0, 40.0, 500.0], 80) == 40.0
+
+
+def test_capacity_estimation_and_report() -> None:
+    profile = TrafficProfile(
+        daily_active_users=250_000,
+        requests_per_user_day=40,
+        write_ratio=0.10,
+        bytes_per_write=512,
+        avg_response_bytes=4_096,
+    )
+    cap = estimate_capacity(profile)
+    assert cap.avg_qps == 115.74
+    assert cap.peak_qps == 347.22
+    assert cap.yearly_storage_gib == 174.05
+    assert cap.recommended_workers == 4
+
+    report = evaluate_architecture(
+        "Monolith",
+        [LatencyHop("API", FailureDomain.STATELESS_APP, 4.0, 10.0)],
+        fanout_calls=2,
+        profile=profile,
+    )
+    assert not report.tail_risk.exceeds_sla_budget
+```
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Pure Functions + Validated Value Objects">
+  Notice how every calculation in <code>system_estimator.py</code> operates on immutable <code>@dataclass(frozen=True, slots=True)</code> inputs with zero hidden globals or network I/O. That makes capacity scenarios trivial to compare in unit tests and CI design-review checks.
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Take `system_estimator.py` one step further on your own:
+1. Add a **`replication_factor`** and **`index_overhead_multiplier`** (default `2.5x`) to `TrafficProfile` so `estimate_capacity` distinguishes **logical row storage** from **physical disk provisioning** (primary + standby replica + B-tree indexes + WAL).
+2. Add a **`max_safe_fanout(single_tail_prob: float, max_allowed_tail_prob: float) -> int`** helper using logarithms (`math.log`) that tells an architect the exact maximum number of downstream RPCs allowed before breaching the SLA!

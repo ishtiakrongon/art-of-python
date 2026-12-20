@@ -1,0 +1,70 @@
+---
+---
+<svg viewBox="0 0 860 310" width="860" height="310" role="img" aria-labelledby="b03-c04-f1-title b03-c04-f1-desc">
+  <title id="b03-c04-f1-title">Verb-Heavy RPC Endpoints vs Resource-Oriented REST Mapping</title>
+  <desc id="b03-c04-f1-desc">Contrasts ad-hoc verb RPC POST endpoints returning 200 OK against resource-oriented REST noun URIs with standard HTTP methods and status codes.</desc>
+  <defs>
+    <marker id="b03-c04-f1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+  </defs>
+
+  <!-- Left column: Verb RPC Chaos -->
+  <rect x="16" y="16" width="376" height="252" rx="14" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.8" />
+  <text x="204" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-rose)">VERB-HEAVY RPC OVER HTTP (TUNNELING)</text>
+
+  <rect x="34" y="58" width="340" height="34" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="48" y="79" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">POST /createRoom</text>
+  <text x="360" y="79" text-anchor="end" font-family="var(--font-mono)" font-size="10" fill="var(--svg-rose)">200 OK</text>
+
+  <rect x="34" y="100" width="340" height="34" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="48" y="121" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">POST /getRoomById</text>
+  <text x="360" y="121" text-anchor="end" font-family="var(--font-mono)" font-size="10" fill="var(--svg-rose)">200 (uncacheable)</text>
+
+  <rect x="34" y="142" width="340" height="34" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="48" y="163" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">POST /updateRoomRate</text>
+  <text x="360" y="163" text-anchor="end" font-family="var(--font-mono)" font-size="10" fill="var(--svg-rose)">200 OK</text>
+
+  <rect x="34" y="184" width="340" height="34" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="48" y="205" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">POST /deleteRoomByNum</text>
+  <text x="360" y="205" text-anchor="end" font-family="var(--font-mono)" font-size="10" fill="var(--svg-rose)">200 OK</text>
+
+  <rect x="34" y="226" width="340" height="34" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="48" y="247" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">POST /bookRoomForGuest</text>
+  <text x="360" y="247" text-anchor="end" font-family="var(--font-mono)" font-size="10" fill="var(--svg-rose)">200 &#123;ok:false&#125;</text>
+
+  <!-- Center arrows -->
+  <line x1="396" y1="75" x2="444" y2="75" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c04-f1-arr)" />
+  <line x1="396" y1="117" x2="444" y2="117" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c04-f1-arr)" />
+  <line x1="396" y1="159" x2="444" y2="159" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c04-f1-arr)" />
+  <line x1="396" y1="201" x2="444" y2="201" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c04-f1-arr)" />
+  <line x1="396" y1="243" x2="444" y2="243" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c04-f1-arr)" />
+
+  <!-- Right column: Resource-Oriented REST -->
+  <rect x="452" y="16" width="392" height="252" rx="14" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="648" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-emerald)">RESOURCE-ORIENTED REST CONTRACT</text>
+
+  <rect x="470" y="58" width="356" height="34" rx="7" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.2" />
+  <text x="484" y="79" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">POST   /rooms</text>
+  <text x="812" y="79" text-anchor="end" font-family="var(--font-mono)" font-size="10" fill="var(--svg-emerald)">201 + Location</text>
+
+  <rect x="470" y="100" width="356" height="34" rx="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.2" />
+  <text x="484" y="121" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">GET    /rooms/&#123;id&#125;</text>
+  <text x="812" y="121" text-anchor="end" font-family="var(--font-mono)" font-size="10" fill="var(--svg-accent)">200 (safe/cached)</text>
+
+  <rect x="470" y="142" width="356" height="34" rx="7" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2" />
+  <text x="484" y="163" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">PATCH  /rooms/&#123;id&#125;</text>
+  <text x="812" y="163" text-anchor="end" font-family="var(--font-mono)" font-size="10" fill="var(--svg-amber)">200 (partial)</text>
+
+  <rect x="470" y="184" width="356" height="34" rx="7" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.2" />
+  <text x="484" y="205" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">DELETE /rooms/&#123;id&#125;</text>
+  <text x="812" y="205" text-anchor="end" font-family="var(--font-mono)" font-size="10" fill="var(--svg-violet)">204 No Content</text>
+
+  <rect x="470" y="226" width="356" height="34" rx="7" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.2" />
+  <text x="484" y="247" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--svg-ink)">POST   /rooms/&#123;id&#125;/bookings</text>
+  <text x="812" y="247" text-anchor="end" font-family="var(--font-mono)" font-size="10" fill="var(--svg-emerald)">201 / 409</text>
+
+  <text x="430" y="294" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Nouns live in URIs; verbs live in HTTP methods; outcomes live in status codes and headers (Location, Allow).
+  </text>
+</svg>

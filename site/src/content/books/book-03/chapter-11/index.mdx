@@ -1,0 +1,169 @@
+---
+title: "Chapter 11: ACID Transactions, Concurrency & Schema Migrations"
+subtitle: "Eliminate double-booking races and lost updates with ACID transactions, BEGIN IMMEDIATE locking, optimistic version columns, and forward-only expand-and-contract SQL migrations."
+bookId: "book-03"
+chapterId: "B03-C11"
+chapterNumber: 11
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "theory"
+readingTime: "26 min read"
+pythonVersion: "Python 3.14+"
+description: "Master ACID transactions, WAL durability, pessimistic BEGIN IMMEDIATE vs optimistic concurrency control (409 Conflict), and forward-only checksum-verified zero-downtime SQL migrations."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import LostUpdateVsOptimisticLock from '@/components/diagrams/b03-c11/LostUpdateVsOptimisticLock.astro';
+import ExpandContractMigration from '@/components/diagrams/b03-c11/ExpandContractMigration.astro';
+
+## 11.1 The Opening Tension: Two Guests Clicking "Book Now" in the Same Millisecond
+
+Imagine Room `201` is available for May 1–4. At `14:02:11.004`, Guest A and Guest B click **Confirm Booking** simultaneously. Two API workers execute the same check-then-act logic:
+1. Worker A queries `SELECT COUNT(*) FROM bookings WHERE room_id = 1 AND ...` → sees `0`.
+2. Worker B queries `SELECT COUNT(*) FROM bookings WHERE room_id = 1 AND ...` → *also* sees `0`!
+3. Worker A inserts Guest A's booking.
+4. Worker B inserts Guest B's booking!
+
+Both guests receive a `201 Created` confirmation email for **Room `201` on the exact same nights**—even though your schema is in 3NF (Chapter 8), your SQL is parameterized (Chapter 9), and your queries use covering indexes (Chapter 10)!
+
+Real backend services are **concurrent systems**. Preventing race conditions, partial writes, and destructive schema rollouts requires mastering **ACID transactions**, **concurrency control**, and **disciplined schema migrations**.
+
+---
+
+## 11.2 Concrete ACID Mechanics (Without Textbook Fog)
+
+Every letter of **ACID** maps to a concrete engineering guarantee you can test directly in Python:
+
+- **Atomicity (All-or-Nothing):** Either *every* SQL statement inside a transaction succeeds and commits together, or an error triggers **`ROLLBACK`** and undoes every partial write—never leaving a `bookings` row without its required `audit_events` row!
+- **Consistency (Invariants Preserved):** Every committed transaction moves the database from one valid state to another, honoring all `PRIMARY KEY`, `FOREIGN KEY`, `UNIQUE`, and `CHECK` constraints.
+- **Isolation (Safe Concurrent Execution):** Concurrent workers do not witness half-finished uncommitted writes from another transaction, and serialized write boundaries prevent check-then-act races.
+- **Durability (Survives Power Loss):** Once `COMMIT` returns, the transaction is flushed safely to persistent storage (typically via a **Write-Ahead Log — WAL**).
+
+Watch Atomicity cleanly undo a multi-table write when the second statement fails a `CHECK` constraint:
+
+<CodeFile
+  src="book-03/ch-11/examples/acid_rollback_and_wal.py"
+  title="acid_rollback_and_wal.py"
+  mark={[11, 13, 17, 20, 44, 50]}
+/>
+
+Notice two critical SQLite settings for production-grade Python services:
+- **`isolation_level=None`:** Disables Python's legacy implicit transaction guesswork so *you* control every `BEGIN IMMEDIATE`, `COMMIT`, and `ROLLBACK` explicitly.
+- **`PRAGMA journal_mode = WAL` + `PRAGMA busy_timeout = 5000`:** Write-Ahead Logging lets **concurrent readers run simultaneously alongside a writer** without blocking each other, while `busy_timeout` makes brief writer contention wait cleanly instead of immediately crashing with `OperationalError: database is locked`.
+
+---
+
+## 11.3 Pessimistic Locking vs. Optimistic Concurrency Control
+
+When two workers race to mutate the same room or reservation, you have two battle-tested concurrency strategies:
+
+### 1. Pessimistic Locking (`BEGIN IMMEDIATE` in SQLite / `SELECT ... FOR UPDATE` in PostgreSQL)
+Acquire the write lock **before** reading the state you intend to act upon!
+- In SQLite, `BEGIN IMMEDIATE` acquires the database's `RESERVED` write lock *immediately*. If Worker B also runs `BEGIN IMMEDIATE`, SQLite makes Worker B wait cleanly (up to `busy_timeout`) until Worker A commits—so when Worker B finally runs its overlap check, it sees Worker A's committed booking and cleanly raises **`409 Conflict`**!
+- *(Avoid SQLite's default `BEGIN DEFERRED` for read-then-write flows: if two connections both start with `SELECT` and then try to upgrade to `INSERT`, SQLite immediately rejects one with `database is locked` without even honoring `busy_timeout`!)*
+
+### 2. Optimistic Concurrency Control (`version` Column Compare-and-Swap)
+What if a front-desk clerk opens a Room `201` edit screen in their browser for 45 seconds before clicking Save? You can **never** hold a database lock across an HTTP think-time gap!
+
+Instead, add an integer **`version`** column (starting at `1`), send it to the client (often as an HTTP `ETag` from Part I!), and require the client to send `expected_version` back on `PATCH`:
+
+```sql
+UPDATE rooms
+SET status = ?, version = version + 1
+WHERE id = ? AND version = ?;
+```
+
+- If **`cursor.rowcount == 1`**: nobody edited the room in between—your update succeeds and advances `version` atomically!
+- If **`cursor.rowcount == 0`**: someone else modified the room first—raise **`VersionConflictError` (`HTTP 409 Conflict`)** so the client reloads the fresh state instead of silently clobbering another clerk's update!
+
+<CodeFile
+  src="book-03/ch-11/examples/optimistic_lock_demo.py"
+  title="optimistic_lock_demo.py"
+  mark={[20, 21, 22, 26, 56, 61]}
+/>
+
+<Figure
+  number="11.1"
+  caption="Without a version check, Worker B silently overwrites Worker A's check-in; with WHERE id = ? AND version = ?, Worker B gets rowcount = 0 and fails fast with HTTP 409 Conflict."
+>
+  <LostUpdateVsOptimisticLock />
+</Figure>
+
+---
+
+## 11.4 Forward-Only Versioned SQL Migrations & Zero-Downtime Expand-and-Contract
+
+In real services, schemas evolve every week—and you can **never** run `DROP TABLE` and recreate your production database!
+
+Professional backends manage schema changes with **forward-only versioned SQL migrations**:
+1. Track every applied script in a dedicated **`schema_migrations(version, name, checksum, applied_at)`** table.
+2. Compute a **SHA-256 checksum** of each migration's SQL. If a developer accidentally edits an already-applied migration (`001_init.sql`) instead of creating a new `004_*.sql` file, startup **refuses to proceed** with `MigrationChecksumError`—preventing silent schema drift across environments!
+3. Run every new migration inside an atomic transaction (`BEGIN IMMEDIATE ... COMMIT`). If statement 2 of a migration fails, statement 1 rolls back cleanly and the version is never marked applied.
+4. **Expand and Contract for Zero-Downtime Deploys:** During a rolling deployment, old API servers (`v1`) and new API servers (`v2`) talk to the *same* database simultaneously. Dropping or renaming a live column in one shot crashes every running `v1` pod! Instead, roll out breaking changes in four calm phases (**Expand → Backfill → Switch → Contract**).
+
+<Figure
+  number="11.2"
+  caption="Zero-downtime Expand-and-Contract keeps both old and new application pods working cleanly at every phase before safely dropping the legacy column in Phase 4."
+>
+  <ExpandContractMigration />
+</Figure>
+
+<Callout kind="under-the-hood" title="PostgreSQL Production Parity: MVCC, SELECT FOR UPDATE & Row-Level Locks">
+  <ul>
+    <li><strong>Row-level vs. DB-level locking:</strong> SQLite serializes writes across the whole file via <code>BEGIN IMMEDIATE</code> (great for tens of thousands of writes/sec on a single node). PostgreSQL uses <strong>MVCC (Multi-Version Concurrency Control)</strong> with fine-grained <strong>row-level locks</strong>: lock the target room row with <code>SELECT id FROM rooms WHERE id = $1 FOR UPDATE;</code> before checking overlapping bookings—so booking Room 201 never blocks concurrent bookings for Room 305!</li>
+    <li><strong>Isolation Levels:</strong> PostgreSQL defaults to <code>READ COMMITTED</code>; pair <code>SELECT ... FOR UPDATE</code> on the parent room row OR a <code>gist</code> exclusion constraint (Chapter 8 Exercise 6) to make double bookings mathematically impossible even across 50 concurrent API replicas!</li>
+    <li><strong>Migration Tooling:</strong> Our <code>MigrationRunner</code> teaches the exact mechanics underneath <strong>Alembic</strong> (Book IV), Flyway, and golang-migrate: ordered versions, SHA-256 checksums, transactional DDL (supported natively in PostgreSQL!), and expand-and-contract safety.</li>
+  </ul>
+</Callout>
+
+---
+
+## 11.5 Debugging Lab: Reproducing Double-Booking & Partial-Write Corruption
+
+Watch both concurrency disasters unfold deterministically across two separate SQLite connections in `double_booking_bug.py`:
+
+<CodeFile
+  src="book-03/ch-11/examples/errors/double_booking_bug.py"
+  title="double_booking_bug.py (Intentional Bugs)"
+  mark={[47, 48, 56, 65, 70]}
+/>
+
+Running `trigger_bug()` proves both corrupt states persisted without a single warning:
+
+```text frame="terminal"
+AssertionError: Race & partial write succeeded! room1=2 overlapping bookings, room2=1 unaudited booking (audits=0)
+```
+
+<Callout kind="debugging" title="Root Cause & Permanent Fix">
+  <ol>
+    <li><strong>Wrap every check-then-act mutation inside <code>BEGIN IMMEDIATE</code></strong> (or PostgreSQL <code>SELECT ... FOR UPDATE</code> on the room row) so the availability check and the <code>INSERT</code> execute as one indivisible critical section.</li>
+    <li><strong>Never execute related multi-table writes in autocommit mode:</strong> wrap both <code>INSERT INTO bookings</code> and <code>INSERT INTO audit_events</code> inside one <code>with immediate_transaction(conn):</code> block so any failure rolls back cleanly!</li>
+  </ol>
+</Callout>
+
+---
+
+## 11.6 Engineering Judgment: Choosing Between Pessimistic Locks & Optimistic Versioning
+
+<Callout kind="engineering-note" title="Match the Concurrency Tool to the Contention Pattern">
+  <ul>
+    <li><strong>Use Pessimistic Locking</strong> (<code>BEGIN IMMEDIATE</code> / <code>SELECT ... FOR UPDATE</code>) for short, high-contention, server-internal critical sections (double-booking checks, deducting inventory stock, ledger transfers) where retries would waste work.</li>
+    <li><strong>Use Optimistic Concurrency Control</strong> (<code>version = version + 1 WHERE version = ?</code>) for human-driven CRUD edits, API <code>PATCH</code> endpoints with <code>If-Match</code> ETags, and low-contention updates where holding a DB lock across network think-time is impossible.</li>
+    <li><strong>Never skip checksums or write "down" migrations blindly:</strong> In production, rolling forward with a new corrective migration is vastly safer than running destructive <code>DROP COLUMN</code> rollback scripts that permanently erase newly written customer data!</li>
+  </ul>
+</Callout>
+
+---
+
+## 11.7 Chapter Summary & Mastery Check
+
+Before starting the Guided Project, verify you can explain these five concepts clearly:
+
+1. **Atomicity Proof:** What happens to an `INSERT INTO bookings` statement if the immediately following `INSERT INTO audit_events` raises `sqlite3.IntegrityError` inside `with immediate_transaction(conn):`?
+2. **`BEGIN DEFERRED` vs. `BEGIN IMMEDIATE`:** Why can `BEGIN DEFERRED` cause an immediate `database is locked` error even when `PRAGMA busy_timeout = 5000` is configured?
+3. **Half-Open Overlap Formula:** Why does `existing.check_in < new_out AND existing.check_out > new_in` block overlapping stays (`May 1..4` vs `May 3..5`) while cleanly allowing back-to-back stays (`May 1..4` and `May 4..6`)?
+4. **Optimistic Lock Signal:** What exact SQLite cursor attribute tells your Python code that another worker won the race on `UPDATE rooms SET ..., version = version + 1 WHERE id = ? AND version = ?`?
+5. **Expand & Contract:** Why must you never rename a live column in a single migration during a zero-downtime rolling deployment?
+
+Ready to build both systems cleanly? Open **2. Guided Project** to construct the **Double-Booking Transaction Guard & Versioned Migration Runner**!

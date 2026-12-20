@@ -1,0 +1,159 @@
+---
+title: "Chapter 6 Project: Keyset Cursor Pagination & Safe Query Filter Engine"
+subtitle: "Build a SQLite-backed booking query engine with allow-listed filters and sort keys, opaque base64url cursors, deterministic tie-breakers, and limit+1 lookahead envelopes."
+bookId: "book-03"
+chapterId: "B03-C06"
+chapterNumber: 6
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: implement an allow-listed query parser with bounded limits, opaque base64url keyset cursor codec, and SQLite keyset pagination resilient to concurrent inserts."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Keyset Cursor Pagination & Safe Query Filter Engine** (`query_engine.py`), a Python 3.14+ stdlib + `:memory:` SQLite query engine for Sakura Inn's `GET /bookings` endpoint.
+
+### Functional & Contract Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Implement `parse_query_spec(query_string)` enforcing strict allow-lists for query parameters (`status`, `room_id`, `min_yen`, `max_yen`, `sort`, `limit`, `cursor`), valid enum/integer ranges (`min_yen <= max_yen`), and a hard cap `1 <= limit <= 100` (`default=20`). |
+| **R2** | Implement an opaque URL-safe Base64 cursor codec (`encode_cursor` / `decode_cursor`) embedding schema version, sort field, sort direction, sort value, and primary-key tie-breaker `id`—rejecting tampered tokens or sort-order mismatches. |
+| **R3** | Implement keyset pagination over indexed SQLite (`(created_at, id)` and `(total_yen, id)`) supporting both `ASC` and `DESC` ordering with deterministic tie-breaking when two bookings share identical timestamps or prices. |
+| **R4** | Use the **`limit + 1` lookahead trick** to populate `PageEnvelope(items, next_cursor, has_more, limit)` cleanly without `COUNT(*)`. |
+| **R5** | Prove via `pytest` that inserting a new booking between Page 1 and Page 2 produces **zero duplicates** and **zero skipped rows**, and that SQL injection attempts and `limit=1000000` are rejected cleanly. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch06_query_engine
+cd D:\python-practice\b03_ch06_query_engine
+```
+
+Create two files inside `b03_ch06_query_engine/`:
+
+```text frame="none"
+b03_ch06_query_engine/
+  query_engine.py        # Evolving implementation (Milestones 1 -> 4)
+  test_query_engine.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Allow-Listed Filter & Sort Query Parser
+
+**Goal:** Parse raw URL query strings into a frozen `QuerySpec` while rejecting unknown parameters, unindexed sort columns, negative amounts, and unbounded `limit` values (Requirement **R1**).
+
+<CodeFile
+  src="book-03/ch-06/project/m1_filter_and_sort.py"
+  title="query_engine.py (Milestone 1)"
+  mark={[11, 27, 38, 70, 92]}
+/>
+
+Run it in PowerShell:
+
+```powershell title="PowerShell"
+uv run python query_engine.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+QuerySpec(status='confirmed', room_id=None, min_yen=15000, max_yen=None, sort_field='total_yen', sort_dir='desc', limit=5, cursor=None)
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice that <code>sort=-total_yen</code> parses cleanly into <code>sort_field="total_yen", sort_dir="desc"</code>—and any malicious <code>sort=guest_name;DROP TABLE bookings</code> fails immediately against <code>ALLOWED_SORT_FIELDS</code> before touching SQL!
+</Callout>
+
+---
+
+## Milestone 2: Opaque Base64url Cursor Codec
+
+**Goal:** Encode keyset anchors as padding-free URL-safe base64 tokens and verify on decode that the token matches the current request's sort field and direction (Requirement **R2**).
+
+<CodeFile
+  src="book-03/ch-06/project/m2_cursor_codec.py"
+  title="query_engine.py (Milestone 2)"
+  ins={[15, 22, 32, 35, 43]}
+/>
+
+Why verify `field == expected_field and direction == expected_dir` inside `decode_keyset_cursor`? Imagine a client fetches Page 1 sorted by `-created_at`, then switches the UI dropdown to `sort=total_yen` while forgetting to clear `cursor`. Rejecting that mismatch immediately prevents gibberish comparisons between a timestamp string and an integer yen amount!
+
+---
+
+## Milestone 3: Keyset SQLite Paginator With `limit + 1` Lookahead
+
+**Goal:** Generate deterministic keyset predicates for both `ASC` (`>`) and `DESC` (`<`) and fetch `limit + 1` rows to calculate `has_more` without `COUNT(*)` (Requirements **R3–R4**).
+
+<CodeFile
+  src="book-03/ch-06/project/m3_keyset_paginator.py"
+  title="query_engine.py (Milestone 3)"
+  ins={[11, 28, 40, 61]}
+/>
+
+---
+
+## Milestone 4: Complete Reference (`query_engine.py`)
+
+**Goal:** Assemble `BookingQueryEngine` over `:memory:` SQLite with composite B-tree indexes `(created_at, id)` and `(total_yen, id)`, parameterized filters, and end-to-end keyset pagination (Requirement **R5**).
+
+<CodeFile
+  src="book-03/ch-06/project/query_engine.py"
+  title="query_engine.py (Complete Reference)"
+  ins={[191, 233, 252, 277]}
+/>
+
+Run the finished query engine demo in PowerShell:
+
+```powershell title="PowerShell"
+uv run python query_engine.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+Page 1 IDs: ['bk-0005', 'bk-0004'] has_more= True
+Page 2 IDs (after concurrent insert): ['bk-0003', 'bk-0001'] has_more= False
+```
+
+Look closely at that output:
+1. `bk-0004` and `bk-0003` share the **exact same `created_at` timestamp** (`2026-05-03T09:00:00Z`), yet our `(created_at, id)` tie-breaker cleanly placed `bk-0004` at the end of Page 1 and resumed at `bk-0003` on Page 2!
+2. Even though `bk-0006` was inserted at the very top of the table between Page 1 and Page 2, **zero rows were duplicated and zero rows were skipped**!
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Save and run the automated test suite:
+
+<CodeFile
+  src="book-03/ch-06/tests/test_b03_c06.py"
+  title="test_b03_c06.py"
+  mark={[45, 76, 95, 159]}
+/>
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest -v
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Zero Temp Files & Parameterized Filters">
+  Every filter value (<code>status</code>, <code>room_id</code>, <code>min_yen</code>, <code>max_yen</code>, cursor values) travels through SQLite <code>?</code> bind parameters, while every identifier (<code>sort_col</code>, <code>ASC/DESC</code>) comes exclusively from hardcoded Python constants—making SQL injection structurally impossible.
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Take `query_engine.py` further on your own:
+1. Add **HMAC-SHA256 cursor signing** (`hmac.new(secret, payload_bytes, hashlib.sha256)`) so clients cannot tamper with cursor timestamps or probe arbitrary internal IDs.
+2. Add **backward pagination (`prev_cursor`)** by flipping the sort direction in SQL (`<` ↔ `>` and `DESC` ↔ `ASC`) and reversing the returned slice in Python before returning `items`.

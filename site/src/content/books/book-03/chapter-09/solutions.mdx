@@ -1,0 +1,210 @@
+---
+title: "Chapter 9 Solutions"
+subtitle: "Complete annotated solutions, verified SQLite 3.50+ queries, and set-based design trade-offs for all six Chapter 9 exercises."
+bookId: "book-03"
+chapterId: "B03-C09"
+chapterNumber: 9
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "solutions"
+readingTime: "15 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 9: ranking window functions, LEFT JOIN ON vs WHERE, fixing Cartesian SUM multiplication with CTEs, allowlisted ORDER BY, LAG() timelines, and nested QueryBudgetGuard."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Three Golden Rules of Analytical SQL">
+  (1) Put optional child filters inside <code>LEFT JOIN ... ON</code>, (2) never join two independent 1-to-many child tables before aggregating each in its own CTE, and (3) bind values with <code>?</code> while validating identifiers against hardcoded allowlists.
+</Callout>
+
+---
+
+### Solution 1 — `ROW_NUMBER()` vs. `RANK()` vs. `DENSE_RANK()`
+
+| Room | Revenue | `ROW_NUMBER()` | `RANK()` | `DENSE_RANK()` |
+|---|---:|---:|---:|---:|
+| `301` | `¥120,000` | `1` | `1` | `1` |
+| `302` | `¥90,000` | `2` | `2` | `2` |
+| `303` | `¥90,000` | `3` | `2` | `2` |
+| `304` | `¥60,000` | `4` | `4` | `3` |
+
+- Use **`ROW_NUMBER()`** when you need strictly at most `N` rows (e.g., pagination or picking exactly 1 winner with a deterministic tie-breaker).
+- Use **`RANK()`** or **`DENSE_RANK()`** when tied winners should share the same rank.
+
+---
+
+### Solution 2 — `WHERE` vs. `HAVING` & `LEFT JOIN` Filtering
+
+1. **Why `ON` vs. `WHERE` changes row count:** A `LEFT JOIN` first emits unmatched left rows (vacant rooms) with `b.status = NULL`. Putting `AND b.status != 'CANCELLED'` inside **`ON`** evaluates the condition *during* matching, so vacant rooms still survive with `NULL` right-side columns. Putting `WHERE b.status != 'CANCELLED'` runs *after* the join, and `NULL != 'CANCELLED'` evaluates to `UNKNOWN`, discarding every vacant room!
+2. **Why `WHERE SUM(revenue) > 50000` fails:** SQL's logical execution order is `FROM/JOIN → WHERE → GROUP BY → HAVING → SELECT → ORDER BY`. Aggregate functions like `SUM()` are computed during `GROUP BY`, *after* `WHERE` has already finished. Move the aggregate predicate into **`HAVING SUM(revenue) > 50000`**.
+
+---
+
+### Solution 3 — Fixing Cartesian `SUM()` Inflation With CTEs
+
+1. **Wrong values returned by the buggy query:** Joining 2 bookings × 3 housekeeping tasks creates **6 rows** for Room `201`. Each booking is repeated 3 times (`¥70,000 × 3 = ¥210,000`!) and `COUNT(h.id)` counts **6** instead of **3**!
+2. **Exact 1-query fix using two pre-aggregated CTEs:**
+
+```sql title="fixed_room_report.sql"
+WITH booking_totals AS (
+    SELECT
+        room_id,
+        SUM(amount_yen) AS revenue_yen
+    FROM bookings
+    GROUP BY room_id
+),
+task_totals AS (
+    SELECT
+        room_id,
+        COUNT(*) AS task_count
+    FROM housekeeping_tasks
+    GROUP BY room_id
+)
+SELECT
+    r.room_number,
+    COALESCE(bt.revenue_yen, 0) AS revenue_yen,
+    COALESCE(tt.task_count, 0) AS task_count
+FROM rooms AS r
+LEFT JOIN booking_totals AS bt ON bt.room_id = r.id
+LEFT JOIN task_totals AS tt ON tt.room_id = r.id
+ORDER BY r.room_number;
+```
+
+Because each CTE has **at most 1 row per `room_id`**, both `LEFT JOIN`s are strictly `1-to-1`—eliminating Cartesian multiplication completely!
+
+---
+
+### Solution 4 — Safe Dynamic `ORDER BY` via Hardcoded Allowlist
+
+```python title="safe_sorting.py"
+import sqlite3
+
+_SORT_COLUMNS: dict[str, str] = {
+    "room_number": "r.room_number",
+    "revenue": "total_revenue_yen",
+    "stays": "booking_count",
+}
+_SORT_DIRS: dict[str, str] = {"asc": "ASC", "desc": "DESC"}
+
+
+def list_rooms_sorted(
+    conn: sqlite3.Connection,
+    sort_by: str,
+    direction: str = "asc",
+) -> list[dict[str, object]]:
+    col_sql = _SORT_COLUMNS.get(sort_by)
+    dir_sql = _SORT_DIRS.get(direction.lower())
+    if col_sql is None or dir_sql is None:
+        raise ValueError(
+            f"Unsupported sort specification: {sort_by!r} {direction!r}"
+        )
+
+    sql = f"""
+        SELECT
+            r.room_number,
+            COUNT(b.id) AS booking_count,
+            COALESCE(SUM(b.nights * b.nightly_rate_yen), 0)
+                AS total_revenue_yen
+        FROM rooms AS r
+        LEFT JOIN bookings AS b
+            ON b.room_id = r.id
+           AND b.status != 'CANCELLED'
+        GROUP BY r.id, r.room_number
+        ORDER BY {col_sql} {dir_sql}, r.room_number ASC
+    """
+    return [dict(row) for row in conn.execute(sql).fetchall()]
+```
+
+Notice that `col_sql` and `dir_sql` come strictly from hardcoded dictionary values—never from caller input—so SQL injection is structurally impossible.
+
+---
+
+### Solution 5 — Guest Stay Timeline With `LAG()` & Partition `SUM()`
+
+```python title="guest_timeline.py"
+import sqlite3
+
+
+def guest_booking_timeline(
+    conn: sqlite3.Connection,
+) -> list[dict[str, object]]:
+    rows = conn.execute(
+        """
+        SELECT
+            g.full_name AS guest_name,
+            b.booking_code,
+            b.check_in_date,
+            (b.nights * b.nightly_rate_yen) AS stay_revenue_yen,
+            LAG(b.check_in_date) OVER (
+                PARTITION BY g.id
+                ORDER BY b.check_in_date, b.id
+            ) AS prev_check_in_date,
+            SUM(b.nights * b.nightly_rate_yen) OVER (
+                PARTITION BY g.id
+            ) AS guest_lifetime_yen
+        FROM bookings AS b
+        INNER JOIN guests AS g ON g.id = b.guest_id
+        WHERE b.status != 'CANCELLED'
+        ORDER BY g.full_name, b.check_in_date, b.id
+        """
+    ).fetchall()
+    return [dict(row) for row in rows]
+```
+
+This returns every individual stay alongside its guest's previous check-in date and total lifetime spend in **1 single SQL query**—zero Python grouping dictionaries needed!
+
+---
+
+### Solution 6 — Composable Nested `QueryBudgetGuard`
+
+1. **Why the simple guard breaks when nested:** `sqlite3.Connection.set_trace_callback` only holds a **single** active callback pointer. When the inner guard enters, it overwrites the outer guard's callback; when the inner guard exits, it calls `set_trace_callback(None)`, leaving the outer guard completely blind!
+2. **Composable multiplexer fix:** Maintain a stack of active listener lists per connection (using a `WeakKeyDictionary` so closed connections are garbage-collected cleanly):
+
+```python title="nested_query_guard.py"
+from __future__ import annotations
+
+import sqlite3
+from types import TracebackType
+from weakref import WeakKeyDictionary
+
+_ACTIVE_SINKS: WeakKeyDictionary[sqlite3.Connection, list[list[str]]] = (
+    WeakKeyDictionary()
+)
+
+
+class NestedQueryBudgetGuard:
+    def __init__(self, conn: sqlite3.Connection, max_queries: int) -> None:
+        self._conn = conn
+        self._max_queries = max_queries
+        self.queries: list[str] = []
+
+    def __enter__(self) -> NestedQueryBudgetGuard:
+        sinks = _ACTIVE_SINKS.setdefault(self._conn, [])
+        if not sinks:
+            def _dispatch(sql: str) -> None:
+                for sink in list(_ACTIVE_SINKS.get(self._conn, ())):
+                    sink.append(sql)
+
+            self._conn.set_trace_callback(_dispatch)
+        sinks.append(self.queries)
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        sinks = _ACTIVE_SINKS.get(self._conn, [])
+        if self.queries in sinks:
+            sinks.remove(self.queries)
+        if not sinks:
+            self._conn.set_trace_callback(None)
+        if exc_type is None and len(self.queries) > self._max_queries:
+            raise RuntimeError(
+                f"Executed {len(self.queries)} queries; "
+                f"budget={self._max_queries}"
+            )
+```
+
+Now an outer HTTP-request guard (`max_queries=5`) and an inner repository guard (`max_queries=1`) coexist cleanly without clobbering each other!

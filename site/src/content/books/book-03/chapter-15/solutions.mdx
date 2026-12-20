@@ -1,0 +1,142 @@
+---
+title: "Chapter 15 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ extensions, and architectural trade-offs for all six Chapter 15 capstone exercises."
+bookId: "book-03"
+chapterId: "B03-C15"
+chapterNumber: 15
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "solutions"
+readingTime: "18 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 15: layered architecture review, SQLite-to-PostgreSQL production parity, fixing idempotency/overlap ordering, POST /v1/auth/logout, ETag/304 conditional caching, and transactional v4 audit migrations."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Every Layer Owns One Clear Responsibility">
+  Notice how cleanly Exercises 4, 5, and 6 fit into <code>ops_service/</code>: logout touches <code>service.py</code> + <code>wsgi_app.py</code>, ETag lives purely at the HTTP edge in <code>wsgi_app.py</code>, and transactional auditing lives atomically inside <code>migrations.py</code> + <code>repository.py</code>. Clean layering makes new features surgical!
+</Callout>
+
+---
+
+### Solution 1 — Architecture Review: Layered Dependency Direction
+
+1. **`models.py` importing `repository.py`:** Creates an immediate **circular import** (`repository.py` already imports `models.py`) and couples pure in-memory data structures to SQLite I/O, making unit tests impossible without a database.
+2. **`repository.py` reading WSGI `environ` headers:** Leaks HTTP transport details into the data-access layer. You could no longer invoke `OpsRepository` cleanly from an async background worker, migration script, or future FastAPI/ASGI adapter without faking WSGI dictionaries!
+
+---
+
+### Solution 2 — SQLite → PostgreSQL Production Parity Map
+
+1. **`BEGIN IMMEDIATE` overlap check → PostgreSQL `EXCLUDE USING gist` constraint (or `SELECT ... FOR UPDATE` on the room row):** Multi-worker servers open concurrent DB connections; SQLite's file-level write lock doesn't scale across hosts, whereas PostgreSQL's `gist` exclusion constraint enforces zero date overlaps atomically in parallel across all workers.
+2. **Process-local `TokenBucketLimiter` & `TtlLruCache` → Shared Redis (Lua token-bucket script + Redis `SETEX` / `DEL`):** With 4+ app containers behind a load balancer, local RAM limits multiply by `N` workers and cache invalidations on Worker 1 miss Workers 2–4. Redis gives a single shared atomic state store.
+3. **In-memory `SignedTokenService._revoked` → Shared Redis `SETEX jti:<id> <remaining_ttl> 1`:** Ensures logging out on Worker 1 immediately rejects the revoked token on Workers 2–4 and automatically expires the entry when `exp` passes.
+
+---
+
+### Solution 3 — Fixing Idempotency & Overlap Ordering
+
+1. **Trace of the bug:**
+   - Request 1 (`Idempotency-Key: k1`) succeeds, inserting Hana's booking (`2026-07-10` to `2026-07-13`) and key `k1`, then commits. The cellular drop hides the `201` response.
+   - Request 2 (retry with identical `Idempotency-Key: k1`) hits the overlap query **first**. SQLite finds Request 1's own committed booking for Room `301`, rolls back, and falsely returns **`409 Conflict`**! Hana's app thinks her booking failed even though she was already booked!
+2. **The fix:** Inside `BEGIN IMMEDIATE`, **always check `idempotency_keys` first** (exactly as `ops_service/repository.py` does). If `k1` exists with a matching `request_hash`, immediately replay the stored `201` response without ever running the overlap check.
+
+---
+
+### Solution 4 — Wiring `POST /v1/auth/logout`
+
+In `ops_service/service.py`:
+
+```python title="ops_service/service.py (excerpt)"
+def logout(self, claims: TokenClaims, *, request_id: str) -> None:
+    self._tokens.revoke(claims.token_id)
+    self._metrics.inc("auth_logouts_total")
+    self._logs.emit(
+        "info",
+        "auth.logout",
+        request_id=request_id,
+        user_id=claims.subject,
+        token_id=claims.token_id,
+    )
+```
+
+In `ops_service/wsgi_app.py` inside `_route(...)`:
+
+```python title="ops_service/wsgi_app.py (excerpt)"
+if method == "POST" and path == "/v1/auth/logout":
+    claims = self.service.authenticate(auth_header)
+    self.service.logout(claims, request_id=request_id)
+    return 204, None, []
+```
+
+Because `SignedTokenService.verify()` checks `if jti in self._revoked: raise UnauthorizedError(...)`, any subsequent call using that bearer token immediately receives RFC 9457 `401 Unauthorized`.
+
+---
+
+### Solution 5 — Conditional `ETag` & `304 Not Modified`
+
+In `ops_service/wsgi_app.py` inside `_route(...)` for `GET /v1/rooms/{room_id}`:
+
+```python title="ops_service/wsgi_app.py (ETag excerpt)"
+import hashlib
+
+if len(segments) == 3 and segments[:2] == ["v1", "rooms"]:
+    room_id = segments[2]
+    if method == "GET":
+        room_dict = self.service.get_room(room_id, request_id=request_id)
+        digest = hashlib.sha256(
+            json.dumps(room_dict, sort_keys=True, separators=(",", ":")).encode(
+                "utf-8"
+            )
+        ).hexdigest()[:16]
+        etag = f'W/"{digest}"'
+        if_none_match = str(environ.get("HTTP_IF_NONE_MATCH") or "").strip()
+        if if_none_match == etag:
+            return 304, None, [("ETag", etag)]
+        return 200, room_dict, [("ETag", etag)]
+```
+
+**Why this stays consistent automatically:** `PATCH /v1/rooms/{id}` commits to SQLite and invalidates `room_cache`, so the next `GET` computes a brand-new `ETag` digest that no longer matches the client's stale `If-None-Match`—returning `200 OK` with fresh pricing!
+
+---
+
+### Solution 6 — Transactional Audit Log Migration (v4)
+
+1. Append Migration v4 to `MIGRATIONS` in `ops_service/migrations.py`:
+
+```python title="ops_service/migrations.py (Migration v4)"
+(
+    4,
+    "create_booking_audit_events",
+    """
+    CREATE TABLE booking_audit_events (
+        event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        booking_id TEXT NOT NULL,
+        actor_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        detail_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_audit_booking ON booking_audit_events(booking_id);
+    """,
+)
+```
+
+2. Inside `OpsRepository.create_booking_atomic`, right after `INSERT INTO bookings ...` and **before `COMMIT`**:
+
+```python title="ops_service/repository.py (Transactional Audit Insert)"
+self._conn.execute(
+    "INSERT INTO booking_audit_events "
+    "(booking_id, actor_id, action, detail_json, created_at) "
+    "VALUES (?, ?, ?, ?, ?)",
+    (
+        booking_id,
+        owner_id,
+        "booking.created",
+        json.dumps(body, sort_keys=True),
+        created_at,
+    ),
+)
+```
+
+Because idempotent replays return early *before* `INSERT INTO bookings` (never writing a duplicate audit row) and overlapping conflicts execute `ROLLBACK` before reaching the audit insert (writing zero phantom audit rows), the audit log is **100% consistent with committed database state**!

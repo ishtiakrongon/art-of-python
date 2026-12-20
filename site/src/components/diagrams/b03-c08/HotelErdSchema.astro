@@ -1,0 +1,115 @@
+---
+---
+<svg viewBox="0 0 880 390" width="880" height="390" role="img" aria-labelledby="b03-c08-f2-title b03-c08-f2-desc">
+  <title id="b03-c08-f2-title">Hotel Operations Entity-Relationship Schema With PK/FK Cardinalities</title>
+  <desc id="b03-c08-f2-desc">ER diagram of the six normalized hotel tables: guests, rooms, bookings, staff, housekeeping_tasks, and audit_events showing primary keys, foreign keys, 1-to-many cardinalities, and ON DELETE policies.</desc>
+  <defs>
+    <marker id="b03-c08-f2-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-arrow)" />
+    </marker>
+    <marker id="b03-c08-f2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b03-c08-f2-amb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)" />
+    </marker>
+  </defs>
+
+  <!-- Background Frame -->
+  <rect x="10" y="10" width="860" height="346" rx="14" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.4" />
+
+  <!-- Row 1 Left: guests -->
+  <rect x="28" y="28" width="218" height="122" rx="9" fill="var(--svg-bg)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <rect x="28" y="28" width="218" height="26" rx="9" fill="var(--svg-accent-soft)" />
+  <text x="137" y="45" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-accent)">guests</text>
+  <text x="40" y="70" font-family="var(--font-mono)" font-size="9.6" font-weight="700" fill="var(--svg-ink)">PK id (INTEGER)</text>
+  <text x="40" y="88" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">   full_name (NOT NULL)</text>
+  <text x="40" y="106" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">UQ email (CHECK '@')</text>
+  <text x="40" y="124" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-muted)">   loyalty_tier (CHECK)</text>
+  <text x="40" y="140" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-muted)">   created_at</text>
+
+  <!-- Row 1 Center: bookings -->
+  <rect x="314" y="28" width="252" height="140" rx="9" fill="var(--svg-bg)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="314" y="28" width="252" height="26" rx="9" fill="var(--svg-emerald-soft)" />
+  <text x="440" y="45" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-emerald)">bookings</text>
+  <text x="326" y="70" font-family="var(--font-mono)" font-size="9.6" font-weight="700" fill="var(--svg-ink)">PK id   UQ booking_code</text>
+  <text x="326" y="88" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-emerald)">FK guest_id (RESTRICT)</text>
+  <text x="326" y="106" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-emerald)">FK room_id  (RESTRICT)</text>
+  <text x="326" y="124" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">   nightly_rate_yen &gt; 0</text>
+  <text x="326" y="142" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">   check_out &gt; check_in</text>
+  <text x="326" y="158" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-muted)">   status, created_at</text>
+
+  <!-- Row 1 Right: rooms -->
+  <rect x="634" y="28" width="218" height="122" rx="9" fill="var(--svg-bg)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <rect x="634" y="28" width="218" height="26" rx="9" fill="var(--svg-accent-soft)" />
+  <text x="743" y="45" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-accent)">rooms</text>
+  <text x="646" y="70" font-family="var(--font-mono)" font-size="9.6" font-weight="700" fill="var(--svg-ink)">PK id (INTEGER)</text>
+  <text x="646" y="88" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">UQ room_number</text>
+  <text x="646" y="106" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">   room_type, capacity 1..8</text>
+  <text x="646" y="124" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">   base_rate_yen &gt; 0</text>
+  <text x="646" y="140" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-muted)">   status (READY/OCCUPIED/...)</text>
+
+  <!-- Row 2 Left: audit_events -->
+  <rect x="28" y="212" width="234" height="124" rx="9" fill="var(--svg-bg)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <rect x="28" y="212" width="234" height="26" rx="9" fill="var(--svg-violet-soft)" />
+  <text x="145" y="229" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-violet)">audit_events</text>
+  <text x="40" y="254" font-family="var(--font-mono)" font-size="9.6" font-weight="700" fill="var(--svg-ink)">PK id (append-only)</text>
+  <text x="40" y="272" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">   entity_type, entity_id</text>
+  <text x="40" y="290" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-amber)">FK actor_staff_id (SET NULL)</text>
+  <text x="40" y="308" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">   payload_json (json_valid)</text>
+  <text x="40" y="324" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-muted)">   action, occurred_at</text>
+
+  <!-- Row 2 Center: staff -->
+  <rect x="340" y="228" width="200" height="94" rx="9" fill="var(--svg-bg)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <rect x="340" y="228" width="200" height="26" rx="9" fill="var(--svg-amber-soft)" />
+  <text x="440" y="245" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-amber)">staff</text>
+  <text x="352" y="270" font-family="var(--font-mono)" font-size="9.6" font-weight="700" fill="var(--svg-ink)">PK id (INTEGER)</text>
+  <text x="352" y="288" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">   full_name</text>
+  <text x="352" y="306" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-muted)">   role (FRONT_DESK/...)</text>
+
+  <!-- Row 2 Right: housekeeping_tasks -->
+  <rect x="616" y="212" width="236" height="124" rx="9" fill="var(--svg-bg)" stroke="var(--svg-rose)" stroke-width="1.6" />
+  <rect x="616" y="212" width="236" height="26" rx="9" fill="var(--svg-rose-soft)" />
+  <text x="734" y="229" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="800" fill="var(--svg-rose)">housekeeping_tasks</text>
+  <text x="628" y="254" font-family="var(--font-mono)" font-size="9.6" font-weight="700" fill="var(--svg-ink)">PK id (INTEGER)</text>
+  <text x="628" y="272" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-rose)">FK room_id (CASCADE)</text>
+  <text x="628" y="290" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-amber)">FK assigned_staff_id (SET NULL)</text>
+  <text x="628" y="308" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">   priority, status (CHECK)</text>
+  <text x="628" y="324" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-muted)">   created_at</text>
+
+  <!-- Relationship Lines & Cardinalities -->
+  <!-- guests 1 -- * bookings -->
+  <line x1="246" y1="88" x2="310" y2="88" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b03-c08-f2-em)" />
+  <text x="256" y="80" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-ink)">1</text>
+  <text x="296" y="80" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-emerald)">N</text>
+  <text x="280" y="104" text-anchor="middle" font-family="var(--font-mono)" font-size="8.6" fill="var(--svg-muted)">RESTRICT</text>
+
+  <!-- rooms 1 -- * bookings -->
+  <line x1="634" y1="88" x2="570" y2="88" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b03-c08-f2-em)" />
+  <text x="620" y="80" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-ink)">1</text>
+  <text x="576" y="80" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-emerald)">N</text>
+  <text x="600" y="104" text-anchor="middle" font-family="var(--font-mono)" font-size="8.6" fill="var(--svg-muted)">RESTRICT</text>
+
+  <!-- rooms 1 -- * housekeeping_tasks -->
+  <line x1="743" y1="150" x2="743" y2="208" stroke="var(--svg-arrow)" stroke-width="2" marker-end="url(#b03-c08-f2-arrow)" />
+  <text x="752" y="166" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-ink)">1</text>
+  <text x="752" y="202" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-rose)">N</text>
+  <text x="754" y="184" font-family="var(--font-mono)" font-size="8.8" fill="var(--svg-rose)">CASCADE</text>
+
+  <!-- staff 1 -- 0..* housekeeping_tasks -->
+  <line x1="540" y1="276" x2="612" y2="276" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#b03-c08-f2-amb)" />
+  <text x="548" y="268" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-ink)">1</text>
+  <text x="594" y="268" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-amber)">0..N</text>
+  <text x="578" y="292" text-anchor="middle" font-family="var(--font-mono)" font-size="8.5" fill="var(--svg-amber)">SET NULL</text>
+
+  <!-- staff 1 -- 0..* audit_events -->
+  <line x1="340" y1="276" x2="266" y2="276" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#b03-c08-f2-amb)" />
+  <text x="326" y="268" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-ink)">1</text>
+  <text x="272" y="268" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--svg-amber)">0..N</text>
+  <text x="301" y="292" text-anchor="middle" font-family="var(--font-mono)" font-size="8.5" fill="var(--svg-amber)">SET NULL</text>
+
+  <!-- Footer -->
+  <text x="440" y="376" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Choose ON DELETE intentionally: RESTRICT protects financial history, CASCADE cleans owned sub-records, SET NULL preserves unassigned work.
+  </text>
+</svg>

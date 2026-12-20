@@ -1,0 +1,77 @@
+---
+---
+<svg viewBox="0 0 880 320" width="880" height="320" role="img" aria-labelledby="b03-c11-f2-title b03-c11-f2-desc">
+  <title id="b03-c11-f2-title">Zero-Downtime Expand-Backfill-Switch-Contract Schema Migration Timeline</title>
+  <desc id="b03-c11-f2-desc">Four-phase zero-downtime database migration timeline: Phase 1 Expand adds nullable or defaulted column alongside old column; Phase 2 Backfill populates historical rows in batches while app dual-writes; Phase 3 Switch reads exclusively from new column; Phase 4 Contract drops old column once old app code is retired.</desc>
+  <defs>
+    <marker id="b03-c11-f2-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+  </defs>
+
+  <!-- Banner -->
+  <text x="440" y="30" text-anchor="middle" font-family="var(--font-display)" font-size="12.5" font-weight="800" fill="var(--svg-ink)">ZERO-DOWNTIME EXPAND &amp; CONTRACT MIGRATION TIMELINE (RENAMING / SPLITTING A COLUMN SAFELY)</text>
+
+  <!-- Phase 1: EXPAND -->
+  <rect x="16" y="50" width="194" height="206" rx="11" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <rect x="16" y="50" width="194" height="32" rx="11" fill="var(--svg-accent-soft)" />
+  <text x="113" y="71" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-accent)">1. EXPAND</text>
+  <text x="28" y="102" font-family="var(--font-mono)" font-size="9.2" font-weight="700" fill="var(--svg-ink)">Migration v004:</text>
+  <text x="28" y="120" font-family="var(--font-mono)" font-size="9" fill="var(--svg-accent)">ADD COLUMN new_col</text>
+  <text x="28" y="136" font-family="var(--font-mono)" font-size="9" fill="var(--svg-muted)">(nullable / default)</text>
+  <line x1="28" y1="154" x2="198" y2="154" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="28" y="174" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-ink)">Old &amp; new API pods</text>
+  <text x="28" y="190" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-ink)">both run cleanly.</text>
+  <text x="28" y="216" font-family="var(--font-mono)" font-size="9" font-weight="700" fill="var(--svg-emerald)">App: read old_col</text>
+  <text x="28" y="234" font-family="var(--font-mono)" font-size="9" font-weight="700" fill="var(--svg-emerald)">     dual-write both</text>
+
+  <line x1="212" y1="152" x2="232" y2="152" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#b03-c11-f2-arrow)" />
+
+  <!-- Phase 2: BACKFILL -->
+  <rect x="236" y="50" width="194" height="206" rx="11" fill="var(--svg-card)" stroke="var(--svg-violet)" stroke-width="1.8" />
+  <rect x="236" y="50" width="194" height="32" rx="11" fill="var(--svg-violet-soft)" />
+  <text x="333" y="71" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-violet)">2. BACKFILL</text>
+  <text x="248" y="102" font-family="var(--font-mono)" font-size="9.2" font-weight="700" fill="var(--svg-ink)">Batched Worker:</text>
+  <text x="248" y="120" font-family="var(--font-mono)" font-size="9" fill="var(--svg-violet)">UPDATE 1,000 rows</text>
+  <text x="248" y="136" font-family="var(--font-mono)" font-size="9" fill="var(--svg-muted)">per small tx</text>
+  <line x1="248" y1="154" x2="418" y2="154" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="248" y="174" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-ink)">Copies historical rows</text>
+  <text x="248" y="190" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-ink)">without table locks.</text>
+  <text x="248" y="216" font-family="var(--font-mono)" font-size="9" font-weight="700" fill="var(--svg-emerald)">Verify: 0 NULLs left</text>
+  <text x="248" y="234" font-family="var(--font-mono)" font-size="9" font-weight="700" fill="var(--svg-emerald)">Add NOT NULL check</text>
+
+  <line x1="432" y1="152" x2="452" y2="152" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#b03-c11-f2-arrow)" />
+
+  <!-- Phase 3: SWITCH -->
+  <rect x="456" y="50" width="194" height="206" rx="11" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="456" y="50" width="194" height="32" rx="11" fill="var(--svg-emerald-soft)" />
+  <text x="553" y="71" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-emerald)">3. SWITCH</text>
+  <text x="468" y="102" font-family="var(--font-mono)" font-size="9.2" font-weight="700" fill="var(--svg-ink)">Rolling Deploy v2:</text>
+  <text x="468" y="120" font-family="var(--font-mono)" font-size="9" fill="var(--svg-emerald)">App reads new_col</text>
+  <text x="468" y="136" font-family="var(--font-mono)" font-size="9" fill="var(--svg-emerald)">App writes new_col</text>
+  <line x1="468" y1="154" x2="638" y2="154" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="468" y="174" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-ink)">Wait until 100% of</text>
+  <text x="468" y="190" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-ink)">old pods drain out.</text>
+  <text x="468" y="216" font-family="var(--font-mono)" font-size="9" font-weight="700" fill="var(--svg-amber)">Zero references to</text>
+  <text x="468" y="234" font-family="var(--font-mono)" font-size="9" font-weight="700" fill="var(--svg-amber)">old_col remain!</text>
+
+  <line x1="652" y1="152" x2="672" y2="152" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#b03-c11-f2-arrow)" />
+
+  <!-- Phase 4: CONTRACT -->
+  <rect x="676" y="50" width="188" height="206" rx="11" fill="var(--svg-card)" stroke="var(--svg-amber)" stroke-width="1.8" />
+  <rect x="676" y="50" width="188" height="32" rx="11" fill="var(--svg-amber-soft)" />
+  <text x="770" y="71" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-amber)">4. CONTRACT</text>
+  <text x="688" y="102" font-family="var(--font-mono)" font-size="9.2" font-weight="700" fill="var(--svg-ink)">Migration v005:</text>
+  <text x="688" y="120" font-family="var(--font-mono)" font-size="9" fill="var(--svg-amber)">DROP COLUMN old_col</text>
+  <text x="688" y="136" font-family="var(--font-mono)" font-size="9" fill="var(--svg-muted)">(safe cleanup!)</text>
+  <line x1="688" y1="154" x2="852" y2="154" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="688" y="174" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-ink)">Schema is clean with</text>
+  <text x="688" y="190" font-family="var(--font-body)" font-size="9.5" fill="var(--svg-ink)">zero dropped requests.</text>
+  <text x="688" y="216" font-family="var(--font-mono)" font-size="9" font-weight="700" fill="var(--svg-emerald)">Forward-only SHA-256</text>
+  <text x="688" y="234" font-family="var(--font-mono)" font-size="9" font-weight="700" fill="var(--svg-emerald)">recorded in history</text>
+
+  <!-- Footer -->
+  <text x="440" y="294" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Never rename or drop a live column in one migration while older application servers are still querying it!
+  </text>
+</svg>

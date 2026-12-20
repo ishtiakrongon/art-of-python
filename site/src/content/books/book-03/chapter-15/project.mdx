@@ -1,0 +1,190 @@
+---
+title: "Chapter 15 Project: Hotel Room Operations Backend Service (ops_service/)"
+subtitle: "Assemble a complete, zero-dependency Python 3.14+ modular monolith backend with WSGI routing, RFC 9457 errors, SQLite transactions, idempotency, rate limiting, scrypt/HMAC RBAC, caching, and health probes."
+bookId: "book-03"
+chapterId: "B03-C15"
+chapterNumber: 15
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "project"
+readingTime: "35 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step Book III capstone: assemble the multi-module ops_service package (config, models, migrations, auth, resilience, repository, service, wsgi_app, demo) and verify every backend invariant with end-to-end pytest tests."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Capstone Brief & Requirements
+
+You are assembling **`ops_service/`**, a complete, production-structured **Hotel Room Operations Backend Service** built exclusively with the Python `3.14+` standard library.
+
+### End-to-End Architectural Requirements
+
+| ID | Layer | Requirement |
+|---|---|---|
+| **R1** | Config & Models | 12-factor frozen `OpsConfig.from_env(...)` with secret redaction, immutable domain dataclasses, and RFC 9457 `ProblemDetail` + `AppError` hierarchy (`401`, `403`, `404`, `409`, `422`, `429`). |
+| **R2** | Migrations & Repo | Versioned idempotent SQLite migrations (`users`, `rooms`, `bookings` with date `CHECK` & indexes, `idempotency_keys`), `BEGIN IMMEDIATE` overlap prevention, atomic idempotency replay/conflict detection, and keyset cursor pagination. |
+| **R3** | Auth & Resilience | Salted `hashlib.scrypt` + HMAC-SHA256 tokens (`header.payload.sig`), RBAC + anti-IDOR ownership guards, `TokenBucketLimiter` (`429` + `Retry-After`), `TtlLruCache`, `JsonLogSink`, and `MetricsRegistry`. |
+| **R4** | Service & WSGI | `OpsService` coordinating cache-aside room reads with post-commit invalidation, plus PEP 3333 `OpsApplication` serving `/v1/auth/login`, `/v1/rooms`, `/v1/bookings`, `/healthz`, `/readyz`, `/metrics` with `X-Request-ID` propagation. |
+| **R5** | Verification | In-process WSGI end-to-end `pytest` suite (`test_b03_c15.py`) verifying every single invariant with zero disk `.db` leaks and zero bound OS ports. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch15_capstone\ops_service
+cd D:\python-practice\b03_ch15_capstone
+```
+
+Target package structure:
+
+```text frame="none"
+b03_ch15_capstone/
+  ops_service/
+    __init__.py      # Public exports + create_app()
+    config.py        # 12-factor frozen OpsConfig + secret redaction
+    models.py        # Domain dataclasses + RFC 9457 ProblemDetail + AppError
+    migrations.py    # Versioned idempotent SQLite DDL
+    auth.py          # scrypt + HMAC-SHA256 tokens + RBAC/IDOR guards
+    resilience.py    # TokenBucketLimiter, TtlLruCache, JsonLogSink, Metrics
+    repository.py    # BEGIN IMMEDIATE overlap & idempotency + cursor paging
+    service.py       # Application use-cases & post-commit cache invalidation
+    wsgi_app.py      # PEP 3333 WSGI adapter + in-process dispatch()
+    demo.py          # Runnable end-to-end walkthrough
+  test_ops_service.py
+```
+
+---
+
+## Milestone 1: Config, Domain Models & Versioned Migrations
+
+**Goal:** Establish the inner core (`config.py`, `models.py`, `migrations.py`) with strict invariants and zero upward dependencies (Requirements **R1–R2**).
+
+<CodeFile
+  src="book-03/ch-15/project/ops_service/config.py"
+  title="ops_service/config.py"
+  mark={[15, 22, 34, 59]}
+/>
+
+<CodeFile
+  src="book-03/ch-15/project/ops_service/models.py"
+  title="ops_service/models.py"
+  mark={[78, 97, 134, 140]}
+/>
+
+<CodeFile
+  src="book-03/ch-15/project/ops_service/migrations.py"
+  title="ops_service/migrations.py"
+  mark={[33, 35, 62, 70]}
+/>
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice <code>isolation_level=None</code> in <code>open_connection</code> paired with explicit <code>BEGIN IMMEDIATE</code> / <code>COMMIT</code> / <code>ROLLBACK</code>! Turning off Python's implicit autocommit magic puts you in full deterministic control of SQLite write locks.
+</Callout>
+
+---
+
+## Milestone 2: Security (`auth.py`) & Operational Primitives (`resilience.py`)
+
+**Goal:** Wire salted `scrypt`, HMAC-SHA256 bearer tokens, RBAC/anti-IDOR helpers, Token-Bucket rate limiting, bounded TTL+LRU caching, redacted JSON logging, and metrics counters/histograms (Requirement **R3**).
+
+<CodeFile
+  src="book-03/ch-15/project/ops_service/auth.py"
+  title="ops_service/auth.py"
+  ins={[31, 65, 131, 174, 184]}
+/>
+
+<CodeFile
+  src="book-03/ch-15/project/ops_service/resilience.py"
+  title="ops_service/resilience.py"
+  ins={[35, 61, 88, 118]}
+/>
+
+---
+
+## Milestone 3: Transactional Repository (`repository.py`) & Service (`service.py`)
+
+**Goal:** Enforce atomic idempotency + double-booking overlap protection inside `BEGIN IMMEDIATE`, keyset cursor pagination, and post-commit cache invalidation (Requirements **R2 & R4**).
+
+<CodeFile
+  src="book-03/ch-15/project/ops_service/repository.py"
+  title="ops_service/repository.py"
+  ins={[165, 183, 200, 267, 295]}
+/>
+
+<CodeFile
+  src="book-03/ch-15/project/ops_service/service.py"
+  title="ops_service/service.py"
+  ins={[148, 151, 174, 185, 224]}
+/>
+
+---
+
+## Milestone 4: WSGI Adapter (`wsgi_app.py`), Package Exports & Live Demo
+
+**Goal:** Connect all layers inside `create_app()`, handle HTTP routing + RFC 9457 error formatting + `X-Request-ID`, and run the complete end-to-end walkthrough (Requirements **R4–R5**).
+
+<CodeFile
+  src="book-03/ch-15/project/ops_service/wsgi_app.py"
+  title="ops_service/wsgi_app.py"
+  ins={[88, 99, 108, 250, 291]}
+/>
+
+<CodeFile
+  src="book-03/ch-15/project/ops_service/__init__.py"
+  title="ops_service/__init__.py"
+/>
+
+<CodeFile
+  src="book-03/ch-15/project/ops_service/demo.py"
+  title="ops_service/demo.py"
+  mark={[18, 46, 56, 86, 101, 110]}
+/>
+
+Run the capstone walkthrough in PowerShell from `b03_ch15_capstone/`:
+
+```powershell title="PowerShell"
+uv run python -m ops_service.demo
+```
+
+Exact verified terminal output (booking random hex suffix will vary):
+
+```text frame="terminal"
+GET /v1/rooms/301 -> 200 (¥18,500, cache_hits=1)
+POST /v1/bookings -> 201 (id=bk_0001_e04e83, replay_same=True, replay_hdr=true)
+Overlap POST /v1/bookings -> 409 (Conflict)
+IDOR GET /v1/bookings/bk_0001_e04e83 -> 403 (Forbidden)
+Probes -> /healthz=200 (alive), /readyz=200 (ready)
+```
+
+---
+
+## Step 5: End-to-End Automated Verification With `pytest`
+
+Our capstone test suite (`test_b03_c15.py`) exercises every single layer through real WSGI dispatch without touching disk or binding OS ports:
+
+<CodeFile
+  src="book-03/ch-15/tests/test_b03_c15.py"
+  title="test_b03_c15.py"
+  startLine={84}
+  endLine={245}
+/>
+
+Run your full verification gate:
+
+```powershell title="PowerShell"
+uv run pytest -v
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Book III Complete — Production Fundamentals Mastered!">
+  You just built a complete, tested, observable, secure, transactional HTTP backend service using <strong>zero third-party runtime dependencies</strong>. Every abstraction you encounter in Book IV (FastAPI, Pydantic v2, SQLAlchemy 2.x, Alembic, Redis, OpenTelemetry) now rests on rock-solid mental models!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Take `ops_service/` one step further on your own:
+1. **`POST /v1/auth/logout` Endpoint:** Wire token revocation (`tokens.revoke(claims.token_id)`) into `OpsService` and `OpsApplication`, returning `204 No Content`, and verify that reusing the logged-out bearer token immediately returns RFC 9457 `401 Unauthorized`.
+2. **Conditional `ETag` Caching on `GET /v1/rooms/{id}`:** Compute a weak `ETag` from `(room_id, name, rate_yen)` and return `304 Not Modified` with an empty body whenever the client sends a matching `If-None-Match` header!

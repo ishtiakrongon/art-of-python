@@ -1,0 +1,144 @@
+---
+title: "Chapter 8 Exercises"
+subtitle: "Six exercises covering normalization anomalies, key design, ON DELETE behavior, SQLite STRICT/FK traps, many-to-many modeling, and PostgreSQL DDL translation."
+bookId: "book-03"
+chapterId: "B03-C08"
+chapterNumber: 8
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice diagnosing 1NF-3NF violations, designing surrogate + natural keys, debugging SQLite foreign-key bugs, building many-to-many join tables, and porting SQLite schemas to PostgreSQL."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Work through every exercise locally in VS Code before checking the Solutions tab.
+
+---
+
+### Exercise 1 — Spot the Normal Form Violations <DifficultyBadge level="easy" />
+
+Inspect this proposed `invoices` table for a hotel spa:
+
+```sql
+CREATE TABLE spa_orders (
+    order_id INTEGER PRIMARY KEY,
+    guest_id INTEGER NOT NULL,
+    guest_phone TEXT NOT NULL,
+    service_codes TEXT NOT NULL,  -- e.g. 'MASSAGE,SAUNA,FACIAL'
+    total_yen INTEGER NOT NULL
+);
+```
+
+1. Identify which column violates **1NF** and explain why it breaks querying and constraints.
+2. Identify which column violates **3NF** (transitive dependency) and explain the concrete **update anomaly** it causes.
+
+<Hint label="Hint — Look for comma-separated lists and attributes that belong to guests">
+  Ask two questions: (1) Can a single cell hold multiple independent items? (2) Does <code>guest_phone</code> depend on <code>order_id</code>, or on <code>guest_id</code>?
+</Hint>
+
+---
+
+### Exercise 2 — Choosing `ON DELETE` Policies <DifficultyBadge level="easy" />
+
+For each parent → child foreign key below, choose the safest `ON DELETE` policy (`RESTRICT`, `CASCADE`, or `SET NULL`) and justify your answer in 1–2 sentences:
+
+1. `bookings(id)` → `payments(booking_id)` (financial payment ledger)
+2. `rooms(id)` → `room_photos(room_id)` (marketing gallery images owned by a room)
+3. `staff(id)` → `maintenance_tickets(assigned_staff_id)` (an open plumbing repair ticket)
+
+<Hint label="Hint — Ask what happens to business reality when the parent disappears">
+  Should deleting a booking silently erase an audited credit-card payment? Should deleting a departing technician erase an unfixed broken pipe?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Three Silent Schema Bugs <DifficultyBadge level="medium" />
+
+The SQLite setup function below runs without error, yet fails **three** production data-integrity expectations. Spot all three bugs and fix them:
+
+```python title="buggy_schema.py"
+import sqlite3
+
+
+def init_db() -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(
+        """
+        CREATE TABLE guests (
+            id INTEGER PRIMARY KEY,
+            email TEXT NOT NULL UNIQUE
+        );
+
+        CREATE TABLE bookings (
+            id INTEGER PRIMARY KEY,
+            guest_id INTEGER REFERENCES guests(id),
+            nightly_rate_yen INTEGER NOT NULL,
+            check_in TEXT NOT NULL,
+            check_out TEXT NOT NULL
+        );
+        """
+    )
+    return conn
+```
+
+1. Inserting a booking with `guest_id = 42` succeeds even though `guests` is empty.
+2. Inserting `nightly_rate_yen = "free"` succeeds without raising `IntegrityError`!
+3. Inserting `guest_id = NULL` succeeds, creating an anonymous booking!
+
+<Hint label="Hint — Check connection pragmas, table keywords, and column nullability">
+  Look at (1) missing <code>PRAGMA foreign_keys = ON</code>, (2) missing <code>STRICT</code> (plus <code>CHECK</code> for positive rates), and (3) nullable <code>guest_id</code>!
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Many-to-Many `amenities` & `room_amenities` <DifficultyBadge level="medium" />
+
+Extend `hotel_schema.py` by writing DDL and a Python helper `assign_amenity(conn, room_id, amenity_code)` that:
+1. Creates `amenities(id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, label TEXT NOT NULL) STRICT`.
+2. Creates a junction table `room_amenities(room_id INTEGER NOT NULL, amenity_id INTEGER NOT NULL, PRIMARY KEY (room_id, amenity_id)) STRICT` with `ON DELETE CASCADE` on both foreign keys.
+3. Proves with `pytest` that:
+   - Assigning the same amenity twice to the same room raises `sqlite3.IntegrityError` (enforced by the composite PK).
+   - Deleting a room automatically removes its rows from `room_amenities` while leaving the `amenities` catalog untouched!
+
+<Hint label="Hint — Composite PRIMARY KEY prevents duplicate pairs automatically">
+  Declaring <code>PRIMARY KEY (room_id, amenity_id)</code> enforces uniqueness across the pair without needing a throwaway surrogate column on a pure join table.
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Case-Insensitive Email Uniqueness & Normalization Guard <DifficultyBadge level="hard" />
+
+By default in SQLite (and PostgreSQL!), `'Aoi@Example.JP'` and `'aoi@example.jp'` are **different strings**, so a standard `UNIQUE` constraint lets the same guest register twice with different casing!
+
+Design a database-level defense in SQLite `3.50+` (without relying solely on Python `.lower()`) using **two complementary mechanisms**:
+1. Add a `CHECK (email = lower(trim(email)))` constraint on `guests.email` so uppercase or padded emails are rejected outright at the DB boundary.
+2. Alternatively, show how `UNIQUE` with `COLLATE NOCASE` behaves in SQLite—and compare its trade-off against canonical lowercase storage (`CHECK (email = lower(email))` + PostgreSQL `CREATE UNIQUE INDEX ... ON guests (lower(email))`).
+3. Write a `pytest` test proving `'Aoi@Example.JP'` and `' aoi@example.jp '` are both rejected by `sqlite3.IntegrityError`.
+
+<Hint label="Hint — Canonical storage beats collation surprises across engines">
+  <code>CHECK (email = lower(trim(email)) AND instr(email, '@') &gt; 1)</code> forces every caller—Python API, CLI script, or migration—to store canonical lowercase emails identically in both SQLite and PostgreSQL.
+</Hint>
+
+---
+
+### Exercise 6 — Production Port: Translating Hotel Schema DDL to PostgreSQL <DifficultyBadge level="hard" />
+
+Translate the `guests`, `bookings`, and `audit_events` tables from `hotel_schema.py` into idiomatic **PostgreSQL 16+** DDL. Your translation must:
+1. Replace SQLite `INTEGER PRIMARY KEY` with SQL-standard `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY`.
+2. Replace `TEXT` dates/timestamps with native `DATE` and `TIMESTAMPTZ NOT NULL DEFAULT now()`.
+3. Replace `payload_json TEXT CHECK (json_valid(...))` with native `JSONB NOT NULL`.
+4. Add a PostgreSQL **exclusion constraint** (`EXCLUDE USING gist`)—or explain conceptually how `daterange(check_in_date, check_out_date, '[)')` prevents two active bookings for the same `room_id` from ever overlapping on dates!
+
+<Hint label="Hint — PostgreSQL daterange uses half-open intervals '[)'">
+  A hotel stay from May 1 to May 4 occupies nights May 1, 2, 3 — represented cleanly as half-open <code>daterange('2026-05-01', '2026-05-04', '[)')</code> so the next guest can check in on May 4 without colliding!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Compare Your Schema Designs?">
+  Once you have written and tested your solutions locally, open <a href="/book-03/chapter-08/solutions/"><strong>4. Solutions</strong></a> for complete annotated answers and PostgreSQL DDL patterns.
+</Callout>

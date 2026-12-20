@@ -1,0 +1,179 @@
+---
+title: "Chapter 6 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and database trade-offs for all six exercises."
+bookId: "book-03"
+chapterId: "B03-C06"
+chapterNumber: 6
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "solutions"
+readingTime: "16 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 6: OFFSET deletion skip trace, composite index rules, fixing SQL injection in sort/filter, EXPLAIN QUERY PLAN verification, HMAC-signed cursors, and backward keyset pagination."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Indexes + allow-lists + opaque anchors = predictable scale">
+  Keyset pagination only delivers O(log N) speed when backed by matching composite indexes, allow-listed sort columns, and tamper-evident opaque cursors.
+</Callout>
+
+---
+
+### Solution 1 — Trace by Hand: Deletion Drift Under `OFFSET`
+
+1. Initially `[bk-5, bk-4, bk-3, bk-2, bk-1]`. Page 1 (`OFFSET 0, LIMIT 2`) returns `[bk-5, bk-4]`.
+2. After `bk-5` is deleted, the remaining rows are `[bk-4, bk-3, bk-2, bk-1]`.
+3. `LIMIT 2 OFFSET 2` skips indices `0` (`bk-4`) and `1` (`bk-3`), returning **`[bk-2, bk-1]`**—meaning **`bk-3` was silently skipped** and the user never saw it!
+4. With a keyset cursor anchored on `bk-4` (`< (ts_4, 'bk-4')`), deleting `bk-5` has zero effect on rows after `bk-4`: Page 2 cleanly returns **`[bk-3, bk-2]`** with zero skipped rows!
+
+---
+
+### Solution 2 — Tie-Breakers & `EXPLAIN QUERY PLAN`
+
+1. **Why `created_at` alone breaks:** Under concurrent writes or batch imports, multiple rows share identical timestamps even at microsecond precision. Filtering `created_at < last_ts` drops every remaining tied row permanently; using `<=` duplicates the anchor row. Adding a unique tie-breaker (`id`) makes the ordering strictly total.
+2. **Why `limit + 1` beats `COUNT(*)`:** Fetching one extra row in the same index seek costs virtually nothing (usually on the same B-tree leaf page), whereas `SELECT COUNT(*)` must scan every matching row across the entire table/index on every page load.
+3. **Required composite indexes:** Create `CREATE INDEX idx_created_id ON bookings (created_at, id)` and `CREATE INDEX idx_total_id ON bookings (total_yen, id)` so both `ORDER BY` directions read directly from the index without a temporary sort.
+
+---
+
+### Solution 3 — Bug Hunt: Fixing SQL Injection, Unbounded Limit & Tie-Breaker
+
+```python title="fixed_query_endpoint.py"
+import sqlite3
+from urllib.parse import parse_qs
+
+ALLOWED_SORTS = {"created_at": "created_at", "total_yen": "total_yen"}
+MAX_LIMIT = 100
+
+
+def safe_list_bookings(
+    conn: sqlite3.Connection, query_string: str
+) -> list[tuple[object, ...]]:
+    params = parse_qs(query_string)
+    raw_sort = params.get("sort", ["created_at"])[0]
+    if raw_sort not in ALLOWED_SORTS:
+        raise ValueError(f"Unsupported sort field: '{raw_sort}'")
+    sort_col = ALLOWED_SORTS[raw_sort]
+
+    limit = int(params.get("limit", ["20"])[0])
+    if not (1 <= limit <= MAX_LIMIT):
+        raise ValueError(f"limit must be 1..{MAX_LIMIT}")
+
+    status = params.get("status", ["confirmed"])[0]
+    sql = (
+        "SELECT id, created_at FROM bookings "
+        "WHERE status = ? "
+        f"ORDER BY {sort_col} DESC, id DESC LIMIT ?"
+    )
+    return conn.execute(sql, (status, limit)).fetchall()
+```
+
+Every value (`status`, `limit`) uses `?` placeholders, `sort_col` comes strictly from `ALLOWED_SORTS`, `limit` is capped at `100`, and `id DESC` makes tie-breaking deterministic.
+
+---
+
+### Solution 4 — Verifying Index Usage With `EXPLAIN QUERY PLAN`
+
+```python title="verify_query_plan.py"
+import sqlite3
+
+
+def explain_plan(
+    conn: sqlite3.Connection, sql: str, params: list[object]
+) -> list[str]:
+    rows = conn.execute(f"EXPLAIN QUERY PLAN {sql}", params).fetchall()
+    return [str(row[3]) for row in rows]
+
+
+def assert_uses_index_without_temp_sort(
+    conn: sqlite3.Connection, sort_col: str, expected_index: str
+) -> None:
+    sql = (
+        "SELECT id FROM bookings "
+        f"ORDER BY {sort_col} DESC, id DESC LIMIT ?"
+    )
+    plan = explain_plan(conn, sql, [21])
+    joined = " | ".join(plan)
+    assert expected_index in joined, f"Expected {expected_index}, got {joined}"
+    assert "USE TEMP B-TREE FOR ORDER BY" not in joined
+```
+
+Running `EXPLAIN QUERY PLAN` in automated tests catches missing composite indexes in CI long before a slow query reaches production.
+
+---
+
+### Solution 5 — HMAC-SHA256 Signed Opaque Cursors
+
+```python title="signed_cursor.py"
+import base64
+import hashlib
+import hmac
+import json
+from typing import Any
+
+
+def encode_signed_cursor(payload: dict[str, Any], secret: bytes) -> str:
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    body_b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    mac = hmac.new(secret, body_b64.encode("ascii"), hashlib.sha256).digest()[
+        :16
+    ]
+    sig_b64 = base64.urlsafe_b64encode(mac).decode("ascii").rstrip("=")
+    return f"{body_b64}.{sig_b64}"
+
+
+def decode_signed_cursor(token: str, secret: bytes) -> dict[str, Any]:
+    if "." not in token:
+        raise ValueError("Invalid cursor format.")
+    body_b64, sig_b64 = token.split(".", maxsplit=1)
+    expected_mac = hmac.new(
+        secret, body_b64.encode("ascii"), hashlib.sha256
+    ).digest()[:16]
+    expected_b64 = (
+        base64.urlsafe_b64encode(expected_mac).decode("ascii").rstrip("=")
+    )
+    if not hmac.compare_digest(sig_b64, expected_b64):
+        raise ValueError("Invalid cursor signature.")
+    padded = body_b64 + "=" * (-len(body_b64) % 4)
+    return json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+```
+
+Checking `hmac.compare_digest` *before* base64-decoding or JSON-parsing guarantees attackers cannot even feed crafted JSON into `json.loads`.
+
+---
+
+### Solution 6 — Backward Keyset Pagination (`prev_cursor`)
+
+```python title="backward_keyset.py"
+import sqlite3
+from typing import Any
+
+
+def query_previous_desc(
+    conn: sqlite3.Connection,
+    *,
+    sort_col: str,
+    anchor_val: str | int,
+    anchor_id: str,
+    limit: int,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Walk backward on a DESC-sorted feed by flipping to '>' + ASC, then reversing."""
+    sql = (
+        "SELECT id, created_at, total_yen FROM bookings "
+        f"WHERE ({sort_col} > ?) OR ({sort_col} = ? AND id > ?) "
+        f"ORDER BY {sort_col} ASC, id ASC "
+        "LIMIT ?"
+    )
+    rows = conn.execute(
+        sql, (anchor_val, anchor_val, anchor_id, limit + 1)
+    ).fetchall()
+    has_prev = len(rows) > limit
+    page = [
+        {"id": r[0], "created_at": r[1], "total_yen": r[2]}
+        for r in rows[:limit]
+    ]
+    page.reverse()  # Restore original DESC display order!
+    return page, has_prev
+```
+
+**Why reversing works cleanly:** Walking `ASC` from `bk-0003` finds the closest preceding rows (`bk-0004`, then `bk-0005`, plus a peek row if any exists before `bk-0005`). Slicing `[:limit]` takes the exact previous page, and `.reverse()` restores `[bk-0005, bk-0004]` in descending display order!

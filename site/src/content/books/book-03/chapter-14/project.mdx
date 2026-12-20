@@ -1,0 +1,164 @@
+---
+title: "Chapter 14 Project: Instrumented Cache-Aside Layer, Telemetry & Health Probes"
+subtitle: "Build a 12-factor typed config loader, an O(1) TTL+LRU cache-aside service over SQLite, redacted JSON logging, latency histograms, and /healthz vs /readyz probes."
+bookId: "book-03"
+chapterId: "B03-C14"
+chapterNumber: 14
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: build AppConfig with secret redaction, TtlLruCache over OrderedDict, JsonLogSink with X-Request-ID correlation, MetricsRegistry histograms, HealthProbe, and InstrumentedRoomService."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building **`observability_kit.py`**, a zero-dependency operational toolkit combining typed 12-factor configuration, a bounded TTL + LRU cache-aside layer over `:memory:` SQLite, redacted structured JSON logging, in-memory counters + latency histograms, and `/healthz` vs. `/readyz` probes.
+
+### Functional & Operational Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Parse environment mappings into a frozen `AppConfig` (`env`, `db_path`, `cache_max_size`, `cache_ttl_s`, `log_level`, `signing_secret`), rejecting short secrets (`< 16` chars) or invalid values at boot, and masking `signing_secret` in `__repr__` and `safe_dict()`. |
+| **R2** | Implement generic `TtlLruCache[K, V]` backed by `collections.OrderedDict` with `O(1)` LRU eviction, `time.monotonic`-compatible injectable clock TTL checks, `invalidate()`, and `CacheStats` (`hits`, `misses`, `evictions`, `invalidations`, `size`). |
+| **R3** | Implement `JsonLogSink` emitting compact single-line JSON with `request_id` correlation and automatic redaction of sensitive field names (`password`, `secret`, `signing_secret`, `token`, `authorization`, `api_key`). |
+| **R4** | Implement `MetricsRegistry` (counters + cumulative millisecond latency histogram buckets) and `HealthProbe` (`liveness()` returning `200` without touching SQLite; `readiness(conn)` executing `SELECT 1` and returning `503` on SQLite failure). |
+| **R5** | Wire everything into `InstrumentedRoomService` performing cache-aside reads and post-commit invalidation, verified end-to-end with `pytest`. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch14_obs
+cd D:\python-practice\b03_ch14_obs
+```
+
+Create two files inside `b03_ch14_obs/`:
+
+```text frame="none"
+b03_ch14_obs/
+  observability_kit.py        # Evolving implementation (Milestones 1 -> 4)
+  test_observability_kit.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: 12-Factor Typed Configuration & Secret Redaction
+
+**Goal:** Parse and validate configuration once at startup and make accidental secret leaks impossible via `field(repr=False)`, custom `__repr__`, and `safe_dict()` (Requirement **R1**).
+
+<CodeFile
+  src="book-03/ch-14/project/m1_typed_config.py"
+  title="observability_kit.py (Milestone 1)"
+  mark={[19, 21, 32, 42, 48]}
+/>
+
+Run Milestone 1 in PowerShell:
+
+```powershell title="PowerShell"
+uv run python observability_kit.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+AppConfig(env='staging', db_path=':memory:', cache_max_size=64, cache_ttl_s=30.0, log_level='INFO', signing_secret='***REDACTED***')
+Safe dict: {'env': 'staging', 'db_path': ':memory:', 'cache_max_size': 64, 'cache_ttl_s': 30.0, 'log_level': 'INFO', 'signing_secret': '***REDACTED***'}
+```
+
+---
+
+## Milestone 2: `TtlLruCache` & SQLite Cache-Aside Service
+
+**Goal:** Build `TtlLruCache[K, V]` using PEP 695 generic syntax and `OrderedDict`, then wire `RoomCatalogService` to invalidate cached keys strictly after SQLite commits (Requirement **R2**).
+
+<CodeFile
+  src="book-03/ch-14/project/m2_ttl_lru_cache.py"
+  title="observability_kit.py (Milestone 2)"
+  ins={[21, 47, 51, 59, 102, 107]}
+/>
+
+<Callout kind="checkpoint" title="Milestone 2 Checkpoint">
+  Notice <code>return dict(cached)</code> in <code>get_room</code>! Returning a shallow copy prevents a caller mutating the returned dictionary from silently corrupting the cached entry shared by future requests.
+</Callout>
+
+---
+
+## Milestone 3: `JsonLogSink`, `MetricsRegistry` & `HealthProbe`
+
+**Goal:** Add structured redacted JSON logs, cumulative latency histogram buckets, and distinct liveness/readiness probes (Requirements **R3–R4**).
+
+<CodeFile
+  src="book-03/ch-14/project/m3_telemetry_and_health.py"
+  title="observability_kit.py (Milestone 3)"
+  ins={[36, 46, 65, 96, 100]}
+/>
+
+---
+
+## Milestone 4: Complete Reference (`InstrumentedRoomService`)
+
+**Goal:** Combine configuration, TTL+LRU caching, structured logs, metrics, and health probes inside `InstrumentedRoomService` (Requirement **R5**).
+
+Replace `observability_kit.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-03/ch-14/project/observability_kit.py"
+  title="observability_kit.py (Complete Reference)"
+  ins={[249, 282, 297, 303, 333]}
+/>
+
+Run the finished script in PowerShell:
+
+```powershell title="PowerShell"
+uv run python observability_kit.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+Config: AppConfig(env='production', db_path=':memory:', cache_max_size=4, cache_ttl_s=30.0, log_level='INFO', signing_secret='***REDACTED***')
+Read 1 (DB): {'room_id': '301', 'name': 'Kyoto Twin', 'rate_yen': 18500}
+Read 2 (Cache): {'room_id': '301', 'name': 'Kyoto Twin', 'rate_yen': 18500}
+Read 3 (Post-Invalidation): {'room_id': '301', 'name': 'Kyoto Twin', 'rate_yen': 21000}
+Cache stats: CacheStats(hits=1, misses=2, evictions=0, invalidations=1, size=1)
+Counters: {'room_writes_total': 2, 'cache_misses_total': 2, 'cache_hits_total': 1, 'cache_invalidations_total': 1}
+Healthz: ProbeResult(status_code=200, ok=True, detail='alive')
+Readyz: ProbeResult(status_code=200, ok=True, detail='ready')
+Last JSON log: {"event":"room.fetched","level":"INFO","request_id":"req-05","room_id":"301","source":"sqlite"}
+```
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Review the automated verification suite covering config redaction, LRU eviction, TTL expiration, post-commit invalidation, log correlation, metrics counters, and degraded `/readyz` (`503`):
+
+<CodeFile
+  src="book-03/ch-14/tests/test_b03_c14.py"
+  title="test_b03_c14.py"
+  startLine={46}
+  endLine={136}
+/>
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Proving /readyz Fails Without Breaking /healthz">
+  Look at lines 134–136 of the test suite: closing the SQLite connection flips <code>/readyz</code> from <code>200</code> to <code>503</code> while <code>/healthz</code> stays <code>200</code>—exactly how Kubernetes expects liveness and readiness probes to behave during a database outage!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Extend `observability_kit.py` on your own:
+1. **TTL Jitter Against Stampedes:** Add an optional `jitter_ratio: float = 0.0` (e.g., `0.1` for ±10%) and injectable `rng` to `TtlLruCache` so cached entries expire over a spread window instead of all at once.
+2. **Prometheus Text Exporter:** Add `MetricsRegistry.to_prometheus_text() -> str` rendering counters and `_bucket{le="..."}` histogram lines in standard Prometheus exposition format!

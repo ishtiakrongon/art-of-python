@@ -1,0 +1,61 @@
+---
+---
+<svg viewBox="0 0 860 296" width="860" height="296" role="img" aria-labelledby="b03-c01-f2-title b03-c01-f2-desc">
+  <title id="b03-c01-f2-title">Tail-Latency Amplification Under Fan-Out Calls</title>
+  <desc id="b03-c01-f2-desc">Compares the probability that a user request experiences a p99 tail delay as fan-out grows from 1 call (1.0%) to 10 calls (9.6%), 50 calls (39.5%), and 100 calls (63.4%), alongside a summary of modular monolith vs distributed hop risk.</desc>
+
+  <!-- Left Panel: Bar Chart of 1 - (1 - 0.01)^k -->
+  <rect x="14" y="14" width="516" height="242" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="272" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">TAIL-LATENCY AMPLIFICATION: P(slow) = 1 - (1 - 0.01)^k</text>
+  <text x="272" y="56" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-muted)">Even when every downstream service meets a 99% SLA (p = 0.01)</text>
+
+  <!-- Bar 1: k = 1 -->
+  <text x="34" y="92" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">k = 1   (Monolith DB)</text>
+  <rect x="196" y="78" width="248" height="20" rx="5" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1" />
+  <rect x="196" y="78" width="6" height="20" rx="3" fill="var(--svg-emerald)" />
+  <text x="454" y="92" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">1.0%</text>
+
+  <!-- Bar 2: k = 5 -->
+  <text x="34" y="128" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">k = 5   (Small Fan-out)</text>
+  <rect x="196" y="114" width="248" height="20" rx="5" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1" />
+  <rect x="196" y="114" width="18" height="20" rx="4" fill="var(--svg-emerald)" />
+  <text x="454" y="128" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">4.9%</text>
+
+  <!-- Bar 3: k = 10 -->
+  <text x="34" y="164" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">k = 10  (Service Mesh)</text>
+  <rect x="196" y="150" width="248" height="20" rx="5" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1" />
+  <rect x="196" y="150" width="38" height="20" rx="4" fill="var(--svg-amber)" />
+  <text x="454" y="164" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-amber)">9.6%</text>
+
+  <!-- Bar 4: k = 50 -->
+  <text x="34" y="200" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">k = 50  (Chatty Graph)</text>
+  <rect x="196" y="186" width="248" height="20" rx="5" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1" />
+  <rect x="196" y="186" width="144" height="20" rx="4" fill="var(--svg-rose)" />
+  <text x="454" y="200" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-rose)">39.5%</text>
+
+  <!-- Bar 5: k = 100 -->
+  <text x="34" y="236" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">k = 100 (N+1 RPCs)</text>
+  <rect x="196" y="222" width="248" height="20" rx="5" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1" />
+  <rect x="196" y="222" width="232" height="20" rx="4" fill="var(--svg-rose)" />
+  <text x="454" y="236" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-rose)">63.4%</text>
+
+  <!-- Right Panel: Architectural Takeaway -->
+  <rect x="546" y="14" width="300" height="242" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="696" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">ARCHITECTURAL IMPLICATIONS</text>
+
+  <rect x="564" y="54" width="264" height="54" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.3" />
+  <text x="576" y="75" font-family="var(--font-display)" font-size="10.2" font-weight="800" fill="var(--svg-emerald)">1. Prefer In-Process Calls First</text>
+  <text x="576" y="95" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-ink)">Function call: ~0.0001ms vs RPC: ~5ms</text>
+
+  <rect x="564" y="120" width="264" height="54" rx="8" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3" />
+  <text x="576" y="141" font-family="var(--font-display)" font-size="10.2" font-weight="800" fill="var(--svg-amber)">2. Batch &amp; Bound Every Fan-Out</text>
+  <text x="576" y="161" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-ink)">1 bulk query beats 20 per-item RPCs</text>
+
+  <rect x="564" y="186" width="264" height="54" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3" />
+  <text x="576" y="207" font-family="var(--font-display)" font-size="10.2" font-weight="800" fill="var(--svg-rose)">3. Measure p95 &amp; p99 — Not Mean</text>
+  <text x="576" y="227" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-ink)">Averages hide 500ms tail spikes</text>
+
+  <text x="430" y="280" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Because a parent request waits for its slowest child, network fan-out magnifies rare p99 glitches into common user-facing slowness.
+  </text>
+</svg>

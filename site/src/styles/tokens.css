@@ -78,6 +78,8 @@
   --slice-sky-hover: oklch(0.950 0.030 238);
   --slice-coral-rest: oklch(0.984 0.008 35);
   --slice-coral-hover: oklch(0.954 0.028 35);
+  --slice-violet-rest: oklch(0.982 0.010 296);
+  --slice-violet-hover: oklch(0.952 0.032 296);
   --slice-locked-a: oklch(0.968 0.008 290);
   --slice-locked-b: oklch(0.954 0.010 290);
 
@@ -197,6 +199,8 @@
   --slice-sky-hover: oklch(0.26 0.048 242);
   --slice-coral-rest: oklch(0.212 0.024 25);
   --slice-coral-hover: oklch(0.27 0.048 28);
+  --slice-violet-rest: oklch(0.208 0.026 294);
+  --slice-violet-hover: oklch(0.268 0.052 294);
   --slice-locked-a: oklch(0.188 0.018 277);
   --slice-locked-b: oklch(0.204 0.020 277);
 

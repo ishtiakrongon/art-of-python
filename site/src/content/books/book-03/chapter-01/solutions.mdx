@@ -1,0 +1,208 @@
+---
+title: "Chapter 1 Solutions"
+subtitle: "Annotated reference solutions, verified calculations, and architectural trade-offs for all six Chapter 1 exercises."
+bookId: "book-03"
+chapterId: "B03-C01"
+chapterNumber: 1
+part: "Part I — Modern System Design & Web Networking"
+section: "solutions"
+readingTime: "15 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 1: QPS/storage/egress math, stateless architecture reasoning, percentile & session bug fixes, storage provisioning, max safe fan-out, and parallel stage latency."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Check units first in every capacity review">
+  The two most common estimation mistakes in real design reviews are mixing <strong>bits vs. bytes</strong> (forgetting <code>* 8</code> for Mbps) and mixing <strong>decimal GB vs. binary GiB</strong> (<code>10^9</code> vs. <code>1024^3</code>). Write units explicitly in variable names every time.
+</Callout>
+
+---
+
+### Solution 1 — Back-of-the-Envelope Sizing
+
+1. **QPS:**
+   - Daily requests = `864,000 * 25 = 21,600,000 req/day`.
+   - **Average QPS** = `21,600,000 / 86,400 = 250.0 req/s`.
+   - **Peak QPS (`4x`)** = `250.0 * 4 = 1,000.0 req/s`.
+2. **Annual raw write storage:**
+   - Daily writes = `21,600,000 * 0.20 = 4,320,000 writes/day`.
+   - Yearly bytes = `4,320,000 * 1,024 * 365 = 1,614,643,200,000 bytes`.
+   - **Yearly GiB** = `1,614,643,200,000 / 1,073,741,824 ≈ 1,503.75 GiB` (`~1.47 TiB`).
+3. **Peak egress bandwidth:**
+   - Peak bytes/sec = `1,000 * 2,000 = 2,000,000 bytes/s`.
+   - **Peak Mbps** = `(2,000,000 * 8) / 1,000,000 = 16.0 Mbps`.
+
+---
+
+### Solution 2 — Failure Domains & Stateless Workers
+
+1. **TLS termination + keep-alive:** A cold connection pays DNS + TCP + TLS handshakes (`~30–60 ms`) before sending a single HTTP byte. Terminating TLS at the edge proxy and keeping persistent pools open lets repeat requests jump straight into application routing (`~1–2 ms`).
+2. **Why in-memory `dict` sessions fail even on 1 server:** Every deployment restart, out-of-memory kill, or worker process recycle wipes RAM—instantly logging out every active user and dropping every cart. Worse, the moment you add a second worker process (even on the same VM via Gunicorn/Uvicorn workers!), two processes stop seeing each other's dictionaries.
+3. **Modular monolith vs. 10 microservices:** In-process calls execute in nanoseconds with zero serialization and zero network failure modes. Splitting into 10 network hops adds 10 serialization/RTT hops and amplifies a `1%` per-service tail into a `9.6%` user-facing tail (`1 - 0.99^10`).
+
+---
+
+### Solution 3 — Bug Hunt: Shared Session Store & Nearest-Rank Percentile
+
+1. **Session store fix:** Define a `SessionStore` `Protocol` and inject one shared store instance (in production, Redis or PostgreSQL) into every worker node so any node can validate any token.
+2. **`buggy_p99` fixes:** Sort the samples first (without mutating the caller's list), validate non-empty input, and use `math.ceil(0.99 * len(ordered)) - 1` so 100 items cleanly select index `98` (the 99th item, not index `99` which is p100!).
+
+```python title="fixed_backend_metrics.py"
+import math
+from typing import Protocol
+
+
+class SessionStore(Protocol):
+    def issue(self, token: str, user: str) -> None: ...
+    def resolve(self, token: str) -> str | None: ...
+
+
+class SharedMemoryStore:
+    """In-memory stand-in for Redis/PostgreSQL shared across workers."""
+
+    def __init__(self) -> None:
+        self._tokens: dict[str, str] = {}
+
+    def issue(self, token: str, user: str) -> None:
+        self._tokens[token] = user
+
+    def resolve(self, token: str) -> str | None:
+        return self._tokens.get(token)
+
+
+class StatelessApiWorker:
+    def __init__(self, store: SessionStore) -> None:
+        self._store = store
+
+    def login(self, token: str, user: str) -> None:
+        self._store.issue(token, user)
+
+    def whoami(self, token: str) -> str | None:
+        return self._store.resolve(token)
+
+
+def fixed_p99(samples: list[float]) -> float:
+    if not samples:
+        raise ValueError("samples must not be empty.")
+    ordered = sorted(samples)
+    idx = math.ceil(0.99 * len(ordered)) - 1
+    return ordered[max(0, idx)]
+```
+
+---
+
+### Solution 4 — Disk Provisioning With Replication & Indexes
+
+```python title="storage_provisioning.py"
+def provision_storage_gib(
+    raw_yearly_gib: float,
+    years: int,
+    *,
+    index_and_wal_factor: float = 2.5,
+    replica_count: int = 2,
+    headroom_ratio: float = 0.25,
+) -> float:
+    if raw_yearly_gib < 0:
+        raise ValueError("raw_yearly_gib must be non-negative.")
+    if years < 1:
+        raise ValueError("years must be >= 1.")
+    if index_and_wal_factor < 1.0:
+        raise ValueError("index_and_wal_factor must be >= 1.0.")
+    if replica_count < 1:
+        raise ValueError("replica_count must be >= 1.")
+    if not 0.0 <= headroom_ratio < 1.0:
+        raise ValueError("headroom_ratio must be in [0.0, 1.0).")
+
+    total_data = (
+        raw_yearly_gib * years * index_and_wal_factor * replica_count
+    )
+    provisioned = total_data / (1.0 - headroom_ratio)
+    return round(provisioned, 2)
+
+
+assert provision_storage_gib(100.0, 3) == 2000.0
+```
+
+Notice how `100 GiB/yr * 3 yr` of raw rows (`300 GiB`) becomes `2,000 GiB` once you account for indexes + WAL (`2.5x`), primary + standby replica (`2x`), and keeping disks under `75%` full (`÷ 0.75`).
+
+---
+
+### Solution 5 — Exact Maximum Safe Fan-Out
+
+```python title="max_safe_fanout.py"
+import math
+
+
+def max_safe_fanout(
+    single_tail_prob: float,
+    max_allowed_tail_prob: float,
+) -> int:
+    if not 0.0 < single_tail_prob < 1.0:
+        raise ValueError("single_tail_prob must be in (0, 1).")
+    if not 0.0 < max_allowed_tail_prob < 1.0:
+        raise ValueError("max_allowed_tail_prob must be in (0, 1).")
+    if single_tail_prob > max_allowed_tail_prob:
+        return 0
+    limit = math.log(1.0 - max_allowed_tail_prob) / math.log(
+        1.0 - single_tail_prob
+    )
+    return math.floor(limit)
+
+
+assert max_safe_fanout(0.01, 0.05) == 5
+assert max_safe_fanout(0.06, 0.05) == 0
+```
+
+With `p = 0.01` and a `5%` tail budget, `ln(0.95) / ln(0.99) ≈ 5.103`, so `floor` yields **`5`** calls. Calling a 6th independent RPC pushes tail probability to `5.85%`, breaching the budget.
+
+---
+
+### Solution 6 — Parallel vs. Sequential Hop Evaluator
+
+```python title="pipeline_latency.py"
+from dataclasses import dataclass
+from system_estimator import FailureDomain, LatencyHop
+
+
+@dataclass(frozen=True, slots=True)
+class SerialStage:
+    hops: tuple[LatencyHop, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ParallelStage:
+    hops: tuple[LatencyHop, ...]
+
+
+def evaluate_pipeline_ms(
+    stages: list[SerialStage | ParallelStage],
+    *,
+    warm: bool,
+) -> float:
+    total = 0.0
+    for stage in stages:
+        active = [
+            hop for hop in stage.hops if not (warm and hop.cold_only)
+        ]
+        if not active:
+            continue
+        match stage:
+            case SerialStage():
+                total += sum(h.p50_ms for h in active)
+            case ParallelStage():
+                total += max(h.p50_ms for h in active)
+    return round(total, 2)
+
+
+parallel_rpcs = ParallelStage(
+    (
+        LatencyHop("Profile", FailureDomain.EXTERNAL_RPC, 6.0, 20.0),
+        LatencyHop("Prefs", FailureDomain.EXTERNAL_RPC, 11.0, 35.0),
+        LatencyHop("Loyalty", FailureDomain.EXTERNAL_RPC, 8.0, 24.0),
+    )
+)
+assert evaluate_pipeline_ms([parallel_rpcs], warm=True) == 11.0
+```
+
+Running independent I/O in parallel slashes p50 from `25.0 ms` to `11.0 ms`—but remember the trade-off from Section 1.4: parallel fan-out **still** suffers tail-latency amplification (`max` of three calls waits for whichever one hits p99!).

@@ -1,0 +1,63 @@
+---
+---
+<svg viewBox="0 0 860 324" width="860" height="324" role="img" aria-labelledby="b03-c04-f2-title b03-c04-f2-desc">
+  <title id="b03-c04-f2-title">PUT Full Replacement vs RFC 7396 PATCH Partial Merge</title>
+  <desc id="b03-c04-f2-desc">Shows an existing Room resource updated either via PUT (replacing the entire resource, risking field loss if partial) or RFC 7396 PATCH (preserving omitted fields and deleting keys explicitly set to null).</desc>
+  <defs>
+    <marker id="b03-c04-f2-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+    <marker id="b03-c04-f2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Initial Resource State -->
+  <rect x="16" y="76" width="234" height="162" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.6" />
+  <text x="133" y="102" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">Stored /rooms/rm-301</text>
+  <line x1="30" y1="112" x2="236" y2="112" stroke="var(--svg-border)" stroke-width="1" />
+  <text x="32" y="134" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">"name": "Sakura Suite"</text>
+  <text x="32" y="156" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">"floor": 3</text>
+  <text x="32" y="178" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">"nightly_rate_yen": 14000</text>
+  <text x="32" y="200" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-ink)">"status": "available"</text>
+  <text x="32" y="222" font-family="var(--font-mono)" font-size="10.5" fill="var(--svg-muted)">"notes": "Mountain view"</text>
+
+  <!-- Branch 1: PUT -->
+  <path d="M 250 116 C 282 116, 282 78, 314 78" fill="none" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#b03-c04-f2-rose)" />
+  <rect x="320" y="20" width="236" height="114" rx="10" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5" />
+  <text x="438" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-rose)">PUT /rooms/rm-301 (Full Replace)</text>
+  <text x="334" y="64" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">&#123; "nightly_rate_yen": 15500 &#125;</text>
+  <text x="334" y="88" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-muted)">Omitted fields are NOT merged.</text>
+  <text x="334" y="108" font-family="var(--font-body)" font-size="10.2" font-weight="700" fill="var(--svg-rose)">Reject partial PUT with 400!</text>
+
+  <line x1="556" y1="78" x2="594" y2="78" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#b03-c04-f2-rose)" />
+
+  <rect x="600" y="20" width="244" height="114" rx="10" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.5" />
+  <text x="722" y="42" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-rose)">Unsafe PUT Result (Bug)</text>
+  <text x="614" y="64" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-rose)">"name": ""       (wiped!)</text>
+  <text x="614" y="84" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-rose)">"floor": 0       (wiped!)</text>
+  <text x="614" y="104" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">"nightly_rate_yen": 15500</text>
+  <text x="614" y="124" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-rose)">"notes": null    (wiped!)</text>
+
+  <!-- Branch 2: PATCH RFC 7396 -->
+  <path d="M 250 198 C 282 198, 282 222, 314 222" fill="none" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b03-c04-f2-em)" />
+  <rect x="320" y="160" width="236" height="126" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="438" y="182" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-emerald)">PATCH /rooms/rm-301 (RFC 7396)</text>
+  <text x="334" y="204" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">&#123; "nightly_rate_yen": 15500,</text>
+  <text x="334" y="222" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">  "notes": null &#125;</text>
+  <text x="334" y="248" font-family="var(--font-body)" font-size="10.2" fill="var(--svg-muted)">Omitted keys stay untouched.</text>
+  <text x="334" y="268" font-family="var(--font-body)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">Explicit null removes optional key.</text>
+
+  <line x1="556" y1="222" x2="594" y2="222" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b03-c04-f2-em)" />
+
+  <rect x="600" y="160" width="244" height="126" rx="10" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="722" y="182" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-emerald)">Clean Merged Resource (200 OK)</text>
+  <text x="614" y="204" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">"name": "Sakura Suite" (kept)</text>
+  <text x="614" y="224" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-muted)">"floor": 3             (kept)</text>
+  <text x="614" y="244" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-emerald)">"nightly_rate_yen": 15500</text>
+  <text x="614" y="264" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-amber)">"notes" deleted cleanly</text>
+
+  <text x="430" y="308" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Use PUT only for complete idempotent replacement (enforcing required fields); use RFC 7396 PATCH for partial edits.
+  </text>
+</svg>

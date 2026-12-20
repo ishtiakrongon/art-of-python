@@ -1,0 +1,169 @@
+---
+title: "Chapter 8: Relational Data Modeling, Normalization & Constraints"
+subtitle: "Turn messy domain sheets into rock-solid 3NF schemas enforced by foreign keys, ON DELETE policies, CHECK invariants, and deliberate snapshot denormalization."
+bookId: "book-03"
+chapterId: "B03-C08"
+chapterNumber: 8
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "theory"
+readingTime: "24 min read"
+pythonVersion: "Python 3.14+"
+description: "Design normalized relational schemas in SQLite with PostgreSQL parity: surrogate vs. natural keys, 1NF-3NF normalization, foreign-key deletion rules, CHECK constraints, and safe denormalization."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import NormalizationProgression from '@/components/diagrams/b03-c08/NormalizationProgression.astro';
+import HotelErdSchema from '@/components/diagrams/b03-c08/HotelErdSchema.astro';
+
+## 8.1 The Opening Tension: Why Python Validation Alone Is Never Enough
+
+In Part II you built bulletproof HTTP boundary validators so malformed JSON requests get rejected with **RFC 9457 Problem Details** before reaching business logic. A natural question follows: *"If my Python API validates every payload, why bother adding strict foreign keys, `UNIQUE`, and `CHECK` constraints inside the database?"*
+
+Because **applications are never the only writer to a database**—and application code has bugs, race conditions, background workers, ad-hoc admin scripts, and migrations!
+- A background cron job imports legacy CSV bookings and accidentally inserts `nightly_rate_yen = -5000`.
+- A support script deletes a duplicate guest row, silently stranding three paid reservations pointing to a nonexistent `guest_id`.
+- Two API replicas update a guest's email in a flat bookings table, leaving half of her reservations stamped with `aoi@old.jp` and half with `aoi@new.jp`.
+
+**The database is the last line of defense for data integrity.** Python validation gives callers friendly `422` error messages; **relational constraints guarantee that corrupt data can never physically exist on disk**, no matter which process wrote it.
+
+---
+
+## 8.2 Surrogate Keys vs. Natural Keys
+
+Every relational table needs a **Primary Key (PK)** that uniquely identifies each row forever. You have two choices:
+
+- **Natural Key:** A real-world domain attribute such as `email` or `room_number`. Natural keys look clean until reality bites—guests change their email addresses, and hotels renumber rooms during renovations. Updating a primary key referenced by 40,000 child booking rows cascades locks across the entire database.
+- **Surrogate Key:** A meaningless, immutable database-generated integer (`id INTEGER PRIMARY KEY` in SQLite) or UUID/ULID.
+
+**The production rule of thumb:** Use an **immutable surrogate key (`id`)** as the `PRIMARY KEY` for joins and foreign keys, and enforce the domain's natural uniqueness with a separate **`UNIQUE` constraint** (`email TEXT NOT NULL UNIQUE`, `room_number TEXT NOT NULL UNIQUE`). When a guest updates her email address, you update **one column in one row**—zero foreign keys change!
+
+---
+
+## 8.3 Normalization (`1NF` → `2NF` → `3NF`): One Fact in One Place
+
+Imagine an early prototype storing every hotel reservation inside a single flat table: `(booking_id, guest_name, guest_email, room_number, room_rate_yen, check_in)`. It feels convenient on day one—and immediately breeds three classic **data anomalies**:
+
+1. **Update Anomaly:** Aoi Tanaka books two rooms. When she changes her email on booking `1`, booking `2` still holds her old email. Which email is true?
+2. **Delete Anomaly:** Room `305` only has one booking. When that booking is cancelled and deleted, Room `305`'s rate (`¥24,000`) vanishes from the system completely!
+3. **Insert Anomaly:** You renovate a brand-new Suite `402`, but you cannot insert it into `flat_bookings` because `guest_name` and `check_in` are `NOT NULL`—no one has booked it yet.
+
+Watch all three anomalies trigger live in SQLite:
+
+<CodeFile
+  src="book-03/ch-08/examples/normalization_anomalies.py"
+  title="normalization_anomalies.py"
+  mark={[11, 31, 47, 55]}
+/>
+
+**Database normalization** eliminates these anomalies step by step:
+
+| Normal Form | Core Rule | Concrete Hotel Example |
+|---|---|---|
+| **1NF (Atomic Values)** | Every cell holds a single indivisible value—no comma-separated `"201,202"` lists or repeating column groups (`room1`, `room2`). | One row per booking; separate `housekeeping_tasks` table instead of a comma-separated `tasks` string. |
+| **2NF (No Partial Dependencies)** | Every non-key column depends on the **entire** primary key (matters whenever a table has a composite key like `(booking_id, amenity_id)`). | `amenity_name` depends only on `amenity_id`, not on `(booking_id, amenity_id)` → move to an `amenities` table. |
+| **3NF (No Transitive Dependencies)** | Non-key columns depend *only* on the primary key—never on another non-key column (*"the key, the whole key, and nothing but the key"*). | `guest_email` depends on `guest_id`, and `room_rate_yen` depends on `room_id` → split into `guests`, `rooms`, and `bookings`. |
+
+<Figure
+  number="8.1"
+  caption="Decomposing one anomaly-prone flat sheet into 3NF tables stores every guest email and room catalog entry in exactly one authoritative place."
+>
+  <NormalizationProgression />
+</Figure>
+
+---
+
+## 8.4 Foreign Keys, `ON DELETE` Policies & Domain `CHECK` Invariants
+
+Splitting data into `guests`, `rooms`, `bookings`, `staff`, `housekeeping_tasks`, and `audit_events` only protects integrity if the database **enforces referential links** between them.
+
+When a parent row is deleted, a foreign key must choose one of three intentional **`ON DELETE` policies**:
+- **`ON DELETE RESTRICT`** (or `NO ACTION`): **Blocks** deleting a parent row while any child row references it. Always use `RESTRICT` on financial and audit parents (`guests`, `rooms` referenced by `bookings`) so nobody can accidentally wipe out revenue history!
+- **`ON DELETE CASCADE`**: Automatically deletes strictly owned child rows when the parent disappears (e.g., deleting transient `booking_notes` when a draft booking is purged, or cleaning up pending room tasks when a test room is retired).
+- **`ON DELETE SET NULL`**: Preserves the child row while clearing the optional foreign key (e.g., when a housekeeper leaves the company and is deleted from `staff`, their `housekeeping_tasks` stay on the board with `assigned_staff_id = NULL` so the room still gets cleaned!).
+
+<CodeFile
+  src="book-03/ch-08/examples/fk_delete_policies.py"
+  title="fk_delete_policies.py"
+  mark={[11, 26, 32, 39, 63, 71, 77]}
+/>
+
+Pair foreign keys with **database-enforced `CHECK` constraints** and SQLite's **`STRICT`** table keyword:
+- `CHECK (base_rate_yen > 0)` blocks zero or negative prices at the storage engine boundary.
+- `CHECK (capacity BETWEEN 1 AND 8)` enforces physical room bounds.
+- `CHECK (check_out_date > check_in_date)` guarantees every stay is at least one night long.
+- `CHECK (json_valid(payload_json))` guarantees audit payloads are always valid JSON.
+- `STRICT` (SQLite 3.37+, standard in Python 3.14's SQLite 3.50) disables SQLite's legacy dynamic type affinity so inserting `'abc'` into an `INTEGER` column fails immediately with `sqlite3.IntegrityError` instead of silently storing text!
+
+<Figure
+  number="8.2"
+  caption="Our six-table Hotel Operations ER schema: surrogate PKs, natural UNIQUE keys, explicit 1-to-N cardinalities, and tailored ON DELETE policies."
+>
+  <HotelErdSchema />
+</Figure>
+
+<Callout kind="under-the-hood" title="SQLite STRICT Tables & PostgreSQL Production Parity">
+  <p>In SQLite, every new connection defaults to <code>PRAGMA foreign_keys = OFF</code> for backward compatibility with 2004-era schemas, and non-<code>STRICT</code> tables allow storing strings inside <code>INTEGER</code> columns. Always open SQLite connections via a central helper that executes <code>PRAGMA foreign_keys = ON</code> immediately.</p>
+  <p><strong>PostgreSQL Production Parity:</strong> In PostgreSQL (Book IV), foreign keys and strict column types are <strong>always on</strong> by default. Translate our SQLite DDL cleanly as follows:</p>
+  <ul>
+    <li><code>id INTEGER PRIMARY KEY</code> → <code>id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY</code></li>
+    <li><code>created_at TEXT NOT NULL</code> (ISO-8601 UTC) → <code>created_at TIMESTAMPTZ NOT NULL DEFAULT now()</code></li>
+    <li><code>base_rate_yen INTEGER</code> (whole yen / minor units) → <code>INTEGER</code> / <code>BIGINT</code> or <code>NUMERIC(12, 2)</code> for fractional currencies (never <code>FLOAT</code>/<code>REAL</code> for money!)</li>
+    <li><code>payload_json TEXT CHECK (json_valid(...))</code> → native binary <code>JSONB NOT NULL</code></li>
+  </ul>
+</Callout>
+
+---
+
+## 8.5 Debugging Lab: The Silent Orphan & Negative-Price Bug
+
+One of the nastiest SQLite traps in Python backend code is declaring `REFERENCES guests(id)` in your `CREATE TABLE` statement, seeing zero syntax errors, and assuming SQLite is enforcing it. **It isn't**—unless you execute `PRAGMA foreign_keys = ON` on **every** connection!
+
+Combine that omission with missing `CHECK` constraints, and your database happily commits pure garbage:
+
+<CodeFile
+  src="book-03/ch-08/examples/errors/orphan_fk_bug.py"
+  title="orphan_fk_bug.py (Intentional Bug)"
+  mark={[14, 24, 29, 36]}
+/>
+
+Running `trigger_bug()` proves the database accepted an impossible booking without raising a single exception:
+
+```text frame="terminal"
+AssertionError: Database silently accepted corrupt orphan booking: guest_id=9999, rate=-5000, dates=2026-07-10..2026-07-05
+```
+
+<Callout kind="debugging" title="Root Cause & Permanent Fix">
+  <ol>
+    <li><strong>Never call raw <code>sqlite3.connect()</code> scattered across modules.</strong> Route every connection through one factory (<code>open_hotel_db()</code>) that sets <code>PRAGMA foreign_keys = ON</code> and <code>row_factory = sqlite3.Row</code>.</li>
+    <li><strong>Encode domain invariants directly in DDL:</strong> add <code>STRICT</code>, <code>CHECK (nightly_rate_yen &gt; 0)</code>, and <code>CHECK (check_out_date &gt; check_in_date)</code>, and write negative <code>pytest.raises(sqlite3.IntegrityError)</code> tests proving every guard actually fires!</li>
+  </ol>
+</Callout>
+
+---
+
+## 8.6 Engineering Judgment: When NOT to Normalize (Deliberate Denormalization)
+
+<Callout kind="engineering-note" title="Normalize Until It Hurts — Then Denormalize With Surgical Precision">
+  <p>Look closely at <code>bookings.nightly_rate_yen</code> in Figure 8.2. Doesn't <code>rooms.base_rate_yen</code> already store the room's nightly price? Isn't storing <code>nightly_rate_yen</code> on <code>bookings</code> a violation of 3NF?</p>
+  <p><strong>No—it is an intentional point-in-time snapshot!</strong> Rooms change price every season (and VIP guests receive negotiated discounts). If <code>bookings</code> joined to <code>rooms.base_rate_yen</code> for invoices, raising Room 201 from ¥18,000 to ¥22,000 next summer would retroactively rewrite last year's accounting ledger!</p>
+  <ul>
+    <li><strong>Do denormalize</strong> immutable historical snapshots (billed prices, shipping addresses at order time, audit event payloads) and pre-aggregated read caches when profiling proves a join bottleneck.</li>
+    <li><strong>Do NOT denormalize</strong> mutable master entities (guest email, room status) just to save writing one <code>JOIN</code>—you will pay for it forever in stale-data bugs.</li>
+  </ul>
+</Callout>
+
+---
+
+## 8.7 Chapter Summary & Mastery Check
+
+Before starting the Guided Project, verify you can answer all five questions cleanly:
+
+1. **Surrogate + Natural Keys:** Why do production tables use `id INTEGER PRIMARY KEY` *alongside* `email TEXT NOT NULL UNIQUE` instead of making `email` the primary key?
+2. **Three Anomalies:** Give a concrete hotel example of an **update anomaly**, a **delete anomaly**, and an **insert anomaly** in a flat table.
+3. **`ON DELETE` Strategy:** Why does `bookings.guest_id` use `ON DELETE RESTRICT` while `housekeeping_tasks.assigned_staff_id` uses `ON DELETE SET NULL`?
+4. **SQLite Gotcha:** What happens if you declare `REFERENCES guests(id)` in SQLite without executing `PRAGMA foreign_keys = ON` on the active connection?
+5. **Intentional Snapshot:** Why must `bookings` copy `nightly_rate_yen` at booking time instead of reading `rooms.base_rate_yen` dynamically?
+
+Ready to design and test the real schema? Switch to **2. Guided Project** to build the **Normalized Hotel Operations Relational Schema**!

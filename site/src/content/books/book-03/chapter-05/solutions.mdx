@@ -1,0 +1,268 @@
+---
+title: "Chapter 5 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and API contract trade-offs for all six exercises."
+bookId: "book-03"
+chapterId: "B03-C05"
+chapterNumber: 5
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "solutions"
+readingTime: "16 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 5: API compatibility matrix, Python JSON type traps, RFC 9457 middleware repair, strict NaN-free JSON parser, composable ValidatorContext, and 410 Gone Sunset guard."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Strict on input, conservative on evolution">
+  Bulletproof contracts combine strict boundary parsing (rejecting booleans, NaN, and malformed shapes early) with forgiving additive evolution so old clients keep working cleanly during migrations.
+</Callout>
+
+---
+
+### Solution 1 — Classify Changes: Additive vs. Breaking
+
+1. **Safe (Additive):** Well-behaved clients ignore unknown fields in JSON responses.
+2. **Safe (Additive):** Existing clients omitting `special_request` seamlessly receive the default `None`.
+3. **Breaking:** Every existing client reading `body["total_yen"]` crashes with `KeyError` / `undefined`.
+4. **Breaking:** Existing clients performing integer arithmetic or strict JSON deserialization on `guests` fail when given a string.
+5. **Safe (Additive):** Relaxing an input limit never breaks any previously valid request (`1..4` remains valid inside `1..6`).
+6. **Breaking:** Existing clients that never sent `loyalty_tier` immediately start failing with `422`.
+
+---
+
+### Solution 2 — Trace Python's Boundary Coercion Traps
+
+1. `isinstance(False, int)` → **`True`** (`bool` inherits from `int`, so `False` bypasses naive `int` checks).
+2. `int(True) * 14000` → **`14000`** (silently charges for 1 night when a client sent a boolean!).
+3. `int("0042")` → **`42`** (silently coerces strings instead of catching wrong JSON types).
+4. `json.loads('{"discount": NaN}')["discount"]` → **`nan`** (`float('nan')`, which breaks comparisons and crashes strict JSON serializers or SQL databases).
+5. `bool("false")` → **`True`** (every non-empty Python string is truthy—classic query-parameter coercion bug!).
+
+---
+
+### Solution 3 — Bug Hunt: Fixing Leaky Error Middleware
+
+The three bugs were:
+1. Returning HTTP **`200`** for a `ValueError` instead of `422` (or `400`).
+2. Using `application/json` instead of **`application/problem+json`** and omitting standard RFC 9457 keys (`type`, `title`, `status`, `detail`, `instance`).
+3. Leaking `type(exc).__name__` and `str(exc)` on `500` responses—exposing internal SQL/database/runtime details to callers!
+
+```python title="fixed_error_middleware.py"
+import json
+import uuid
+from typing import Any
+
+PROBLEM_BASE = "https://api.sakurainn.example/problems"
+
+
+def format_error_response(
+    exc: Exception, path: str, *, log_sink: list[tuple[str, str]]
+) -> tuple[int, str, bytes]:
+    if isinstance(exc, ValueError):
+        body: dict[str, Any] = {
+            "type": f"{PROBLEM_BASE}/validation-error",
+            "title": "Validation Failed",
+            "status": 422,
+            "detail": str(exc),
+            "instance": path,
+        }
+        return (
+            422,
+            "application/problem+json; charset=utf-8",
+            json.dumps(body).encode(),
+        )
+
+    error_id = f"err-{uuid.uuid4().hex[:12]}"
+    log_sink.append((error_id, repr(exc)))
+    body = {
+        "type": f"{PROBLEM_BASE}/internal-error",
+        "title": "Internal Server Error",
+        "status": 500,
+        "detail": "Unexpected server error. Quote error_id to support.",
+        "instance": path,
+        "error_id": error_id,
+    }
+    return (
+        500,
+        "application/problem+json; charset=utf-8",
+        json.dumps(body).encode(),
+    )
+```
+
+---
+
+### Solution 4 — Strict JSON Parser Rejecting `NaN` & `Infinity`
+
+```python title="strict_json_parser.py"
+import json
+from typing import Any, NoReturn
+
+
+class MalformedJsonError(ValueError):
+    pass
+
+
+def _reject_constant(token: str) -> NoReturn:
+    raise ValueError(f"Non-standard JSON constant not allowed: {token}")
+
+
+def parse_strict_json_object(raw: bytes) -> dict[str, Any]:
+    try:
+        text = raw.decode("utf-8")
+        parsed = json.loads(text, parse_constant=_reject_constant)
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise MalformedJsonError(str(exc)) from exc
+
+    if not isinstance(parsed, dict):
+        raise MalformedJsonError("Top-level JSON value must be an object.")
+    return parsed
+```
+
+Using `parse_constant` closes a subtle RFC 8259 gap in Python's stdlib `json` module without importing any third-party dependency.
+
+---
+
+### Solution 5 — Composable `ValidatorContext`
+
+```python title="validator_context.py"
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class FieldIssue:
+    field: str
+    code: str
+    message: str
+
+
+class BoundaryValidationError(Exception):
+    def __init__(self, issues: list[FieldIssue]) -> None:
+        super().__init__("Validation failed")
+        self.issues = tuple(issues)
+
+
+class ValidatorContext:
+    def __init__(self) -> None:
+        self.issues: list[FieldIssue] = []
+
+    def require_str(
+        self,
+        payload: dict[str, Any],
+        field: str,
+        *,
+        min_len: int = 1,
+        max_len: int = 100,
+    ) -> str | None:
+        val = payload.get(field)
+        if not isinstance(val, str):
+            self.issues.append(FieldIssue(field, "invalid_type", "Expected string."))
+            return None
+        cleaned = val.strip()
+        if not (min_len <= len(cleaned) <= max_len):
+            self.issues.append(
+                FieldIssue(
+                    field,
+                    "invalid_length",
+                    f"Length must be {min_len}..{max_len}.",
+                )
+            )
+            return None
+        return cleaned
+
+    def require_int(
+        self,
+        payload: dict[str, Any],
+        field: str,
+        *,
+        min_value: int,
+        max_value: int,
+    ) -> int | None:
+        val = payload.get(field)
+        if isinstance(val, bool) or not isinstance(val, int):
+            self.issues.append(
+                FieldIssue(field, "invalid_type", "Expected strict integer.")
+            )
+            return None
+        if not (min_value <= val <= max_value):
+            self.issues.append(
+                FieldIssue(
+                    field,
+                    "out_of_range",
+                    f"Must be between {min_value} and {max_value}.",
+                )
+            )
+            return None
+        return val
+
+    def optional_enum(
+        self,
+        payload: dict[str, Any],
+        field: str,
+        allowed: frozenset[str],
+        default: str,
+    ) -> str:
+        val = payload.get(field, default)
+        if not isinstance(val, str) or val not in allowed:
+            self.issues.append(
+                FieldIssue(
+                    field,
+                    "invalid_enum",
+                    f"Must be one of: {', '.join(sorted(allowed))}.",
+                )
+            )
+            return default
+        return val
+
+    def raise_if_invalid(self) -> None:
+        if self.issues:
+            raise BoundaryValidationError(self.issues)
+```
+
+---
+
+### Solution 6 — Automatic `410 Gone` Sunset Enforcement
+
+```python title="sunset_guard.py"
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import format_datetime
+from typing import Any
+
+
+@dataclass(frozen=True)
+class VersionPolicy:
+    version: str
+    sunset_at: datetime | None = None
+    successor_prefix: str | None = None
+
+    def headers_for(self, resource_path: str) -> list[tuple[str, str]]:
+        if self.sunset_at is None:
+            return []
+        http_date = format_datetime(self.sunset_at.astimezone(UTC), usegmt=True)
+        hdrs = [("Deprecation", "true"), ("Sunset", http_date)]
+        if self.successor_prefix:
+            target = f"{self.successor_prefix}{resource_path}"
+            hdrs.append(("Link", f'<{target}>; rel="successor-version"'))
+        return hdrs
+
+    def check_retired(
+        self, now: datetime, path: str, resource_path: str
+    ) -> tuple[int, list[tuple[str, str]], dict[str, Any]] | None:
+        if self.sunset_at is not None and now >= self.sunset_at:
+            hdrs = self.headers_for(resource_path)
+            body: dict[str, Any] = {
+                "type": "https://api.sakurainn.example/problems/version-retired",
+                "title": "API Version Retired",
+                "status": 410,
+                "detail": (
+                    f"API {self.version} was retired on "
+                    f"{self.sunset_at.astimezone(UTC).isoformat()}."
+                ),
+                "instance": path,
+            }
+            return 410, hdrs, body
+        return None
+```
+
+Using `email.utils.format_datetime(..., usegmt=True)` guarantees RFC 9110-compliant GMT HTTP-date headers with zero manual string formatting bugs, and injecting `now: datetime` makes the `201 -> 410` boundary 100% deterministic in tests.

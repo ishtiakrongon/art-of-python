@@ -1,0 +1,163 @@
+---
+title: "Chapter 7 Project: Idempotent Booking Guard & Token-Bucket Rate Limiter"
+subtitle: "Build a stdlib WSGI booking service combining TTL-aware Idempotency-Key replay with SHA-256 mismatch detection and an O(1) Token Bucket rate limiter emitting standard 429 Retry-After headers."
+bookId: "book-03"
+chapterId: "B03-C07"
+chapterNumber: 7
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: implement IdempotencyStore with SHA-256 request fingerprinting, TokenBucketLimiter with injectable clock and Retry-After calculation, and a combined WSGI guard."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Idempotent Booking Guard & Token-Bucket Rate Limiter** (`resilience_guard.py`), a zero-dependency Python 3.14+ WSGI resilience layer protecting `POST /bookings` from both duplicate timeout retries and abusive request bursts.
+
+### Functional & Resilience Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Implement `IdempotencyStore` keyed by `(client_id, Idempotency-Key)` storing `(request_sha256, status, body, location, expires_at)` with deterministic TTL expiration via an injectable clock. |
+| **R2** | Compute canonical SHA-256 request hashes (`sort_keys=True, separators=(",", ":")`) so identical retries replay the exact `201 Created` response (`Idempotency-Replayed: true`) with zero duplicate writes, while reused keys with a different payload return RFC 9457 **`409 Conflict`**. |
+| **R3** | Implement an `O(1)`-memory `TokenBucketLimiter` supporting burst `capacity`, continuous `refill_per_sec`, exact `math.ceil` wait calculation, and standard `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, and `Retry-After` headers. |
+| **R4** | Evaluate the rate limiter **before** idempotency lookup and booking creation, returning RFC 9457 **`429 Too Many Requests`** when the bucket is empty. |
+| **R5** | Expose a stdlib WSGI adapter (`ResilientBookingApp`) and verify replay, conflict, TTL expiry, burst throttling, and token recovery deterministically in `pytest` without sleeping or binding ports. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch07_resilience
+cd D:\python-practice\b03_ch07_resilience
+```
+
+Create two files inside `b03_ch07_resilience/`:
+
+```text frame="none"
+b03_ch07_resilience/
+  resilience_guard.py        # Evolving implementation (Milestones 1 -> 4)
+  test_resilience_guard.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: TTL-Aware `IdempotencyStore` With SHA-256 Guard
+
+**Goal:** Build `compute_request_hash` and `IdempotencyStore` supporting exact response replay, `IdempotencyConflictError` on payload mismatch, and clean TTL expiry (Requirements **R1–R2**).
+
+<CodeFile
+  src="book-03/ch-07/project/m1_idempotency_store.py"
+  title="resilience_guard.py (Milestone 1)"
+  mark={[24, 29, 32, 45, 54]}
+/>
+
+Run it in PowerShell:
+
+```powershell title="PowerShell"
+uv run python resilience_guard.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+Replay lookup: CachedOutcome(request_sha256='8c763369813a6b2bdb140ba26e4ed02ddd7efe811d4ac3fd0c516a2a7ffd658e', status=201, body={'id': 'bk-0001'}, expires_at=3700.0)
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Injecting <code>clock: Callable[[], float]</code> means tests can fast-forward 24 hours in zero milliseconds simply by changing a float variable—no <code>time.sleep()</code> flakiness ever!
+</Callout>
+
+---
+
+## Milestone 2: `O(1)` `TokenBucketLimiter` & Standard Rate-Limit Headers
+
+**Goal:** Implement continuous fractional token refill, exact `Retry-After` computation, and standard `RateLimit-*` header generation in `O(1)` memory per client (Requirement **R3**).
+
+<CodeFile
+  src="book-03/ch-07/project/m2_token_bucket.py"
+  title="resilience_guard.py (Milestone 2)"
+  ins={[11, 18, 25, 29, 46, 54]}
+/>
+
+Look closely at `wait_sec = max(1, math.ceil(deficit / self._rate))`: using `math.ceil` guarantees that when a throttled client sleeps for `Retry-After` seconds, at least `1.0` full token has refilled so their retry succeeds on the first try!
+
+---
+
+## Milestone 3: Composing Rate Limiter + Idempotency Guard
+
+**Goal:** Combine both defenses in `ResilientBookingService`, checking the Token Bucket *first* and returning `429`, `400`, `409`, or `201` (with `Idempotency-Replayed: true|false`) (Requirement **R4**).
+
+<CodeFile
+  src="book-03/ch-07/project/m3_resilient_api.py"
+  title="resilience_guard.py (Milestone 3)"
+  ins={[20, 39, 85, 105, 115]}
+/>
+
+---
+
+## Milestone 4: Complete Reference With WSGI Adapter (`resilience_guard.py`)
+
+**Goal:** Assemble `ResilientBookingApp` with RFC 9457 `application/problem+json` error envelopes, strict `bool`-rejecting validation on `nights`, full WSGI header plumbing, and deterministic demo execution (Requirement **R5**).
+
+<CodeFile
+  src="book-03/ch-07/project/resilience_guard.py"
+  title="resilience_guard.py (Complete Reference)"
+  ins={[37, 95, 153, 176, 243, 295]}
+/>
+
+Run the finished resilience service demo in PowerShell:
+
+```powershell title="PowerShell"
+uv run python resilience_guard.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+1st POST -> 201 Created | id=bk-0001 | replayed=false | remaining=2
+Retry POST -> 201 Created | id=bk-0001 | replayed=true | bookings_created=1
+Mismatch POST -> 409 Conflict | title=Idempotency Key Conflict | remaining=0
+Burst 4th POST -> 429 Too Many Requests | Retry-After=2s
+```
+
+Verify every single line of that trace:
+- **1st POST:** Created `bk-0001`, consumed 1 of 3 tokens (`remaining=2`).
+- **Retry POST:** Replayed `bk-0001` (`replayed=true`), keeping `bookings_created=1`!
+- **Mismatch POST:** Same key `"order-99"` with `nights=5` triggered `409 Conflict` (`remaining=0`).
+- **Burst 4th POST:** Bucket empty (`0.0 < 1.0`) at `0.5 tok/s` → `429 Too Many Requests` with `Retry-After=2s`.
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Save and run the automated test suite:
+
+<CodeFile
+  src="book-03/ch-07/tests/test_b03_c07.py"
+  title="test_b03_c07.py"
+  mark={[42, 87, 118, 169]}
+/>
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest -v
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Why Validation Errors Are NOT Cached Under Idempotency-Key">
+  Notice in <code>ResilientBookingApp.handle_post_booking</code> that <code>422 Validation Failed</code> returns <em>without</em> saving to <code>self._idempotency</code>. That way, if a client fixes a typo in <code>nights</code> and resubmits, or retries after a transient <code>500</code>, only committed outcomes (or explicit conflict rules) lock the key!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Take `resilience_guard.py` further on your own:
+1. Add **weighted token costs** (`cost: float`) so cheap endpoints like `GET /rooms` consume `1` token while expensive report exports like `POST /reports/monthly` consume `5` tokens from the same client bucket.
+2. Persist `IdempotencyStore` in **SQLite** with `PRIMARY KEY (client_id, idem_key)` and an `IN_PROGRESS` status column so concurrent duplicate requests while a booking is still executing return `409 Conflict ("Request with this Idempotency-Key is currently in progress")` instead of racing!

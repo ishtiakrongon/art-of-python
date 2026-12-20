@@ -29,7 +29,7 @@ Curriculum architecture informed by our four read-only TOC outlines in `referenc
 
 ---
 
-## Book II — *Object-Oriented System Design, Pythonic Patterns & Algorithms* *(Planned — Locked)*
+## Book II — *Object-Oriented System Design, Pythonic Patterns & Algorithms* *(COMPLETE — 16 Chapters + Preface)*
 *16 Chapters weaving Head First storytelling, Packt Pythonic idioms, and D.S. Malik's classic CS Algorithms into every guided project:*
 
 ### Part I — System Modeling & Design Principles (Ch 1–4)
@@ -58,7 +58,14 @@ Curriculum architecture informed by our four read-only TOC outlines in `referenc
 
 ---
 
+## Book III — *Backend Engineering Fundamentals* *(COMPLETE — 15 Chapters + Preface)*
+- **Part I — Modern System Design & Web Networking (Ch 1–3):** How Modern Backend Systems Work; HTTP From First Principles; WSGI, Routing & Middleware Architecture (`miniweb`)
+- **Part II — REST API Design & Bulletproof Contracts (Ch 4–7):** Resource-Oriented REST API Design; Boundary Validation, RFC 9457 Errors & API Evolution; Pagination, Filtering, Sorting & Query Contracts; Idempotency Keys, Retries & Rate Limiting
+- **Part III — Relational Database Design & SQL Mastery (Ch 8–11):** Relational Data Modeling, Normalization & Constraints; SQL Fluency (Joins, CTEs, Window Functions & N+1 Defense); B-Tree Indexing, Query Plans & Performance Tuning; ACID Transactions, Concurrency & Schema Migrations
+- **Part IV — Security, Async I/O, Observability & Capstone (Ch 12–15):** Authentication, Authorization & Trust Boundaries (`scrypt`/HMAC/RBAC); Async I/O, Event Loops & Bounded Concurrency (`asyncio`); Caching, Observability, Configuration & Backend Testing; Book III Capstone — **Hotel Room Operations Backend Service (`ops_service/`)**
+
+---
+
 ## Future Horizon (Locked — "Coming Soon")
-- **Book III:** *Backend Engineering Fundamentals* (15 Chapters — TCP/HTTP, REST, Relational SQL, ACID Transactions, Security, Async I/O)
 - **Book IV:** *The Art of FastAPI* (16 Chapters — Pydantic v2, SQLAlchemy 2.x, Alembic, Auth, Docker, Testing)
 - **Book V:** *Production Backend Architecture* (15 Chapters — Hexagonal, Outbox, Caching, Queues, Observability, Scaling)

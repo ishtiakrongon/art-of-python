@@ -1,0 +1,173 @@
+---
+title: "Chapter 8 Project: Normalized Hotel Operations Relational Schema"
+subtitle: "Build a strict, 3NF six-table SQLite hotel operations database with foreign keys, ON DELETE policies, CHECK invariants, audit logging, and an operational room-board view."
+bookId: "book-03"
+chapterId: "B03-C08"
+chapterNumber: 8
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project building a normalized 3NF SQLite hotel operations schema with PRAGMA foreign_keys, CHECK constraints, snapshot rates, audit events, and pytest integrity verification."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **Normalized Hotel Operations Relational Schema** (`hotel_schema.py`)—the foundational relational data layer that Parts III and IV will query, index, lock, and serve over HTTP.
+
+### Schema & Integrity Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model core entities in **3NF** using SQLite `STRICT` tables: `guests`, `staff`, `rooms`, `bookings`, `housekeeping_tasks`, and `audit_events` with surrogate `INTEGER PRIMARY KEY`s and natural `UNIQUE` business keys (`email`, `room_number`, `booking_code`). |
+| **R2** | Provide a centralized `open_hotel_db(db_path=":memory:")` connection factory that enables `PRAGMA foreign_keys = ON` and sets `sqlite3.Row`. |
+| **R3** | Enforce intentional `ON DELETE` policies: `RESTRICT` on `bookings.guest_id` and `bookings.room_id`, `CASCADE` on `housekeeping_tasks.room_id`, and `SET NULL` on optional `staff` references. |
+| **R4** | Enforce domain invariants via `CHECK` constraints: positive integer yen rates (`> 0`), room capacity `1..8`, valid status enums, `check_out_date > check_in_date`, non-empty trimmed strings, and valid JSON in `audit_events.payload_json`. |
+| **R5** | Store an intentional historical snapshot `bookings.nightly_rate_yen` independent of `rooms.base_rate_yen`, and expose an `active_room_board` SQL `VIEW` read into typed frozen `RoomBoardEntry` dataclasses. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch08_schema
+cd D:\python-practice\b03_ch08_schema
+```
+
+Create two files inside `b03_ch08_schema/`:
+
+```text frame="none"
+b03_ch08_schema/
+  hotel_schema.py        # Evolving schema & helpers (Milestones 1 -> 4)
+  test_hotel_schema.py   # Automated pytest integrity suite
+```
+
+---
+
+## Milestone 1: Core 3NF Tables (`guests`, `rooms`, `bookings`)
+
+**Goal:** Decompose the domain into clean 3NF `STRICT` tables separating guest identity, room catalog, and reservation events (Requirement **R1**).
+
+<CodeFile
+  src="book-03/ch-08/project/m1_core_tables.py"
+  title="hotel_schema.py (Milestone 1)"
+  mark={[8, 15, 24, 34]}
+/>
+
+Run Milestone 1 locally:
+
+```powershell title="PowerShell"
+uv run python hotel_schema.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+Core 3NF tables: ['bookings', 'guests', 'rooms']
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice how <code>STRICT</code> appears at the end of every <code>CREATE TABLE</code> statement. In Python 3.14's SQLite 3.50+, <code>STRICT</code> forces column type checking at write time—just like PostgreSQL!
+</Callout>
+
+---
+
+## Milestone 2: Foreign Keys, `ON DELETE` Policies & `CHECK` Constraints
+
+**Goal:** Wire up `PRAGMA foreign_keys = ON`, add `staff` and `housekeeping_tasks`, enforce `RESTRICT`/`CASCADE`/`SET NULL`, and encode every business invariant as a database `CHECK` constraint (Requirements **R2–R4**).
+
+<CodeFile
+  src="book-03/ch-08/project/m2_foreign_keys_checks.py"
+  title="hotel_schema.py (Milestone 2)"
+  ins={[10, 11, 20, 39, 41, 49, 55, 57, 70]}
+/>
+
+Run Milestone 2:
+
+```powershell title="PowerShell"
+uv run python hotel_schema.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+PRAGMA foreign_keys: 1
+```
+
+---
+
+## Milestone 3: Append-Only `audit_events` & `active_room_board` View
+
+**Goal:** Add an append-only JSON-validated `audit_events` log and a reusable read-only `active_room_board` SQL `VIEW` so front-desk screens never repeat complex `LEFT JOIN` logic (Requirement **R5**).
+
+<CodeFile
+  src="book-03/ch-08/project/m3_audit_and_views.py"
+  title="hotel_schema.py (Milestone 3)"
+  ins={[15, 19, 31, 32, 34]}
+/>
+
+Notice why `b.status IN ('CONFIRMED', 'CHECKED_IN')` sits inside the **`LEFT JOIN ... ON`** clause rather than a `WHERE` clause: putting it in `WHERE` would accidentally filter out vacant rooms whose `b.status` is `NULL`!
+
+---
+
+## Milestone 4: Complete Reference (`hotel_schema.py`)
+
+**Goal:** Combine all six tables, the view, realistic seed data (showing a Gold-tier booked rate snapshot of `¥16,500` alongside Room 201's base rate of `¥18,000`), and typed `RoomBoardEntry` queries.
+
+Replace `hotel_schema.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-03/ch-08/project/hotel_schema.py"
+  title="hotel_schema.py (Complete Reference)"
+  ins={[47, 48, 102, 113, 198, 217]}
+/>
+
+Run the finished script in PowerShell:
+
+```powershell title="PowerShell"
+uv run python hotel_schema.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+Tables: audit_events, bookings, guests, housekeeping_tasks, rooms, staff
+Views: active_room_board
+Active Room Board:
+  Room 201 (STANDARD, OCCUPIED) -> BK-2026-0001 [Aoi Tanaka, booked ¥16,500 vs base ¥18,000]
+  Room 305 (DELUXE, DIRTY) -> VACANT [base ¥28,000]
+  Room 401 (SUITE, READY) -> VACANT [base ¥45,000]
+```
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Notice how our test suite proves **both** the happy path and every negative constraint (`pytest.raises(sqlite3.IntegrityError)`), and uses pytest's `tmp_path` whenever testing disk persistence so zero stray `.sqlite3` files ever pollute the workspace:
+
+<CodeFile
+  src="book-03/ch-08/tests/test_b03_c08.py"
+  title="test_b03_c08.py (Automated Verification Suite)"
+  mark={[62, 79, 91, 107, 124, 144, 179]}
+/>
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest -v
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Testing Constraints Explicitly">
+  A constraint you have never tested with <code>pytest.raises(sqlite3.IntegrityError)</code> is only a hope! Notice how <code>test_snapshot_rate_survives_base_rate_change</code> also proves our deliberate denormalization invariant directly in code.
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Extend `hotel_schema.py` on your own:
+1. Add a many-to-many **`amenities`** catalog (`id`, `code UNIQUE`, `label`) and a **`room_amenities(room_id, amenity_id)`** join table with a composite primary key `PRIMARY KEY (room_id, amenity_id)` and `ON DELETE CASCADE` on both foreign keys.
+2. Add a **`CHECK`** constraint on `guests.email` requiring lowercase-only emails (`email = lower(email)`) so `'Aoi@Example.JP'` and `'aoi@example.jp'` can never create duplicate guest accounts!

@@ -1,0 +1,164 @@
+---
+title: "Chapter 5: Boundary Validation, RFC 9457 Errors & API Evolution"
+subtitle: "Harden trust boundaries against Python type-coercion traps, standardize machine-readable errors with RFC 9457 Problem Details, and evolve HTTP contracts without breaking existing clients."
+bookId: "book-03"
+chapterId: "B03-C05"
+chapterNumber: 5
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "theory"
+readingTime: "24 min read"
+pythonVersion: "Python 3.14+"
+description: "Master trust-boundary validation vs domain invariants, strict bool-vs-int type checks, RFC 9457 application/problem+json error envelopes, sanitized 500 correlation IDs, and Deprecation/Sunset API evolution."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import BoundaryValidationPipeline from '@/components/diagrams/b03-c05/BoundaryValidationPipeline.astro';
+import ApiEvolutionCompat from '@/components/diagrams/b03-c05/ApiEvolutionCompat.astro';
+
+## 5.1 The Opening Tension: Type Annotations Do Not Exist on the Wire
+
+Suppose your booking service has clean Python 3.14+ annotations everywhere (`def create_booking(room_id: str, guests: int) -> Booking`), and `pyright` reports **zero errors**. You ship to production. Within an hour, two things go wrong:
+
+1. A mobile client sends JSON `{"guests": true, "check_in": "2026-05-12", "check_out": "2026-05-10"}`. Because Python's `bool` is a subclass of `int`, `isinstance(True, int)` evaluates to `True`, and your booking handler charges for `1` guest (`True == 1`)!
+2. Another client triggers a database error, and an over-eager `except Exception:` block returns `{"error": traceback.format_exc()}` in the HTTP `500` body—broadcasting your internal file paths, SQL table names, and Python version to every attacker on the internet!
+
+**Static type hints check your internal code; they never validate untrusted JSON arriving over TCP.** Every HTTP endpoint sits on a **trust boundary** where raw untrusted bytes must be parsed, validated, and converted into a **typed domain command** before any business logic runs.
+
+---
+
+## 5.2 Boundary Validation vs. Domain Invariants & Coercion Traps
+
+Clean backend architectures split validation into two distinct layers:
+
+1. **Trust-Boundary Schema Validation (`400` / `422`):** Checks syntax, exact JSON types, string lengths, enum allow-lists, and self-contained field relationships (`check_out > check_in`). It needs **zero database queries** and collects **all field errors in a single pass** so clients can highlight every broken form input at once rather than playing whack-a-mole one field per request!
+2. **Domain Invariants (`404` / `409`):** Runs *after* the schema validator produces an immutable typed command (`CreateBookingCommand`). It checks state-dependent rules against stored data: does `rm-301` exist? Does `guests <= room.max_capacity`? Are those dates unbooked?
+
+### Three Python JSON Coercion Traps to Guard Against
+
+- **`isinstance(True, int)` is `True`!** Always write `isinstance(value, bool) or not isinstance(value, int)` before treating a JSON value as an integer.
+- **Silent string-to-int coercion:** Calling `int(payload["guests"])` turns `"3"` and `3.9` and `True` into integers silently, hiding client bugs until an unexpected `"3.5"` crashes with `ValueError`. Enforce exact JSON types at the boundary!
+- **Non-finite floats (`NaN` / `Infinity`):** Python's `json.loads` accepts `NaN` and `Infinity` by default (non-standard JSON!). If you accept floats at all, check `math.isfinite(val)` or pass `parse_constant` to reject them outright.
+
+<CodeFile
+  src="book-03/ch-05/examples/strict_type_boundary.py"
+  title="strict_type_boundary.py"
+  mark={[8, 10, 11, 21, 23]}
+/>
+
+<Figure
+  number="5.1"
+  caption="Untrusted bytes pass through strict schema validation into a frozen typed command before domain rules execute. Every failure mode maps to a uniform RFC 9457 application/problem+json response."
+>
+  <BoundaryValidationPipeline />
+</Figure>
+
+---
+
+## 5.3 RFC 9457 Problem Details (`application/problem+json`)
+
+Too many APIs invent five inconsistent error JSON formats across five endpoints: `{"error": "..."}` on one route, `{"message": "...", "code": 12}` on another, `{"errors": ["..."]}` on a third. Client SDKs end up writing brittle `if/elif` chains just to display a toast message.
+
+**RFC 9457 (Problem Details for HTTP APIs)**—which updated RFC 7807—gives every backend a battle-tested standard envelope served with `Content-Type: application/problem+json`:
+
+| Field | Purpose | Example |
+|---|---|---|
+| `type` | Stable URI identifying the problem category | `"https://api.sakurainn.example/problems/validation-error"` |
+| `title` | Short, human-readable summary of the problem type | `"Validation Failed"` |
+| `status` | HTTP status code echoed in JSON for proxies/logs | `422` |
+| `detail` | Specific explanation for *this* occurrence | `"One or more request fields failed schema validation."` |
+| `instance` | URI identifying the request/occurrence | `"/v2/bookings"` |
+| `errors` *(extension)* | Structured list of `{field, code, message}` issues | `[{"field": "guests", "code": "invalid_type", ...}]` |
+| `error_id` *(extension)* | Opaque correlation ID on `500` errors for log lookup | `"err-2026demo01"` |
+
+<CodeFile
+  src="book-03/ch-05/examples/rfc9457_problem.py"
+  title="rfc9457_problem.py"
+  mark={[11, 25, 33, 41, 42]}
+/>
+
+<Callout kind="under-the-hood" title="Sanitized 500s + Opaque Correlation IDs">
+  When an unexpected exception fires (<code>RuntimeError</code>, broken DB socket, <code>KeyError</code>), log the full stack trace <strong>privately on the server</strong> tagged with a random correlation ID (<code>err-9f4a21bc</code>), and send the caller a calm RFC 9457 <code>500</code> containing only that opaque <code>error_id</code>. Support teams can locate the exact traceback in seconds without leaking a single line of server internals!
+</Callout>
+
+---
+
+## 5.4 Backward-Compatible Evolution vs. `/v1/` Versioning & Sunset Headers
+
+Every published API eventually outgrows its first schema. The golden rule of API evolution is **avoid breaking changes whenever additive evolution works**:
+
+- **Safe additive changes (no new version needed):** Adding a new optional request field with a sensible default (`loyalty_tier: str = "standard"`), adding a new key to response objects (`currency`, `discount_yen`), adding a new endpoint, or relaxing a constraint (e.g., increasing max guests from `4` to `6`).
+- **Breaking changes (require a new major version like `/v2/`):** Renaming or removing an existing field, changing a field's type (`total_yen: int` → `{"amount": 14000}`), turning an optional input field into a required one, or altering the semantics of a status code.
+
+When a breaking `/v2/` is unavoidable, **never shut off `/v1/` overnight**. Run `/v1/` and `/v2/` side-by-side and attach three standard HTTP lifecycle headers to every `/v1/` response:
+
+- `Deprecation: true` (signals the endpoint is deprecated)
+- `Sunset: Wed, 31 Dec 2026 23:59:59 GMT` (**RFC 8594** scheduled retirement date in HTTP-date format)
+- `Link: </v2/bookings>; rel="successor-version"` (machine-readable pointer to the replacement route)
+
+<CodeFile
+  src="book-03/ch-05/examples/additive_evolution.py"
+  title="additive_evolution.py"
+  mark={[15, 19, 28, 37, 42, 43, 44]}
+/>
+
+<Figure
+  number="5.2"
+  caption="Additive fields keep existing clients working without a version bump. Genuine breaking shifts get a parallel /v2 prefix while /v1 advertises Deprecation, Sunset, and successor Link headers."
+>
+  <ApiEvolutionCompat />
+</Figure>
+
+---
+
+## 5.5 Debugging Lab: The `bool`-as-`int` Bypass & Traceback Leak
+
+Inspect this handler—it contains **two classic production vulnerabilities** in fewer than 20 lines:
+
+<CodeFile
+  src="book-03/ch-05/examples/errors/boundary_leak_bug.py"
+  title="boundary_leak_bug.py (Intentional Bug)"
+  mark={[13, 14, 24, 27, 45]}
+/>
+
+<Callout kind="debugging" title="Live Failure Output">
+  Running <code>trigger_bug()</code> confirms both defects simultaneously:
+</Callout>
+
+```text frame="terminal"
+AssertionError: Boundary breach! Accepted nights=True as int(1) AND
+  leaked raw Python traceback in 500 response.
+```
+
+**Why both slipped past casual tests:**
+1. `isinstance(True, int)` is `True` in Python because `bool` subclasses `int` (`True == 1`, `False == 0`). Checking `not isinstance(val, int)` without excluding `bool` lets JSON `true` pass as `1` night!
+2. Returning `traceback.format_exc()` helps during local hacking, then gets committed and deployed—turning every unhandled `500` into an information-disclosure vulnerability.
+
+**The fix:** Always check `isinstance(v, bool) or not isinstance(v, int)` at the boundary, and map unhandled exceptions to a sanitized RFC 9457 `500` response carrying only an opaque `error_id`.
+
+---
+
+## 5.6 Engineering Judgment: When NOT to Over-Version or Over-Validate
+
+<Callout kind="engineering-note" title="When NOT to Bump to /v2 or Reject Unknown Fields">
+  <ul>
+    <li><strong>Don't bump <code>/v1</code> → <code>/v2</code> for every sprint:</strong> Maintaining multiple major API versions multiplies testing, documentation, and security patching effort. Exhaust additive evolution first—companies like Stripe evolve APIs for years with minimal breaking churn.</li>
+    <li><strong>Be careful with rejecting unknown fields on read clients:</strong> Servers often tolerate unknown fields (or warn gently) during rolling mobile upgrades, and <em>clients</em> should ALWAYS ignore unknown response fields so additive server fields never crash older apps!</li>
+    <li><strong>Don't leak internal database constraints into <code>detail</code>:</strong> Translate PostgreSQL <code>UniqueViolation</code> or SQLite <code>IntegrityError</code> into clean domain RFC 9457 messages instead of forwarding raw SQL constraint strings.</li>
+  </ul>
+</Callout>
+
+---
+
+## 5.7 Chapter Summary & Mastery Check
+
+Before starting the Guided Project, make sure you can answer all five questions cleanly:
+
+1. **Trust Boundary vs. Domain:** Why should `check_out <= check_in` return `422` at the schema validator, whereas `guests > room.max_capacity` returns `409` inside the domain layer?
+2. **Python's `bool` Trap:** Why does `isinstance(True, int)` return `True`, and what exact condition safely validates a strict JSON integer?
+3. **Multi-Error Collection:** Why is collecting *all* `FieldIssue` entries in one validation pass dramatically better for API consumers than raising on the first bad field?
+4. **RFC 9457 Anatomy:** What are the five standard fields of an `application/problem+json` response, and how does `error_id` make `500` errors both safe and debuggable?
+5. **Evolution & Sunset:** Give two examples of safe additive changes and two breaking changes, and name the three headers a deprecated `/v1/` endpoint should emit.
+
+Ready to code? Open **2. Guided Project** to build the **Typed Boundary Validator & RFC 9457 Problem Details Engine**!

@@ -1,0 +1,160 @@
+---
+title: "Chapter 11 Solutions"
+subtitle: "Annotated solutions, verified ACID & OCC code, and zero-downtime PostgreSQL migration blueprints for all six Chapter 11 exercises."
+bookId: "book-03"
+chapterId: "B03-C11"
+chapterNumber: 11
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "solutions"
+readingTime: "16 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 11: half-open date overlaps, WAL/OCC concepts, fixing executescript and DEFERRED bugs, atomic booking cancellation, ETag If-Match OCC, and 4-phase Expand-and-Contract."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Part III Complete — Ready for Part IV!">
+  Whenever you design a mutating endpoint in Part IV's Capstone, ask three questions: (1) Are all related writes inside one atomic transaction? (2) What prevents two concurrent workers from violating business invariants? (3) Can this schema change deploy cleanly alongside currently running app code?
+</Callout>
+
+---
+
+### Solution 1 — Trace Interval Math: Half-Open Stay Overlaps
+
+Existing stay: `existing.check_in = '2026-08-10'`, `existing.check_out = '2026-08-14'`.
+Condition: `'2026-08-10' < new_out AND '2026-08-14' > new_in`.
+
+1. **`2026-08-08` → `2026-08-10`:** `'2026-08-10' < '2026-08-10'` is **False** → **ALLOWED (201)** (checks out the morning the existing guest checks in).
+2. **`2026-08-14` → `2026-08-16`:** `'2026-08-14' > '2026-08-14'` is **False** → **ALLOWED (201)** (checks in the afternoon the existing guest checks out).
+3. **`2026-08-12` → `2026-08-13`:** Both True → **OVERLAP (409)** (completely enclosed inside existing stay).
+4. **`2026-08-09` → `2026-08-15`:** Both True → **OVERLAP (409)** (completely encloses existing stay).
+
+---
+
+### Solution 2 — ACID & Concurrency Trade-Offs
+
+1. **Why WAL beats legacy `DELETE` journal:** Under `DELETE` mode, any writer blocks *all* readers (and active readers block writers). Under **`WAL`**, writers append pages to a separate `-wal` file while concurrent readers continue reading consistent snapshots from the main database file with zero blocking!
+2. **Why `SELECT ... FOR UPDATE` fails across browser think-time:** Database locks live inside a database transaction tied to a single pooled DB connection. Holding a connection and row lock open for 2 minutes while a human edits a form exhausts the entire connection pool and freezes every other worker touching that row—and crashes leave orphaned locks! Use **Optimistic Concurrency Control (`version` / `ETag`)** instead.
+3. **Why checksum mismatches must abort startup:** If a developer mutates `001_init.sql` after staging/production already applied it, fresh environments (new dev laptops, CI, disaster-recovery replicas) build a **different schema** than production! Failing loudly forces developers to always create a new forward-only migration (`004_*.sql`).
+
+---
+
+### Solution 3 — Fixing Both Transaction & Migration Bugs
+
+1. **Bug 1 (`conn.executescript(sql)`):** `executescript()` implicitly issues a `COMMIT` before running `sql`, breaking out of your `BEGIN IMMEDIATE` transaction! If `sql` fails on statement 2, statement 1 stays permanently committed, and `conn.execute("ROLLBACK")` then crashes with `OperationalError: cannot rollback - no transaction is active`. **Fix:** Split `sql` with `sqlite3.complete_statement()` and run each statement with `conn.execute(stmt)` inside `immediate_transaction(conn)`.
+2. **Bug 2 (`BEGIN DEFERRED` read-then-write):** Running a bare `SELECT` before `UPDATE` invites a read-to-write lock-upgrade deadlock (`database is locked`) and allows the room to be deleted between the `SELECT` and `UPDATE`. **Fix:** Wrap both inside `with immediate_transaction(conn):` (and enforce `FOREIGN KEY (room_id) REFERENCES rooms(id)`!).
+
+---
+
+### Solution 4 — Atomic Booking Cancellation & Re-Booking
+
+```python title="cancel_booking.py"
+import sqlite3
+from tx_and_migrations import immediate_transaction
+
+
+def cancel_booking_atomically(
+    conn: sqlite3.Connection, booking_code: str
+) -> None:
+    with immediate_transaction(conn):
+        row = conn.execute(
+            """
+            SELECT id FROM bookings
+            WHERE booking_code = ?
+              AND status IN ('CONFIRMED', 'CHECKED_IN')
+            """,
+            (booking_code,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(
+                f"Booking {booking_code!r} is missing or already cancelled."
+            )
+        booking_id = int(row["id"])
+        conn.execute(
+            "UPDATE bookings SET status = 'CANCELLED' WHERE id = ?",
+            (booking_id,),
+        )
+        conn.execute(
+            """
+            INSERT INTO audit_events (entity_type, entity_id, action)
+            VALUES ('BOOKING', ?, 'CANCELLED')
+            """,
+            (booking_id,),
+        )
+```
+
+Because `create_booking_atomically` checks `WHERE status IN ('CONFIRMED', 'CHECKED_IN')`, marking `BK-001` as `'CANCELLED'` atomically frees its dates for re-booking while preserving its historical row and writing a `'CANCELLED'` audit event!
+
+---
+
+### Solution 5 — Optimistic Locking Paired With HTTP `ETag` / `If-Match`
+
+```python title="etag_occ.py"
+import sqlite3
+from tx_and_migrations import update_room_status_optimistic
+
+
+def format_room_etag(version: int) -> str:
+    return f'"v{version}"'
+
+
+def parse_if_match_version(header_value: str | None) -> int:
+    if header_value is None:
+        raise ValueError("Missing required If-Match header.")
+    cleaned = header_value.strip()
+    if not (cleaned.startswith('"v') and cleaned.endswith('"')):
+        raise ValueError(f"Malformed If-Match ETag: {header_value!r}")
+    digits = cleaned[2:-1]
+    if not digits.isdigit() or int(digits) < 1:
+        raise ValueError(f"Invalid version inside If-Match: {header_value!r}")
+    return int(digits)
+
+
+def patch_room_status_with_etag(
+    conn: sqlite3.Connection,
+    room_id: int,
+    if_match_header: str | None,
+    new_status: str,
+) -> tuple[int, str]:
+    expected_version = parse_if_match_version(if_match_header)
+    new_version = update_room_status_optimistic(
+        conn, room_id, expected_version, new_status
+    )
+    return new_version, format_room_etag(new_version)
+```
+
+This connects Part I's HTTP `ETag`/`If-Match` headers directly to Part III's database compare-and-swap—zero database locks held while the user edits the screen!
+
+---
+
+### Solution 6 — Zero-Downtime 4-Phase Expand-and-Contract Blueprint (PostgreSQL 16)
+
+1. **Phase 1 — Expand (Additive Migration):**
+   ```sql
+   ALTER TABLE guests
+       ADD COLUMN first_name TEXT,
+       ADD COLUMN last_name TEXT;
+   ```
+   Both columns **must start nullable** because the 12 currently running `v1` API pods only insert `full_name`—making `first_name NOT NULL` immediately would crash every new guest signup! Deploy `v1.1` app code that **dual-writes** `full_name`, `first_name`, and `last_name` on every insert/update while still reading `full_name`.
+
+2. **Phase 2 — Batched Backfill & Non-Blocking Constraint Validation:**
+   Run an idempotent background worker updating **1,000 rows per short transaction** (`WHERE id > $last_id AND first_name IS NULL ORDER BY id LIMIT 1000`) to avoid long row locks, MVCC dead-tuple table bloat, and replication lag! Once `0` NULLs remain, enforce `NOT NULL` without blocking live reads/writes:
+   ```sql
+   ALTER TABLE guests
+       ADD CONSTRAINT chk_guests_names_not_null
+       CHECK (first_name IS NOT NULL AND last_name IS NOT NULL) NOT VALID;
+
+   ALTER TABLE guests
+       VALIDATE CONSTRAINT chk_guests_names_not_null;
+   ```
+   `ADD CONSTRAINT ... NOT VALID` checks only *new* writes instantly; `VALIDATE CONSTRAINT` scans existing rows under a `SHARE UPDATE EXCLUSIVE` lock so live bookings keep running uninterrupted!
+
+3. **Phase 3 — Switch:**
+   Deploy `v2` pods that read and write `first_name` + `last_name` (and stop referencing `full_name`). Verify via metrics/logs that 100% of `v1`/`v1.1` pods have terminated and `0` queries touch `full_name` (and if you have an emergency rollback window, keep dual-writing `full_name` until the rollback window closes!).
+
+4. **Phase 4 — Contract:**
+   Run the final forward-only cleanup migration:
+   ```sql
+   ALTER TABLE guests DROP COLUMN full_name;
+   ```
+   Zero downtime, zero locked-out guests, and clean forward-only migration history!

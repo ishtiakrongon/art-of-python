@@ -1,0 +1,63 @@
+---
+---
+<svg viewBox="0 0 860 320" width="860" height="320" role="img" aria-labelledby="b03-c09-f2-title b03-c09-f2-desc">
+  <title id="b03-c09-f2-title">N+1 Query Round-Trip Storm vs Single Set-Based JOIN Query</title>
+  <desc id="b03-c09-f2-desc">Contrasts an N+1 loop sending 1 query for rooms plus N per-room queries over the network (101 round-trips for 100 rooms) against a single set-based LEFT JOIN GROUP BY query executing in 1 round-trip.</desc>
+  <defs>
+    <marker id="b03-c09-f2-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+    <marker id="b03-c09-f2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Top Panel: N+1 Anti-Pattern -->
+  <rect x="14" y="14" width="832" height="148" rx="12" fill="var(--svg-card)" stroke="var(--svg-rose)" stroke-width="1.6" />
+  <rect x="14" y="14" width="832" height="30" rx="12" fill="var(--svg-rose-soft)" />
+  <text x="430" y="34" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-rose)">N+1 ANTI-PATTERN: 1 + N ROUND-TRIPS (100 ROOMS = 101 QUERIES!)</text>
+
+  <rect x="34" y="60" width="160" height="86" rx="9" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="114" y="96" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">Python API</text>
+  <text x="114" y="116" text-anchor="middle" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-rose)">for room in rooms:</text>
+  <text x="114" y="132" text-anchor="middle" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-rose)">  conn.execute(...)</text>
+
+  <rect x="666" y="60" width="160" height="86" rx="9" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.4" />
+  <text x="746" y="98" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">Database</text>
+  <text x="746" y="118" text-anchor="middle" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-muted)">SQLite / Postgres</text>
+
+  <!-- Multiple arrows -->
+  <line x1="202" y1="70" x2="658" y2="70" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#b03-c09-f2-rose)" />
+  <text x="430" y="65" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-ink)">#1: SELECT id, room_number FROM rooms</text>
+
+  <line x1="202" y1="92" x2="658" y2="92" stroke="var(--svg-rose)" stroke-width="1.6" marker-end="url(#b03-c09-f2-rose)" />
+  <text x="430" y="88" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-rose)">#2: SELECT COUNT(*) FROM bookings WHERE room_id = 1</text>
+
+  <line x1="202" y1="114" x2="658" y2="114" stroke="var(--svg-rose)" stroke-width="1.6" marker-end="url(#b03-c09-f2-rose)" />
+  <text x="430" y="110" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-rose)">#3: SELECT COUNT(*) FROM bookings WHERE room_id = 2</text>
+
+  <line x1="202" y1="138" x2="658" y2="138" stroke="var(--svg-rose)" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#b03-c09-f2-rose)" />
+  <text x="430" y="134" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" font-weight="700" fill="var(--svg-rose)">... #101: WHERE room_id = 100  (2ms RTT × 101 = 202ms wasted!)</text>
+
+  <!-- Bottom Panel: Set-Based Single Query -->
+  <rect x="14" y="176" width="832" height="106" rx="12" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <rect x="14" y="176" width="832" height="30" rx="12" fill="var(--svg-emerald-soft)" />
+  <text x="430" y="196" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">SET-BASED SQL: 1 SINGLE ROUND-TRIP (CONSTANT O(1) QUERIES!)</text>
+
+  <rect x="34" y="218" width="160" height="52" rx="9" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="114" y="241" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-ink)">Python Repo</text>
+  <text x="114" y="258" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-emerald)">QueryBudgetGuard(1)</text>
+
+  <rect x="666" y="218" width="160" height="52" rx="9" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="746" y="241" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-ink)">Database</text>
+  <text x="746" y="258" text-anchor="middle" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-emerald)">1 JOIN + GROUP BY</text>
+
+  <line x1="202" y1="244" x2="658" y2="244" stroke="var(--svg-emerald)" stroke-width="3" marker-end="url(#b03-c09-f2-em)" />
+  <text x="430" y="236" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" font-weight="700" fill="var(--svg-emerald)">#1: SELECT r.room_number, COUNT(b.id) FROM rooms LEFT JOIN bookings GROUP BY r.id</text>
+  <text x="430" y="262" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Returns all 100 rooms in one batch — 2ms total instead of 202ms!</text>
+
+  <!-- Footer -->
+  <text x="430" y="306" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Enforce constant query counts in pytest with QueryBudgetGuard so an accidental loop never ships an N+1 outage.
+  </text>
+</svg>

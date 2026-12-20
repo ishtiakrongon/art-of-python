@@ -1,0 +1,133 @@
+---
+title: "Chapter 10 Solutions"
+subtitle: "Annotated solutions, verified EXPLAIN QUERY PLAN strategies, and PostgreSQL production tuning notes for all six Chapter 10 exercises."
+bookId: "book-03"
+chapterId: "B03-C10"
+chapterNumber: 10
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "solutions"
+readingTime: "15 min review"
+pythonVersion: "Python 3.14+"
+description: "Complete solutions for Chapter 10: leftmost-prefix quiz, sargable rewrites, redundant index pruning, eliminating temp B-tree sorts, indexed keyset pagination, and PostgreSQL CONCURRENTLY INCLUDE indexes."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Verify Every Index With EXPLAIN">
+  Never ship a new index on faith. Always capture <code>EXPLAIN QUERY PLAN</code> (SQLite) or <code>EXPLAIN (ANALYZE, BUFFERS)</code> (PostgreSQL) before and after, and check that you didn't leave an older prefix-redundant index behind.
+</Callout>
+
+---
+
+### Solution 1 — Leftmost-Prefix Quiz
+
+Index: `(room_id, status, check_in_date)`
+1. **`room_id = 12 AND status = 'CONFIRMED' AND check_in_date >= '2026-06-01'` → FULL HIT:** Matches leading equality columns `room_id`, `status`, then range `check_in_date >=`.
+2. **`room_id = 12 AND check_in_date >= '2026-06-01'` → PARTIAL HIT:** Seeks cleanly on `room_id = 12`, then filters `check_in_date` across all statuses inside room `12` (because middle column `status` was skipped).
+3. **`status = 'CONFIRMED' AND check_in_date >= '2026-06-01'` → MISS:** Leftmost column `room_id` is omitted entirely (without skip-scan, falls back to full scan).
+4. **`room_id = 12` → HIT:** Matches column 1 (the leftmost prefix).
+
+---
+
+### Solution 2 — Sargable Rewrites
+
+1. **`substr(check_in_date, 1, 7) = '2026-09'`** →
+   `check_in_date >= '2026-09-01' AND check_in_date < '2026-10-01'`
+2. **`nightly_rate_yen + 2000 >= 25000`** →
+   `nightly_rate_yen >= 23000`
+3. **`booking_code LIKE '%2026-00500'`** → A **leading wildcard `%`** defeats a standard B-tree because keys are sorted from their *first* character! In contrast, a **prefix pattern** `booking_code LIKE 'BK-2026-%'` *can* use a B-tree range seek (`>= 'BK-2026-' AND < 'BK-2026.'`) when the column uses binary/C collation! For true substring search (`%...%`), use SQLite FTS5 or PostgreSQL `pg_trgm` GIN trigram indexes.
+
+---
+
+### Solution 3 — Pruning Redundant Indexes
+
+1. **Drop three redundant indexes:**
+   - **`idx_1 (booking_code)`:** 100% duplicated by `uq_booking_code` (every `UNIQUE` index already creates a B-tree).
+   - **`idx_2 (status)`** and **`idx_3 (status, check_in_date)`:** Both are strict leftmost prefixes of `idx_4 (status, check_in_date, room_id)`! Any query served by `idx_2` or `idx_3` is already served by `idx_4`.
+2. **Write-amplification benefit:** Dropping 3 redundant indexes cuts secondary B-tree updates on every `INSERT`, `UPDATE`, and `DELETE` from 5 down to **2**—reducing disk I/O, WAL bytes, and buffer-pool memory pressure by ~60%!
+
+---
+
+### Solution 4 — Eliminating `USE TEMP B-TREE FOR ORDER BY`
+
+```sql title="covering_sorted_index.sql"
+CREATE INDEX idx_bookings_room_date_desc_cover
+    ON bookings (room_id, check_in_date DESC, booking_code);
+```
+
+```python title="verify_no_temp_sort.py"
+def verify_top_room_bookings_plan(conn) -> None:
+    plan = [
+        str(row[3])
+        for row in conn.execute(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT booking_code, check_in_date
+            FROM bookings
+            WHERE room_id = ?
+            ORDER BY check_in_date DESC
+            LIMIT 10
+            """,
+            (12,),
+        )
+    ]
+    joined = " | ".join(plan)
+    assert "USING COVERING INDEX idx_bookings_room_date_desc_cover" in joined
+    assert "USE TEMP B-TREE" not in joined
+```
+
+Because rows inside each `room_id` slice are already stored in `check_in_date DESC` order with `booking_code` right in the leaf page, SQLite returns the top 10 rows in `O(log n + 10)` with **zero sorting** and **zero table reads**!
+
+---
+
+### Solution 5 — Indexed Keyset Cursor Pagination
+
+```python title="keyset_pagination.py"
+import sqlite3
+
+
+def fetch_bookings_page(
+    conn: sqlite3.Connection,
+    after_date: str | None = None,
+    after_id: int | None = None,
+    limit: int = 20,
+) -> list[tuple[int, str, str]]:
+    if after_date is None or after_id is None:
+        rows = conn.execute(
+            """
+            SELECT id, check_in_date, booking_code
+            FROM bookings
+            ORDER BY check_in_date ASC, id ASC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT id, check_in_date, booking_code
+            FROM bookings
+            WHERE (check_in_date, id) > (?, ?)
+            ORDER BY check_in_date ASC, id ASC
+            LIMIT ?
+            """,
+            (after_date, after_id, limit),
+        ).fetchall()
+    return [(int(r[0]), str(r[1]), str(r[2])) for r in rows]
+```
+
+With `CREATE INDEX idx_bookings_cursor ON bookings (check_in_date, id);`, `EXPLAIN QUERY PLAN` confirms `SEARCH bookings USING INDEX idx_bookings_cursor (check_in_date>?)` with **zero `USE TEMP B-TREE`**—meaning page 1 and page 10,000 both run in identical `O(log n + limit)` time!
+
+---
+
+### Solution 6 — PostgreSQL Partial + `INCLUDE` + `CONCURRENTLY`
+
+```sql title="pg_production_index.sql"
+CREATE INDEX CONCURRENTLY idx_bookings_confirmed_checkin_cover
+    ON bookings (check_in_date)
+    INCLUDE (room_id, nightly_rate_yen)
+    WHERE status = 'CONFIRMED';
+```
+
+1. **Why `INCLUDE (room_id, nightly_rate_yen)` beats putting them in the key tuple:** Non-key `INCLUDE` columns are stored **only in B-tree leaf pages**, never duplicated into upper root/branch pages. That maximizes branching factor, keeps the tree shallower, avoids sorting overhead on `room_id`/`nightly_rate_yen`, and still unlocks **Index Only Scans**! (Notice `status` isn't even needed in the key because `WHERE status = 'CONFIRMED'` already restricts the partial index strictly to confirmed rows!)
+2. **Why `CONCURRENTLY` is mandatory on live tables:** A normal `CREATE INDEX` acquires a `SHARE` table lock in PostgreSQL, blocking every `INSERT`, `UPDATE`, and `DELETE` for the entire build duration (minutes on 50M rows = instant outage!). `CREATE INDEX CONCURRENTLY` performs two non-blocking table passes so live bookings keep flowing with zero downtime.

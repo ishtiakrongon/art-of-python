@@ -1,0 +1,40 @@
+---
+---
+<svg viewBox="0 0 880 340" width="880" height="340" role="img" aria-labelledby="b03-c10-f2-title b03-c10-f2-desc">
+  <title id="b03-c10-f2-title">Composite Index Leftmost-Prefix Match vs Miss Matrix</title>
+  <desc id="b03-c10-f2-desc">Shows how composite index (status, check_in_date) sorts keys first by status and then by check_in_date, enabling O(log n) searches for status alone or status plus check_in_date, while forcing a scan when status is omitted.</desc>
+
+  <!-- Header Banner -->
+  <rect x="14" y="14" width="852" height="62" rx="12" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="440" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="12" font-weight="800" fill="var(--svg-accent)">COMPOSITE INDEX KEY ORDER: (status, check_in_date)</text>
+  <text x="440" y="60" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" fill="var(--svg-ink)">('CANCELLED', '2026-01-02') → ('CHECKED_OUT', '2026-01-01') → ('CONFIRMED', '2026-05-01') → ('CONFIRMED', '2026-09-12')</text>
+
+  <!-- Table Header -->
+  <rect x="14" y="92" width="852" height="32" rx="8" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="32" y="112" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-ink)">WHERE Predicate Pattern</text>
+  <text x="454" y="112" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-ink)">Leftmost Prefix?</text>
+  <text x="616" y="112" font-family="var(--font-display)" font-size="10.5" font-weight="800" fill="var(--svg-ink)">Query Plan Outcome</text>
+
+  <!-- Row 1: status = ? (HIT) -->
+  <rect x="14" y="132" width="852" height="44" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.2" />
+  <text x="32" y="158" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">WHERE status = 'CONFIRMED'</text>
+  <text x="454" y="158" font-family="var(--font-mono)" font-size="10" font-weight="800" fill="var(--svg-emerald)">YES (col 1)</text>
+  <text x="616" y="158" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-emerald)">SEARCH USING INDEX (status=?)</text>
+
+  <!-- Row 2: status = ? AND check_in_date >= ? (FULL HIT) -->
+  <rect x="14" y="184" width="852" height="44" rx="8" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.6" />
+  <text x="32" y="210" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">WHERE status = 'CONFIRMED' AND check_in_date &gt;= '2026-09'</text>
+  <text x="454" y="210" font-family="var(--font-mono)" font-size="10" font-weight="800" fill="var(--svg-emerald)">YES (col 1 + 2)</text>
+  <text x="616" y="210" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-emerald)">SEARCH (status=? AND date&gt;?)</text>
+
+  <!-- Row 3: check_in_date >= ? alone (MISS) -->
+  <rect x="14" y="236" width="852" height="44" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.4" />
+  <text x="32" y="262" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-rose)">WHERE check_in_date &gt;= '2026-09-01'  (no status!)</text>
+  <text x="454" y="262" font-family="var(--font-mono)" font-size="10" font-weight="800" fill="var(--svg-rose)">NO (skipped col 1)</text>
+  <text x="616" y="262" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-rose)">SCAN bookings (O(n) full scan)</text>
+
+  <!-- Footer Mental Model -->
+  <text x="440" y="314" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Phonebook rule: sorted by (last_name, first_name) finds "Tanaka, Aoi" fast — but finding everyone named "Aoi" requires reading every page!
+  </text>
+</svg>

@@ -1,0 +1,166 @@
+---
+title: "Chapter 13 Project: Bounded Async Partner Feed Aggregator"
+subtitle: "Build a structured asyncio partner-rate aggregator with TaskGroup, Semaphore backpressure, per-partner asyncio.timeout isolation, and to_thread SQLite persistence."
+bookId: "book-03"
+chapterId: "B03-C13"
+chapterNumber: 13
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "project"
+readingTime: "24 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: build PartnerFeedAggregator combining asyncio.TaskGroup, asyncio.Semaphore, asyncio.timeout fault isolation, cancellation safety, and asyncio.to_thread SQLite writes."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building **`async_aggregator.py`**, a resilient hotel partner-rate aggregator that queries multiple simulated OTA partner feeds concurrently, caps peak in-flight concurrency, isolates slow or failing feeds, selects the lowest valid room rate, and persists results using offloaded synchronous `sqlite3`.
+
+### Functional & Concurrency Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Model frozen `PartnerSpec`, `PartnerOutcome`, `FetchStatus` (`ok`, `timeout`, `error`), and `AggregationReport` dataclasses. |
+| **R2** | Fan out all partner quote fetches using **`asyncio.TaskGroup`** (zero leaked or orphaned tasks). |
+| **R3** | Bound peak in-flight concurrency using **`asyncio.Semaphore(max_concurrency)`** and track `peak_concurrency` accurately even across exceptions and cancellations (`try ... finally`). |
+| **R4** | Apply per-partner deadlines with **`asyncio.timeout(per_partner_timeout_s)`**, converting `TimeoutError` and upstream `RuntimeError` into isolated `PartnerOutcome` records while letting `asyncio.CancelledError` propagate untouched. |
+| **R5** | Persist successful quotes via synchronous `sqlite3` (`:memory:`) offloaded with **`asyncio.to_thread`** and verify every invariant with fast deterministic `pytest` tests (`< 0.5s`). |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch13_async
+cd D:\python-practice\b03_ch13_async
+```
+
+Create two files inside `b03_ch13_async/`:
+
+```text frame="none"
+b03_ch13_async/
+  async_aggregator.py        # Evolving implementation (Milestones 1 -> 4)
+  test_async_aggregator.py   # Fast deterministic pytest suite
+```
+
+---
+
+## Milestone 1: Structured Fan-Out With `asyncio.TaskGroup`
+
+**Goal:** Fan out simulated async partner fetches concurrently inside an `asyncio.TaskGroup` block so all quotes run in parallel rather than serially (Requirements **R1–R2**).
+
+<CodeFile
+  src="book-03/ch-13/project/m1_async_tasks.py"
+  title="async_aggregator.py (Milestone 1)"
+  mark={[36, 52, 54, 55]}
+/>
+
+Run Milestone 1 in PowerShell:
+
+```powershell title="PowerShell"
+uv run python async_aggregator.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+KyotoDirect: deluxe-twin -> ¥18,500
+KansaiStay: deluxe-twin -> ¥17,900
+NipponTravel: deluxe-twin -> ¥19,200
+```
+
+---
+
+## Milestone 2: Backpressure With `asyncio.Semaphore`
+
+**Goal:** Add `ConcurrencyTracker` and `BoundedFeedFetcher` enforcing `asyncio.Semaphore(max_concurrency)` so even 20 queued partner feeds never exceed the configured concurrency cap (Requirement **R3**).
+
+<CodeFile
+  src="book-03/ch-13/project/m2_semaphore_backpressure.py"
+  title="async_aggregator.py (Milestone 2)"
+  ins={[45, 51, 52, 57]}
+/>
+
+<Callout kind="checkpoint" title="Milestone 2 Checkpoint">
+  Putting <code>self.tracker.exit()</code> inside <code>finally:</code> guarantees active slot counts stay exact even if a coroutine raises an exception or gets cancelled mid-flight!
+</Callout>
+
+---
+
+## Milestone 3: Per-Partner `asyncio.timeout`, Isolation & `to_thread` Persistence
+
+**Goal:** Catch `TimeoutError` and `RuntimeError` *per partner* so one flaky or hung OTA feed never cancels healthy sibling tasks inside `TaskGroup`, and offload synchronous `sqlite3` writes via `asyncio.to_thread` (Requirements **R4–R5**).
+
+<CodeFile
+  src="book-03/ch-13/project/m3_timeouts_and_isolation.py"
+  title="async_aggregator.py (Milestone 3)"
+  ins={[33, 64, 65, 74, 80]}
+/>
+
+Notice what is **intentionally NOT caught** in `fetch_with_isolation`: `asyncio.CancelledError`. If the caller cancels the outer batch, every worker unwinds cleanly through `finally` and exits immediately!
+
+---
+
+## Milestone 4: Complete Reference (`PartnerFeedAggregator`)
+
+**Goal:** Assemble the complete `PartnerFeedAggregator` returning an immutable `AggregationReport` with `peak_concurrency`, isolated per-partner outcomes, winning cheapest rate, and `persisted_count`.
+
+Replace `async_aggregator.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-03/ch-13/project/async_aggregator.py"
+  title="async_aggregator.py (Complete Reference)"
+  ins={[88, 95, 118, 128, 148]}
+/>
+
+Run the finished script in PowerShell:
+
+```powershell title="PowerShell"
+uv run python async_aggregator.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+Room type: deluxe-twin
+Peak in-flight concurrency: 2 (cap=2)
+  [OK     ] KyotoDirect: ¥18,500
+  [OK     ] KansaiStay: ¥17,900
+  [OK     ] NipponTravel: ¥19,200
+  [TIMEOUT] SlowLegacyOTA: Exceeded 0.040s deadline
+  [ERROR  ] FlakyPartner: Upstream 502 Bad Gateway
+Best rate: KansaiStay @ ¥17,900 (persisted=3)
+```
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Review the automated verification tests proving concurrency bounds, failure isolation, and `CancelledError` propagation:
+
+<CodeFile
+  src="book-03/ch-13/tests/test_b03_c13.py"
+  title="test_b03_c13.py"
+  startLine={43}
+  endLine={90}
+/>
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Why Fast Millisecond Timings Keep CI Honest">
+  Never test timeouts with 5-second sleeps! Using 10ms–40ms simulated latencies verifies the exact same <code>asyncio.Semaphore</code>, <code>TaskGroup</code>, and <code>asyncio.timeout</code> state machines while finishing the entire test suite in half a second.
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Extend `async_aggregator.py` on your own:
+1. **Whole-Batch Global Deadline:** Add an optional `batch_timeout_s: float | None = None` parameter to `aggregate()` wrapping the entire `TaskGroup` so an entire batch cannot exceed a caller SLA even when many queued tasks wait behind the semaphore.
+2. **Single Retry With Jitter:** On transient `RuntimeError` (not `TimeoutError`), retry once after a short async backoff (`await asyncio.sleep(0.01)`) before marking the partner as `FetchStatus.ERROR`.

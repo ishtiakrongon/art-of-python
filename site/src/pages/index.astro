@@ -13,7 +13,7 @@ const book5 = BOOKS.find((b) => b.id === 'book-05')!;
 
 <BaseLayout
   title="The Art of Python — From Rookie Python Explorer to Mastering Python Backend Engineering"
-  description="A pure-reading, visual digital textbook library for Python 3.14+. Revise Fundamentals 101, master Python OOP in Book I, design systems and algorithms in Book II, and build locally in VS Code."
+  description="A pure-reading, visual digital textbook library for Python 3.14+. Revise Fundamentals 101, master Python OOP in Book I, design systems and algorithms in Book II, engineer REST APIs and databases in Book III, and build locally in VS Code."
 >
   <main id="main-content" class="flex-1" data-pagefind-body>
     <!-- Compact Editorial Masthead (Single Focal Point + One Primary CTA) -->
@@ -55,6 +55,12 @@ const book5 = BOOKS.find((b) => b.id === 'book-05')!;
               >
                 Open Book II: Design &amp; Algorithms
               </a>
+              <a
+                class="text-fg-muted underline decoration-line-strong decoration-[1.5px] underline-offset-4 transition-colors duration-(--duration-fast) hover:text-violet hover:decoration-violet"
+                href="/book-03/"
+              >
+                Open Book III: Backend Fundamentals
+              </a>
             </div>
           </div>
         </div>
@@ -72,14 +78,14 @@ const book5 = BOOKS.find((b) => b.id === 'book-05')!;
             Series Volumes
           </h2>
           <p class="mt-1 text-[0.92rem] text-fg-muted">
-            Three unlocked volumes live now. Volumes III–V unlock sequentially as the series grows.
+            Four unlocked volumes live now. Volumes IV–V unlock sequentially as the series grows.
           </p>
         </div>
         <a
           class="inline-flex items-center gap-1.5 font-display text-[0.84rem] font-semibold text-accent no-underline transition-colors duration-(--duration-fast) hover:text-accent-hover"
           href="/exercises/"
         >
-          <span>Browse all 41 exercise sets</span>
+          <span>Browse all 56 exercise sets</span>
           <Icon name="arrow-right" size={14} />
         </a>
       </div>
@@ -148,7 +154,7 @@ const book5 = BOOKS.find((b) => b.id === 'book-05')!;
           </a>
         </div>
 
-        <!-- ROW 2: Book II (Coral Unlocked) ⧸ Book III (Locked) -->
+        <!-- ROW 2: Book II (Coral Unlocked) ⧸ Book III (Violet Unlocked) -->
         <div class="slice-row">
           <a class="slice-panel slice-left is-unlocked tone-coral group" href="/book-02/">
             <div>
@@ -180,30 +186,36 @@ const book5 = BOOKS.find((b) => b.id === 'book-05')!;
             </div>
           </a>
 
-          <article class="slice-panel slice-right is-locked tone-locked-alt" aria-disabled="true">
+          <a class="slice-panel slice-right is-unlocked tone-violet group" href="/book-03/">
             <div>
               <div class="mb-3 flex items-center justify-between gap-3">
-                <span class="font-mono text-[0.76rem] font-medium tabular-nums text-fg-subtle">
-                  {book3.roman} · Web &amp; Relational Data
+                <span class="font-mono text-[0.76rem] font-semibold tabular-nums text-fg-muted">
+                  {book3.roman} · Complete Volume
                 </span>
-                <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface/80 px-2.5 py-0.5 font-display text-[0.74rem] font-semibold text-fg-subtle">
-                  <Icon name="lock" size={12} />
-                  <span>Coming soon</span>
+                <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-violet-border bg-violet-subtle px-2.5 py-0.5 font-display text-[0.74rem] font-bold text-violet">
+                  <Icon name="lock-open" size={12} />
+                  <span>Unlocked</span>
                 </span>
               </div>
-              <h3 class="m-0 font-display text-[clamp(1.25rem,1.1rem+0.5vw,1.58rem)] font-bold leading-[1.18] tracking-[-0.025em] text-fg-muted">
+              <h3 class="m-0 font-display text-[clamp(1.25rem,1.1rem+0.5vw,1.58rem)] font-extrabold leading-[1.18] tracking-[-0.025em] text-fg">
                 {book3.title}
               </h3>
-              <p class="mt-2 max-w-[44ch] text-[0.925rem] leading-[1.58] text-fg-subtle">
-                TCP and HTTP from first principles, REST contracts, relational SQL and indexes,
-                ACID transactions, web security boundaries, and async I/O.
+              <p class="mt-2 max-w-[44ch] text-[0.925rem] leading-[1.58] text-fg-muted">
+                Modern system design, HTTP/WSGI internals, REST contracts &amp; RFC 9457 errors,
+                relational database modeling, SQL, B-tree indexes, ACID transactions, security, and
+                <code class="font-mono text-[0.84rem] text-fg">asyncio</code>.
               </p>
             </div>
-            <div class="mt-5 flex items-center justify-between gap-3 border-t border-line-subtle pt-3 text-[0.82rem] text-fg-subtle">
-              <span class="tabular-nums">{book3.chapterCount} planned chapters</span>
-              <span class="font-display font-semibold">Up next</span>
+            <div class="mt-5 flex items-center justify-between gap-3 border-t border-line-subtle pt-3 text-[0.82rem]">
+              <span class="font-medium tabular-nums text-fg-subtle">
+                15 chapters, 32 diagrams, 76 tests
+              </span>
+              <span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-display font-bold text-violet">
+                <span>Read Book III</span>
+                <Icon name="arrow-right" size={14} class="transition-transform duration-(--duration-fast) motion-safe:group-hover:translate-x-0.5" />
+              </span>
             </div>
-          </article>
+          </a>
         </div>
 
         <!-- ROW 3: Book IV (Locked) ⧸ Book V (Locked) -->
@@ -271,7 +283,7 @@ const book5 = BOOKS.find((b) => b.id === 'book-05')!;
           </dt>
           <dd class="m-0 mt-1 text-[0.85rem] leading-[1.58] text-fg-muted">
             Every listing imports from real <code class="font-mono text-[0.8rem]">.py</code> files
-            checked by Ruff, Pyright, and <span class="font-semibold tabular-nums text-fg">374</span> tests.
+            checked by Ruff, Pyright, and <span class="font-semibold tabular-nums text-fg">450</span> tests.
           </dd>
         </div>
         <div>
@@ -279,7 +291,7 @@ const book5 = BOOKS.find((b) => b.id === 'book-05')!;
             Picture-first mental models
           </dt>
           <dd class="m-0 mt-1 text-[0.85rem] leading-[1.58] text-fg-muted">
-            <span class="font-semibold tabular-nums text-fg">87</span> custom theme-aware SVG
+            <span class="font-semibold tabular-nums text-fg">119</span> custom theme-aware SVG
             diagrams trace memory frames, binding, state machines, and graph paths.
           </dd>
         </div>

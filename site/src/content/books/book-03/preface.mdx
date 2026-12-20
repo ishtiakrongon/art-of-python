@@ -1,0 +1,58 @@
+---
+title: "Preface: Seeing Beneath the Framework"
+subtitle: "Why mastering system design, REST contracts, relational SQL, and concurrency from first principles turns web frameworks from magic into sharp tools."
+bookId: "book-03"
+section: "preface"
+readingTime: "6 min read"
+pythonVersion: "Python 3.14+"
+description: "How Book III builds modern backend engineering fundamentals in Python 3.14+ using standard-library HTTP/WSGI, SQLite with PostgreSQL parity, security, and asyncio."
+---
+
+import Callout from '@/components/Callout.astro';
+
+## Why Learn Backend Engineering Before FastAPI?
+
+Anyone can copy a 15-line FastAPI route and return JSON in five minutes. Yet the moment a real service goes live, the hard bugs never live in the decorator syntax—they live **underneath** it:
+
+- Why did a slow third-party call freeze every other incoming request?
+- Why did a mobile client retrying a timed-out `POST /bookings` charge the same guest twice?
+- Why did adding an index on `(status, created_at)` make one query 80× faster while leaving another query doing a full table scan?
+- Why did an unauthenticated user read another guest's reservation by incrementing `?id=42` to `?id=43`?
+
+**Book III** answers every one of those questions from first principles. Before we adopt FastAPI, Pydantic v2, SQLAlchemy 2.x, and PostgreSQL in **Book IV**, you will build each core backend mechanism cleanly in Python `3.14+`—seeing the exact wire format, SQL execution plans, transaction boundaries, cryptographic primitives, and event-loop mechanics with zero framework fog.
+
+---
+
+## SQLite First, PostgreSQL Ready
+
+Every database example and project in Book III executes against Python's built-in **`sqlite3`** engine (using in-memory or temporary local databases) so every script and `pytest` suite runs deterministically in milliseconds on Windows with **zero Docker containers or external servers** to babysit.
+
+At the same time, every database chapter includes explicit **PostgreSQL Parity** notes highlighting where production PostgreSQL differs—such as `BIGINT GENERATED ALWAYS AS IDENTITY`, `SELECT ... FOR UPDATE`, MVCC isolation levels, `EXPLAIN (ANALYZE, BUFFERS)`, and connection pooling—so your mental models transfer 1-to-1 to Book IV and real cloud deployments.
+
+---
+
+## How Book III Is Structured
+
+1. **Part I — Modern System Design & Web Networking (Ch 1–3):** Latency budgets, capacity estimation, raw HTTP/1.1 framing & `ETag` caching, and a typed zero-dependency WSGI micro-framework with onion middleware.
+2. **Part II — REST API Design & Bulletproof Contracts (Ch 4–7):** Resource modeling, `PUT` vs. `PATCH`, boundary validation, **RFC 9457 Problem Details**, **keyset cursor pagination**, `Idempotency-Key` replay safety, and Token-Bucket rate limiting.
+3. **Part III — Relational Database Design & SQL Mastery (Ch 8–11):** `1NF`–`3NF` normalization, foreign keys & `CHECK` constraints, joins/CTEs/window functions, N+1 detection, **B-tree indexing & `EXPLAIN QUERY PLAN`**, ACID transactions, optimistic concurrency, and forward-only SQL migrations.
+4. **Part IV — Security, Async I/O, Observability & Capstone (Ch 12–15):** `scrypt` password hashing, HMAC-signed bearer tokens & RBAC/IDOR defense, `asyncio.TaskGroup` + `Semaphore` bounded concurrency, cache-aside + `/healthz`/`/readyz` probes, and the full **`ops_service/` Hotel Room Operations Backend Service** capstone.
+
+---
+
+## Local Windows + `uv` Workspace
+
+Keep your split-screen setup ready (browser on the left, VS Code + PowerShell on the right):
+
+```powershell title="PowerShell — Practice Workspace for Book III"
+mkdir D:\python-practice\book-03
+cd D:\python-practice\book-03
+uv init --python 3.14
+uv add --dev pytest ruff pyright
+```
+
+<Callout kind="engineering-note" title="Zero external server setup needed">
+  Every listing in Book III imports directly from verified Python <code>3.14+</code> standard-library files (<code>sqlite3</code>, <code>wsgiref</code>, <code>asyncio</code>, <code>hashlib</code>, <code>hmac</code>). If <code>uv run pytest</code> passes on your machine, you are ready to run every single chapter and the full Capstone locally.
+</Callout>
+
+Ready? Turn to **Chapter 1: How Modern Backend Systems Work**.

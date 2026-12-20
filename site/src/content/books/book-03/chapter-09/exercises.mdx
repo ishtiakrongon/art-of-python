@@ -1,0 +1,120 @@
+---
+title: "Chapter 9 Exercises"
+subtitle: "Six exercises covering LEFT JOIN pitfalls, window function tracing, dynamic ORDER BY safety, Cartesian join bugs, LAG() analytics, and reusable N+1 guards."
+bookId: "book-03"
+chapterId: "B03-C09"
+chapterNumber: 9
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice diagnosing LEFT JOIN WHERE traps, tracing RANK vs DENSE_RANK vs ROW_NUMBER, securing dynamic ORDER BY clauses, fixing Cartesian SUM inflation, and writing LAG() window queries."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code before opening the Solutions tab.
+
+---
+
+### Exercise 1 — Trace Output: `ROW_NUMBER()` vs. `RANK()` vs. `DENSE_RANK()` <DifficultyBadge level="easy" />
+
+Suppose four Deluxe rooms earned these monthly revenues:
+- Room `301`: `¥120,000`
+- Room `302`: `¥90,000`
+- Room `303`: `¥90,000`
+- Room `304`: `¥60,000`
+
+Fill in the exact output integer returned for each of the four rooms by:
+1. `ROW_NUMBER() OVER (ORDER BY revenue DESC, room_number ASC)`
+2. `RANK() OVER (ORDER BY revenue DESC)`
+3. `DENSE_RANK() OVER (ORDER BY revenue DESC)`
+
+<Hint label="Hint — Focus on what happens right after a tie at position 2">
+  <code>RANK()</code> leaves a gap after tied rows (like Olympic medals: 1, 2, 2, 4), while <code>DENSE_RANK()</code> never skips a rank number!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: `WHERE` vs. `HAVING` & `LEFT JOIN` Filtering <DifficultyBadge level="easy" />
+
+1. Explain why placing `AND b.status != 'CANCELLED'` inside `LEFT JOIN bookings AS b ON b.room_id = r.id AND b.status != 'CANCELLED'` produces a **different row count** than placing `WHERE b.status != 'CANCELLED'` after the join.
+2. Why does `SELECT room_type, SUM(revenue) FROM stays WHERE SUM(revenue) > 50000 GROUP BY room_type` fail with a SQL syntax/semantic error, and how do you fix it?
+
+<Hint label="Hint — Follow SQL's logical evaluation pipeline">
+  <code>WHERE</code> runs before <code>GROUP BY</code>—aggregate sums do not exist yet during <code>WHERE</code>! And in three-valued SQL logic, <code>NULL != 'CANCELLED'</code> evaluates to <code>UNKNOWN</code> (falsy in <code>WHERE</code>).
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: The Silent Cartesian `SUM()` Inflation Bug <DifficultyBadge level="medium" />
+
+A teammate wrote one "super-efficient" query to fetch each room's total booking revenue **and** its total housekeeping task count at the same time. Room `201` has **2 bookings** (`¥30,000` and `¥40,000` → true total `¥70,000`) and **3 housekeeping tasks**.
+
+```sql title="buggy_room_report.sql"
+SELECT
+    r.room_number,
+    COALESCE(SUM(b.amount_yen), 0) AS revenue_yen,
+    COUNT(h.id) AS task_count
+FROM rooms AS r
+LEFT JOIN bookings AS b ON b.room_id = r.id
+LEFT JOIN housekeeping_tasks AS h ON h.room_id = r.id
+GROUP BY r.id, r.room_number;
+```
+
+1. What **wrong** values for `revenue_yen` and `task_count` does this query return for Room `201`?
+2. Rewrite the query cleanly using **two pre-aggregated CTEs** (`booking_totals` and `task_totals`) joined to `rooms` so both numbers are 100% exact in **1 SQL query**!
+
+<Hint label="Hint — Count how many joined rows exist before GROUP BY runs">
+  2 bookings × 3 tasks produces <strong>6</strong> intermediate rows for Room 201—each booking amount gets summed <strong>3 times</strong>! Aggregating each child table independently inside its own CTE turns both joins into clean 1-to-1 joins.
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Safe Dynamic `ORDER BY` Without SQL Injection <DifficultyBadge level="medium" />
+
+SQL `?` parameter placeholders **cannot** bind column names or `ASC`/`DESC` keywords (`ORDER BY ?` simply sorts by a constant string literal!).
+
+Write a typed function `list_rooms_sorted(conn: sqlite3.Connection, sort_by: str, direction: str = "asc") -> list[dict[str, object]]` that:
+1. Validates `sort_by` against an explicit allowlist mapping `{"room_number": "r.room_number", "revenue": "total_revenue_yen", "stays": "booking_count"}` and `direction` against `{"asc": "ASC", "desc": "DESC"}`.
+2. Raises `ValueError` immediately if a caller passes anything outside the allowlist (such as `"room_number; DROP TABLE rooms"`).
+3. Verifies with `pytest` that valid sort options work and malicious sort strings raise `ValueError`.
+
+<Hint label="Hint — Never interpolate the caller's string directly">
+  Look up the static SQL fragment from a hardcoded Python <code>dict</code>—the SQL string only ever receives your own trusted constant values, never user input!
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Guest Stay History & Revenue Share With Window Functions <DifficultyBadge level="hard" />
+
+Using the seeded database from `analytics_repo.py`, write a single-query method `guest_booking_timeline(conn: sqlite3.Connection) -> list[dict[str, object]]` (verified under `QueryBudgetGuard(conn, max_queries=1)`) that returns every non-cancelled booking with:
+- `guest_name`, `booking_code`, `check_in_date`, `stay_revenue_yen` (`nights * nightly_rate_yen`)
+- `prev_check_in_date`: the guest's immediately preceding non-cancelled check-in date using **`LAG(check_in_date) OVER (PARTITION BY g.id ORDER BY b.check_in_date, b.id)`** (`None` for their first stay)
+- `guest_lifetime_yen`: the guest's total non-cancelled spend across all stays using **`SUM(...) OVER (PARTITION BY g.id)`** (without collapsing individual booking rows!)
+
+<Hint label="Hint — Combine LAG() and partition-wide SUM() OVER in the same SELECT">
+  Window functions with different <code>ORDER BY</code> / frame specs can live side-by-side in the same <code>SELECT</code> list: <code>LAG(b.check_in_date) OVER (PARTITION BY g.id ORDER BY b.check_in_date, b.id)</code> and <code>SUM(b.nights * b.nightly_rate_yen) OVER (PARTITION BY g.id)</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Hard Architecture Challenge: Nested-Safe `QueryBudgetGuard` With Slow-Query Capture <DifficultyBadge level="hard" />
+
+Look closely at Milestone 3's `QueryBudgetGuard.__exit__`: it unconditionally runs `self._conn.set_trace_callback(None)`. What breaks if you **nest** an inner `with QueryBudgetGuard(conn, max_queries=1):` inside an outer `with QueryBudgetGuard(conn, max_queries=5):`?
+
+1. Explain why the outer guard silently stops counting queries the moment the inner guard exits!
+2. Design a composable **`QueryTracer`** registry (or stack) attached to a connection so nested `QueryBudgetGuard` blocks **both** receive every executed SQL statement accurately and restore clean state on exit—even if an exception occurs inside the inner block!
+3. Prove with `pytest` that an outer guard (`max_queries=3`) wrapping two inner guards (`max_queries=1` each) records `2` total queries on the outer guard and `1` on each inner guard.
+
+<Hint label="Hint — Keep a stack of active listener lists">
+  Instead of overwriting <code>set_trace_callback</code> blindly, manage a list of active <code>queries: list[str]</code> sinks; register one dispatcher callback on the connection that appends each executed SQL string to <strong>every</strong> currently active sink, and remove the inner sink on exit!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Ready to Check Your SQL & Python?">
+  Compare your answers and queries in <a href="/book-03/chapter-09/solutions/"><strong>4. Solutions</strong></a>.
+</Callout>

@@ -1,0 +1,154 @@
+---
+title: "Chapter 4 Exercises"
+subtitle: "Six exercises covering REST URI design, RFC 7396 merge patch tracing, HTTP status codes, PUT/PATCH bugs, and sub-resource state machines."
+bookId: "book-03"
+chapterId: "B03-C04"
+chapterNumber: 4
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice refactoring RPC routes to REST, tracing RFC 7396 JSON Merge Patch, debugging PUT/PATCH confusion, enforcing Allow headers, and modeling nested booking transitions."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Refactor Verb-RPC Endpoints Into REST Resources <DifficultyBadge level="easy" />
+
+A legacy library API exposes six `POST`-only RPC endpoints:
+1. `POST /addBook`
+2. `POST /fetchBookDetails`
+3. `POST /changeBookTitle`
+4. `POST /removeBook`
+5. `POST /checkoutBookToMember`
+6. `POST /listLoansForBook`
+
+Rewrite all six into clean resource-oriented REST endpoints specifying the exact **HTTP method**, **URI template**, **success status code**, and any **required response header** (such as `Location`).
+
+<Hint label="Hint — Identify the two domain nouns first">
+  Your two primary nouns are <code>books</code> and nested <code>loans</code> (<code>/books/&#123;book_id&#125;/loans</code>). Match creation to <code>201 + Location</code> and deletion to <code>204 No Content</code>.
+</Hint>
+
+---
+
+### Exercise 2 — Trace by Hand: RFC 7396 JSON Merge Patch <DifficultyBadge level="easy" />
+
+Given this stored resource:
+
+```json
+{
+  "id": "rm-204",
+  "name": "Maple Twin",
+  "nightly_rate_yen": 12000,
+  "tags": ["nonsmoking", "garden"],
+  "amenities": {"wifi": true, "kettle": true, "balcony": false},
+  "notes": "Near elevator"
+}
+```
+
+Predict the **exact resulting JSON** after applying this RFC 7396 `PATCH` payload:
+
+```json
+{
+  "tags": ["quiet"],
+  "amenities": {"balcony": true, "kettle": null},
+  "notes": null
+}
+```
+
+Explain what happened to `"name"`, `"tags"`, `"amenities.kettle"`, and `"notes"`.
+
+<Hint label="Hint — Watch how arrays differ from objects in RFC 7396">
+  Nested JSON objects merge key by key, whereas JSON arrays are replaced atomically as a single value!
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Broken `PUT` & `204` Handler <DifficultyBadge level="medium" />
+
+Find **all three REST contract bugs** in this snippet and fix them:
+
+```python title="buggy_rest_handler.py"
+def handle_room_action(
+    rooms: dict[str, dict[str, object]],
+    method: str,
+    room_id: str,
+    payload: dict[str, object] | None,
+) -> tuple[int, dict[str, object] | None]:
+    if method == "PUT":
+        body = payload or {}
+        rooms[room_id] = {
+            "id": room_id,
+            "name": body.get("name", ""),
+            "nightly_rate_yen": body.get("nightly_rate_yen", 0),
+        }
+        return 200, rooms[room_id]
+
+    if method == "DELETE":
+        rooms.pop(room_id, None)
+        return 204, {"deleted": True}
+
+    return 404, {"error": "Unsupported method"}
+```
+
+<Hint label="Hint 1 — Check HTTP status codes for DELETE and unsupported methods">
+  What must the body of a <code>204 No Content</code> response be? And what status code (plus header) belongs to an unsupported HTTP method on an existing URI?
+</Hint>
+
+<Hint label="Hint 2 — Check partial PUT safety">
+  What happens if a client calls <code>PUT</code> with only <code>&#123;"nightly_rate_yen": 15000&#125;</code>?
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: `Content-Type` Guard & `415 Unsupported Media Type` <DifficultyBadge level="medium" />
+
+Extend `HotelRestApp.__call__` from our Guided Project with a media-type contract check:
+- For `POST` and `PUT` with a body, require `CONTENT_TYPE` starting with `application/json` (ignoring `; charset=utf-8`).
+- For `PATCH` with a body, accept either `application/merge-patch+json` or `application/json`.
+- If a client sends any other media type (e.g., `text/plain` or `application/xml`), immediately return **`415 Unsupported Media Type`** with a clear JSON error message before attempting `json.loads`.
+- Write `pytest` tests covering accepted media types (with `; charset=utf-8`) and `415` rejection.
+
+<Hint label="Hint — Parse media type before parameters">
+  Split <code>environ.get("CONTENT_TYPE", "")</code> on <code>";"</code>, take index <code>0</code>, strip whitespace, and lowercase it!
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Booking Cancellation & Re-Booking Window <DifficultyBadge level="hard" />
+
+Using `HotelRestApp` from the Guided Project, verify and extend booking lifecycle rules:
+1. Add a helper method or route behavior ensuring that **cancelling** a `"confirmed"` booking (`PATCH /rooms/{id}/bookings/{bid}` with `{"status": "cancelled"}`) immediately frees those dates so a *new* booking for the exact same `[check_in, check_out)` succeeds with `201 Created`.
+2. Prevent cancelling a room into `"maintenance"` via `PATCH /rooms/{id}` if the room currently has any `"confirmed"` or `"checked_in"` booking—return **`409 Conflict`**!
+3. Prove both scenarios (plus adjacent non-overlapping checkout/check-in on the same date) with `pytest`.
+
+<Hint label="Hint — Check active bookings inside _patch_room and _put_room">
+  Reuse the same active-booking filter (<code>b.status in &#123;"confirmed", "checked_in"&#125;</code>) already used in <code>_delete_room</code> whenever the target room status becomes <code>"maintenance"</code>.
+</Hint>
+
+---
+
+### Exercise 6 — Hard Design Challenge: Optimistic Concurrency With `ETag` & `If-Match` <DifficultyBadge level="hard" />
+
+Two front-desk clerks fetch `GET /rooms/rm-301` at the same time. Clerk A changes `nightly_rate_yen` to `15000`; one second later Clerk B sends `PATCH /rooms/rm-301` to update `notes`, accidentally overwriting or racing against stale room state.
+
+Design and implement an **optimistic concurrency control** layer for `Room`:
+1. Compute a deterministic strong **`ETag`** (e.g., `"\"<sha256-prefix>\""` of the canonical sorted JSON representation) and return it on `GET /rooms/{id}`, `POST /rooms`, `PUT /rooms/{id}`, and `PATCH /rooms/{id}`.
+2. On `PUT /rooms/{id}` and `PATCH /rooms/{id}`, if the request includes an `If-Match` header whose value does not match the current room's `ETag` (and is not `*`), reject the update with **`412 Precondition Failed`** without mutating state!
+3. Prove in `pytest` that Clerk A's update succeeds with a new `ETag` while Clerk B's stale `If-Match` returns `412 Precondition Failed`.
+
+<Hint label="Hint — Canonical JSON makes deterministic ETags trivial">
+  Use <code>hashlib.sha256(json.dumps(room.to_dict(), sort_keys=True).encode()).hexdigest()[:16]</code> wrapped in double quotes per RFC 9110: <code>f'"&#123;digest&#125;"'</code>.
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have written and verified your answers locally, open <a href="/book-03/chapter-04/solutions/"><strong>4. Solutions</strong></a> to compare your REST mappings, patches, and concurrency guards.
+</Callout>

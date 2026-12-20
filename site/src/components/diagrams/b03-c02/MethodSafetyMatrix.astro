@@ -1,0 +1,57 @@
+---
+---
+<svg viewBox="0 0 860 286" width="860" height="286" role="img" aria-labelledby="b03-c02-f2-title b03-c02-f2-desc">
+  <title id="b03-c02-f2-title">HTTP Method Safety, Idempotency, and Auto-Retry Matrix</title>
+  <desc id="b03-c02-f2-desc">Table classifying GET, HEAD, PUT, DELETE, POST, and PATCH by Safe (read-only), Idempotent (repeating equals single call), and whether proxies or clients can safely auto-retry on network timeout.</desc>
+
+  <!-- Outer Card -->
+  <rect x="14" y="14" width="832" height="236" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+
+  <!-- Column Headers -->
+  <rect x="14" y="14" width="832" height="38" rx="12" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="72" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-ink)">METHOD</text>
+  <text x="200" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-ink)">SAFE (Read-Only)?</text>
+  <text x="364" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-ink)">IDEMPOTENT?</text>
+  <text x="524" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-ink)">AUTO-RETRY?</text>
+  <text x="716" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-ink)">SEMANTIC MEANING</text>
+
+  <!-- Row 1: GET / HEAD -->
+  <line x1="14" y1="52" x2="846" y2="52" stroke="var(--svg-border)" stroke-width="1" />
+  <rect x="28" y="62" width="88" height="26" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.2" />
+  <text x="72" y="79" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="800" fill="var(--svg-emerald)">GET / HEAD</text>
+  <text x="200" y="79" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">YES</text>
+  <text x="364" y="79" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">YES</text>
+  <text x="524" y="79" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">YES (Cacheable)</text>
+  <text x="614" y="79" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-ink)">Read resource (HEAD = headers only)</text>
+
+  <!-- Row 2: PUT -->
+  <line x1="14" y1="98" x2="846" y2="98" stroke="var(--svg-border)" stroke-width="1" />
+  <rect x="28" y="108" width="88" height="26" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.2" />
+  <text x="72" y="125" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="800" fill="var(--svg-accent)">PUT</text>
+  <text x="200" y="125" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-amber)">NO</text>
+  <text x="364" y="125" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">YES</text>
+  <text x="524" y="125" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">YES</text>
+  <text x="614" y="125" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-ink)">Replace full state at known target URI</text>
+
+  <!-- Row 3: DELETE -->
+  <line x1="14" y1="144" x2="846" y2="144" stroke="var(--svg-border)" stroke-width="1" />
+  <rect x="28" y="154" width="88" height="26" rx="6" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.2" />
+  <text x="72" y="171" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="800" fill="var(--svg-violet)">DELETE</text>
+  <text x="200" y="171" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-amber)">NO</text>
+  <text x="364" y="171" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">YES</text>
+  <text x="524" y="171" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-emerald)">YES</text>
+  <text x="614" y="171" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-ink)">Remove resource (2nd delete = still gone)</text>
+
+  <!-- Row 4: POST / PATCH -->
+  <line x1="14" y1="190" x2="846" y2="190" stroke="var(--svg-border)" stroke-width="1" />
+  <rect x="28" y="202" width="88" height="26" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="72" y="219" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="800" fill="var(--svg-rose)">POST/PATCH</text>
+  <text x="200" y="219" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-rose)">NO</text>
+  <text x="364" y="219" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-rose)">NO*</text>
+  <text x="524" y="219" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-rose)">NO (Needs Key)</text>
+  <text x="614" y="219" font-family="var(--font-body)" font-size="10.5" fill="var(--svg-ink)">Create / append / delta (*needs Idempotency-Key)</text>
+
+  <text x="430" y="272" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Safe means zero state mutation; Idempotent means N identical requests leave server state identical to 1 request.
+  </text>
+</svg>

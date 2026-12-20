@@ -1,0 +1,146 @@
+---
+title: "Chapter 3 Exercises"
+subtitle: "Six WSGI and framework-architecture exercises spanning PEP 3333 environ mapping, onion execution tracing, middleware ordering bugs, typed path converters, CORS preflight, and WSGI validation."
+bookId: "book-03"
+chapterId: "B03-C03"
+chapterNumber: 3
+part: "Part I — Modern System Design & Web Networking"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice tracing PEP 3333 WSGI calls, debugging middleware order and short-circuiting bugs, implementing typed path converters, handling CORS preflight, and validating WSGI compliance."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Trace by Hand: Onion Middleware Execution Order <DifficultyBadge level="easy" />
+
+Suppose a `MiniWebApp` registers three middlewares in this exact order:
+1. `app.use(request_id_middleware)`
+2. `app.use(timing_logger_middleware)`
+3. `app.use(error_boundary_middleware)`
+
+A client sends `GET /boom`, whose route handler raises `RuntimeError("db down")`.
+1. Trace the **exact chronological sequence** of steps (ingress, exception catch, response creation, header attachment, log emission).
+2. What would go wrong if someone accidentally registered `error_boundary_middleware` **first** (outermost) instead of **last** (innermost)?
+
+<Hint label="Hint — Follow the exception bubbling outward">
+  If <code>timing_logger_middleware</code> sits <em>inside</em> <code>error_boundary_middleware</code>, an uncaught exception jumps straight past the post-call logging code in <code>timing_logger_middleware</code>!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: PEP 3333 WSGI Contracts <DifficultyBadge level="easy" />
+
+Answer each question concisely in 2–3 sentences:
+
+1. Why do `Content-Type` and `Content-Length` appear in WSGI `environ` as `CONTENT_TYPE` and `CONTENT_LENGTH` (without an `HTTP_` prefix), whereas `X-Request-Id` appears as `HTTP_X_REQUEST_ID`?
+2. Why does PEP 3333 require a WSGI app to return an `Iterable[bytes]` (such as `[b"..."]`) instead of a single `bytes` object directly?
+3. Why is `wsgiref.simple_server` great for learning and local demos, yet **never** recommended for serving production internet traffic?
+
+<Hint label="Hint — Iterating over raw bytes in Python">
+  What happens if a WSGI server runs <code>for chunk in app(environ, start_response):</code> and your app accidentally returned <code>b"hello"</code> instead of <code>[b"hello"]</code>? In Python, iterating over <code>bytes</code> yields integers (<code>104, 101, ...</code>), crashing the server!
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Closure Late-Binding & Missing Return in Middleware <DifficultyBadge level="medium" />
+
+Spot **both bugs** in this broken middleware pipeline builder and fix them:
+
+```python title="buggy_onion.py"
+from collections.abc import Callable
+
+Handler = Callable[[str], str]
+Middleware = Callable[[str, Handler], str]
+
+
+def buggy_compose(handler: Handler, middlewares: list[Middleware]) -> Handler:
+    wrapped = handler
+    for mw in reversed(middlewares):
+        # BUG 1: Classic Python loop closure late-binding!
+        def layer(req: str) -> str:
+            return mw(req, wrapped)
+
+        wrapped = layer
+    return wrapped
+
+
+def buggy_auth_middleware(req: str, call_next: Handler) -> str:
+    if req.startswith("/admin"):
+        return "403 Forbidden"
+    call_next(req)  # BUG 2: What does this return?!
+```
+
+Explain what happens at runtime when `buggy_compose` runs with 2 middlewares (infinite recursion!) and when `buggy_auth_middleware` handles `"/rooms/402"`.
+
+<Hint label="Hint 1 — Loop variables are looked up when the inner function runs">
+  Inside <code>layer(req)</code>, both <code>mw</code> and <code>wrapped</code> refer to the loop variables' <em>final</em> values—so <code>wrapped</code> ends up calling <code>layer</code> itself in infinite recursion (<code>RecursionError</code>)!
+</Hint>
+
+<Hint label="Hint 2 — Always return call_next(req)">
+  Forgetting <code>return</code> before <code>call_next(req)</code> causes the middleware to discard the handler's response and return <code>None</code>!
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: CORS Preflight (`OPTIONS`) Short-Circuit Middleware <DifficultyBadge level="medium" />
+
+Browsers automatically send an **`OPTIONS`** preflight request (carrying `Origin` and `Access-Control-Request-Method` headers) before cross-origin `POST`/`PUT`/`DELETE` JSON requests.
+
+Write a middleware factory `make_preflight_cors_middleware(allowed_origin: str, max_age_seconds: int = 600) -> Middleware` that:
+1. If `req.method == "OPTIONS"` and `req.header("access-control-request-method")` is present, **short-circuits** (never calls `call_next(req)`) and returns **`204 No Content`** with:
+   - `Access-Control-Allow-Origin: <allowed_origin>`
+   - `Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS`
+   - `Access-Control-Allow-Headers: Content-Type, Authorization, X-Request-Id`
+   - `Access-Control-Max-Age: <max_age_seconds>`
+2. For all other requests, delegates to `call_next(req)` and attaches `Access-Control-Allow-Origin`.
+3. Verify with `pytest` using `TestClient` that an `OPTIONS /rooms/402/notes` preflight returns `204` even when only `POST` is registered on that route!
+
+<Hint label="Hint — Check method before calling call_next">
+  Short-circuiting before <code>call_next(req)</code> means the router never rejects the browser preflight with <code>405 Method Not Allowed</code>!
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Typed Path Converters (`/rooms/{room_id:int}`) <DifficultyBadge level="hard" />
+
+Extend `compile_template` from Milestone 2 so routes can declare optional type converters:
+- `{name}` or `{name:str}` → matches `[^/]+` (non-empty segment without `/`)
+- `{name:int}` → matches `[0-9]+` (digits only!)
+- `{name:uuid}` → matches `[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`
+- Raise `ValueError` immediately at route registration time if an unknown converter (like `{id:float}`) is used.
+
+Write `compile_typed_template(template: str) -> tuple[re.Pattern[str], dict[str, Callable[[str], Any]]]` and a helper `match_typed_path(template: str, path: str) -> dict[str, Any] | None` that converts matched `int` parameters into real Python `int` values! Verify with `pytest` that `"/rooms/402"` yields `{"room_id": 402}` (an `int`), while `"/rooms/abc"` returns `None`.
+
+<Hint label="Hint — Match an optional :converter group inside braces">
+  Use <code>r"\&#123;([a-zA-Z_][a-zA-Z0-9_]*)(?::([a-zA-Z]+))?\&#125;"</code> and map converter names in a dictionary of <code>(regex_fragment, caster_fn)</code> pairs!
+</Hint>
+
+---
+
+### Exercise 6 — Hard Architecture Challenge: Official `wsgiref.validate` PEP 3333 Audit + Rate-Limit Middleware <DifficultyBadge level="hard" />
+
+Python's standard library ships with **`wsgiref.validate.validator(app)`**, a strict runtime PEP 3333 auditor that crashes immediately if your WSGI app violates even a tiny rule (wrong `environ` keys, non-ASCII header names, invalid status strings, missing `close()` support, etc.).
+
+1. Write a **`make_rate_limit_middleware(max_requests: int, window_seconds: float, clock: Callable[[], float]) -> Middleware`** that tracks fixed-window request counts per client IP (`req.header("x-forwarded-for") or "local"`), returning **`429 Too Many Requests`** with a **`Retry-After`** header when exceeded.
+2. Wrap a `MiniWebApp` (with your rate-limit middleware installed) inside **`wsgiref.validate.validator(app)`** and run 4 in-process requests through it in `pytest` (using a deterministic fake clock) to prove:
+   - Requests 1–3 return `200 OK` with zero `wsgiref.validate` assertions.
+   - Request 4 returns `429 Too Many Requests` with `Retry-After`.
+   - Advancing the fake clock past `window_seconds` resets the window and Request 5 returns `200 OK`!
+
+<Hint label="Hint — Remember wsgiref.validate checks WSGI response close()">
+  <code>wsgiref.validate.validator</code> checks that every required PEP 3333 <code>environ</code> key exists (including <code>SERVER_PROTOCOL: "HTTP/1.1"</code> and <code>SCRIPT_NAME: ""</code>) and that the caller closes the returned iterable if it has a <code>.close()</code> method!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have written and verified your answers locally, open <a href="/book-03/chapter-03/solutions/"><strong>4. Solutions</strong></a> to compare your middleware, typed routers, and PEP 3333 validator tests.
+</Callout>

@@ -1,0 +1,236 @@
+---
+title: "Chapter 12 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ implementations, and security trade-offs for all six Chapter 12 exercises."
+bookId: "book-03"
+chapterId: "B03-C12"
+chapterNumber: 12
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "solutions"
+readingTime: "16 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 12: 401 vs 403 audit, scrypt vs SHA-256 analysis, fixing three token verifier vulnerabilities, constant-time API keys, kid key rotation, and bounded jti revocation."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Security Is an Invariant, Not an Afterthought">
+  Every time you add an endpoint, verify four things in code review: AuthN rejects invalid/expired tokens with 401, AuthZ checks role + object ownership and rejects with 403, secret checks use constant-time <code>hmac.compare_digest</code>, and negative tests prove unauthorized callers are blocked.
+</Callout>
+
+---
+
+### Solution 1 — Conceptual Audit: `401` vs `403` & Base64url Visibility
+
+1. **`403 Forbidden`:** The caller's identity (`guest_hana`) *was* successfully authenticated, so she is known—her role simply lacks permission for `GET /v1/bookings`. Returning `401` would mislead clients into re-authenticating in an infinite loop.
+2. **`401 Unauthorized`:** An expired token fails *Authentication*—the server can no longer vouch for the caller's session, so the client must refresh its token or log in again.
+3. **Why Base64url is NOT encryption:** Base64url is a publicly reversible ASCII encoding. Anyone intercepting the token (a browser extension, proxy log, or user opening DevTools) decodes the payload in one line and reads `"db_pin": "9841"`. HMAC-SHA256 prevents *modification* (integrity), never *reading* (confidentiality).
+
+---
+
+### Solution 2 — Unsalted `SHA-256` vs. Salted `scrypt`
+
+1. **Two attacks defeated:**
+   - **Precomputed rainbow tables & duplicate-password leakage:** Without a per-user salt, identical passwords hash identically, revealing which accounts share passwords and letting attackers look up hashes in precomputed tables instantly.
+   - **High-speed GPU brute-force cracking:** `SHA-256` runs billions of hashes per second on GPUs. `scrypt` is memory-hard (consuming megabytes of RAM per attempt), collapsing parallel GPU cracking throughput by orders of magnitude.
+2. **Why embed `n`, `r`, `p` in the hash string:** Embedding work factors makes password hashes **forward-compatible**. You can raise `n` for newly registered or updated passwords while existing users still verify smoothly against their stored `n` (and optionally re-hash transparently on their next successful login).
+
+---
+
+### Solution 3 — Fixing All Three Flaws in `buggy_verifier.py`
+
+1. **Bug 1 (`alg == "none"` bypass):** Allowing `"none"` lets any attacker forge arbitrary admin claims with an empty signature. Fix: strictly require `header.get("alg") == "HS256"`.
+2. **Bug 2 (Timing-unsafe `!=`):** Direct byte comparison short-circuits on the first mismatch. Fix: use `hmac.compare_digest(provided, expected)`.
+3. **Bug 3 (Missing `exp` enforcement):** Tokens never expired. Fix: validate `isinstance(exp, int)` and `now < exp` before returning claims (and also verify `len(parts) == 3` and compute proper Base64url padding).
+
+```python title="fixed_verifier.py"
+import base64
+import hashlib
+import hmac
+import json
+import time
+
+
+def _b64url_decode(segment: str) -> bytes:
+    padding = "=" * (-len(segment) % 4)
+    return base64.urlsafe_b64decode(segment + padding)
+
+
+def fixed_verify(
+    token: str, secret: bytes, *, now: int | None = None
+) -> dict[str, object]:
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise ValueError("Malformed token.")
+    head_b64, body_b64, sig_b64 = parts
+
+    header = json.loads(_b64url_decode(head_b64).decode("utf-8"))
+    if not isinstance(header, dict) or header.get("alg") != "HS256":
+        raise ValueError("Unsupported algorithm.")
+
+    expected = hmac.new(
+        secret, f"{head_b64}.{body_b64}".encode("ascii"), hashlib.sha256
+    ).digest()
+    provided = _b64url_decode(sig_b64)
+    if not hmac.compare_digest(provided, expected):
+        raise ValueError("Bad signature.")
+
+    payload = json.loads(_b64url_decode(body_b64).decode("utf-8"))
+    current = int(time.time()) if now is None else now
+    exp = payload.get("exp")
+    if not isinstance(exp, int) or current >= exp:
+        raise ValueError("Token expired.")
+    return payload
+```
+
+---
+
+### Solution 4 — Constant-Time Partner API Key Verifier
+
+```python title="partner_api_key.py"
+import hashlib
+import hmac
+
+
+def verify_partner_key(
+    partner_id: str,
+    presented_key: str,
+    registry: dict[str, tuple[str, str]],
+) -> bool:
+    """Verify a high-entropy machine API key in constant time.
+
+    Unlike human passwords, randomly generated 256-bit machine keys
+    (secrets.token_urlsafe(32)) cannot be dictionary-attacked, so salted
+    SHA-256 with hmac.compare_digest avoids per-request scrypt latency
+    while remaining resistant to offline hash cracking.
+    """
+    entry = registry.get(partner_id)
+    if entry is None:
+        return False
+    salt_hex, expected_hex = entry
+    digest = hashlib.sha256(
+        bytes.fromhex(salt_hex) + presented_key.encode("utf-8")
+    ).hexdigest()
+    return hmac.compare_digest(digest, expected_hex)
+```
+
+---
+
+### Solution 5 — Zero-Downtime Key Rotation With `kid`
+
+```python title="rotating_tokens.py"
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from collections.abc import Callable
+
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(segment: str) -> bytes:
+    return base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
+
+
+class RotatingTokenService:
+    def __init__(
+        self,
+        keys: dict[str, bytes],
+        active_kid: str,
+        *,
+        default_ttl_s: int = 900,
+        clock: Callable[[], int] | None = None,
+    ) -> None:
+        if active_kid not in keys:
+            raise ValueError(f"active_kid '{active_kid}' not found in keys.")
+        if any(len(k) < 16 for k in keys.values()):
+            raise ValueError("All signing keys must be at least 16 bytes.")
+        self._keys = dict(keys)
+        self._active_kid = active_kid
+        self._default_ttl_s = default_ttl_s
+        self._clock = clock or (lambda: int(time.time()))
+
+    def issue(self, subject: str, role: str) -> str:
+        now = self._clock()
+        header = {"alg": "HS256", "kid": self._active_kid, "typ": "B3T"}
+        payload = {
+            "sub": subject,
+            "role": role,
+            "jti": secrets.token_hex(8),
+            "iat": now,
+            "exp": now + self._default_ttl_s,
+        }
+        h = _b64url_encode(json.dumps(header, sort_keys=True).encode())
+        p = _b64url_encode(json.dumps(payload, sort_keys=True).encode())
+        sig = hmac.new(
+            self._keys[self._active_kid],
+            f"{h}.{p}".encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+        return f"{h}.{p}.{_b64url_encode(sig)}"
+
+    def verify(self, token: str) -> dict[str, object]:
+        parts = token.split(".")
+        if len(parts) != 3:
+            raise ValueError("Malformed token.")
+        h, p, s = parts
+        header = json.loads(_b64url_decode(h).decode("utf-8"))
+        if header.get("alg") != "HS256":
+            raise ValueError("Unsupported algorithm.")
+        kid = header.get("kid")
+        if not isinstance(kid, str) or kid not in self._keys:
+            raise ValueError("Unknown signing key ID.")
+        expected = hmac.new(
+            self._keys[kid], f"{h}.{p}".encode("ascii"), hashlib.sha256
+        ).digest()
+        if not hmac.compare_digest(_b64url_decode(s), expected):
+            raise ValueError("Invalid signature.")
+        payload = json.loads(_b64url_decode(p).decode("utf-8"))
+        if self._clock() >= payload["exp"]:
+            raise ValueError("Token expired.")
+        return payload
+```
+
+**Trade-off:** Key rotation takes two safe deployments—(1) add `"k2"` to `keys` and set `active_kid="k2"` while keeping `"k1"` for verification, then (2) after `default_ttl_s` elapses, remove `"k1"` cleanly with zero user disruption.
+
+---
+
+### Solution 6 — Bounded `jti` Revocation Store
+
+```python title="bounded_revocation.py"
+import time
+from collections.abc import Callable
+
+
+class BoundedRevocationList:
+    """Keep revoked token IDs only until their natural expiration time."""
+
+    def __init__(self, clock: Callable[[], int] | None = None) -> None:
+        self._clock = clock or (lambda: int(time.time()))
+        self._entries: dict[str, int] = {}
+
+    def revoke(self, token_id: str, expires_at: int) -> None:
+        if expires_at > self._clock():
+            self._entries[token_id] = expires_at
+
+    def is_revoked(self, token_id: str) -> bool:
+        exp = self._entries.get(token_id)
+        if exp is None:
+            return False
+        if exp <= self._clock():
+            del self._entries[token_id]
+            return False
+        return True
+
+    def prune(self) -> int:
+        now = self._clock()
+        expired = [jti for jti, exp in self._entries.items() if exp <= now]
+        for jti in expired:
+            del self._entries[jti]
+        return len(expired)
+```
+
+Because memory is strictly bounded by the number of logouts occurring within one access-token TTL window (e.g., 15 minutes), `BoundedRevocationList` scales cleanly—and translates directly to Redis `SETEX jti:<id> <remaining_ttl> 1` in distributed deployments.

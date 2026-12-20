@@ -1,0 +1,139 @@
+---
+title: "Chapter 12 Exercises"
+subtitle: "Six security engineering exercises spanning scrypt password storage, HMAC token verification, IDOR/BOLA prevention, key rotation, and constant-time hygiene."
+bookId: "book-03"
+chapterId: "B03-C12"
+chapterNumber: 12
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice auditing token payloads, distinguishing 401 vs 403 responses, fixing timing and IDOR bugs, implementing key-ID rotation, and building a bounded revocation store."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Conceptual Audit: `401` vs `403` & Base64url Visibility <DifficultyBadge level="easy" />
+
+Answer each scenario concisely (2–3 sentences each):
+
+1. A guest sends a valid, non-expired token for `guest_hana` to `GET /v1/bookings` (an admin/staff-only endpoint). Should the API return `401 Unauthorized` or `403 Forbidden`, and why?
+2. A mobile client sends a token whose `exp` timestamp passed 2 minutes ago to `GET /v1/bookings/bk_101` (her own booking). Should the API return `401` or `403`?
+3. A teammate proposes placing `{"sub": "u1", "db_pin": "9841"}` inside an HMAC-SHA256 signed token payload because *"it's signed with our secret key, so users can't read `db_pin`"*. Explain why this claim is dangerously false.
+
+<Hint label="Hint — Separate integrity from confidentiality">
+  Signing with HMAC guarantees <em>integrity and authenticity</em> (tampering is detected), not <em>confidentiality</em>. Anyone holding the token string can run <code>base64.urlsafe_b64decode</code> on the middle segment!
+</Hint>
+
+---
+
+### Exercise 2 — Password Storage Trade-Offs: Unsalted SHA-256 vs. Salted `scrypt` <DifficultyBadge level="easy" />
+
+Suppose an old legacy table stored `hashlib.sha256(password.encode()).hexdigest()`.
+
+1. Name **two distinct attacks** that immediately succeed on an unsalted `SHA-256` password dump that salted `hashlib.scrypt` defeats.
+2. Why does `PasswordHasher.hash_password` embed `n`, `r`, and `p` inside the stored string (`scrypt$16384$8$1$...`) instead of hardcoding them only during verification?
+
+<Hint label="Hint — Think about both duplicate passwords and future hardware">
+  Look at what happens when two users share the password <code>"Summer2026!"</code> under unsalted SHA-256, and what happens in 2028 if you want to upgrade <code>n</code> from <code>16384</code> to <code>32768</code> without locking out existing users.
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Three Flaws in a Token Verifier <DifficultyBadge level="medium" />
+
+Identify **all three security bugs** in the verifier below and write a fixed version:
+
+```python title="buggy_verifier.py"
+import base64
+import hashlib
+import hmac
+import json
+import time
+
+
+def buggy_verify(token: str, secret: bytes) -> dict[str, object]:
+    head_b64, body_b64, sig_b64 = token.split(".")
+    header = json.loads(base64.urlsafe_b64decode(head_b64 + "=="))
+    payload = json.loads(base64.urlsafe_b64decode(body_b64 + "=="))
+
+    if header.get("alg") != "none":  # BUG 1
+        expected = hmac.new(
+            secret, f"{head_b64}.{body_b64}".encode(), hashlib.sha256
+        ).digest()
+        provided = base64.urlsafe_b64decode(sig_b64 + "==")
+        if provided != expected:  # BUG 2
+            raise ValueError("Bad signature")
+
+    # BUG 3: returns payload immediately!
+    return payload
+```
+
+<Hint label="Hint 1 — Look closely at the algorithm check and comparison">
+  What happens if an attacker crafts a token with <code>&#123;"alg": "none"&#125;</code> and <code>&#123;"sub": "admin", "role": "admin"&#125;</code>? And why is <code>!=</code> unsafe on cryptographic digests?
+</Hint>
+
+<Hint label="Hint 2 — Check time-based validity">
+  Look at the imports at the top of the file: <code>time</code> was imported, yet never used!
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Constant-Time API Key Middleware <DifficultyBadge level="medium" />
+
+Our hotel backend also receives automated partner webhooks authenticated by a shared header `X-Partner-Key` against a registry `dict[str, tuple[str, str]]` mapping `partner_id -> (key_salt_hex, key_sha256_hex)`.
+
+Write a typed function `verify_partner_key(partner_id: str, presented_key: str, registry: dict[str, tuple[str, str]]) -> bool` that:
+1. Looks up `partner_id` cleanly (returning `False` if unknown—never raising `KeyError`).
+2. Computes `hashlib.sha256(bytes.fromhex(salt_hex) + presented_key.encode("utf-8")).hexdigest()`.
+3. Compares against `expected_hex` using `hmac.compare_digest`.
+4. Note in a 2-sentence docstring why `SHA-256` + salt is acceptable for a **high-entropy 256-bit machine API key** (`secrets.token_urlsafe(32)`), unlike a human-chosen password.
+
+<Hint label="Hint — Entropy makes the difference">
+  Human passwords have low entropy (guessable dictionary patterns), requiring memory-hard <code>scrypt</code>. A randomly generated 256-bit machine API key cannot be dictionary-attacked, so salted SHA-256 plus <code>hmac.compare_digest</code> is fast and secure.
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Zero-Downtime Key Rotation (`kid`) <DifficultyBadge level="hard" />
+
+Extend `SignedTokenService` from the Guided Project to support **key rotation** without logging out active users:
+
+- Constructor accepts `keys: dict[str, bytes]`, `active_kid: str`, `default_ttl_s: int = 900`, and optional `clock`.
+- Validate that `active_kid in keys` and every key is at least 16 bytes.
+- `issue()` includes `"kid": self._active_kid` in the token header and signs with `self._keys[self._active_kid]`.
+- `verify()` reads `kid = header.get("kid")`, rejects unknown `kid` with `AuthenticationError`, and verifies the HMAC signature using `self._keys[kid]`.
+- Write a `pytest` test proving: (a) a token issued under `"k1"` still verifies after rotating `active_kid` to `"k2"`, (b) newly issued tokens use `"k2"`, and (c) removing `"k1"` from `keys` immediately invalidates `"k1"` tokens!
+
+<Hint label="Hint — Validate kid before computing expected HMAC">
+  Extract <code>kid = header.get("kid")</code> right after checking <code>header.get("alg") == "HS256"</code>. Look up <code>signing_key = self._keys.get(kid)</code> and raise <code>AuthenticationError("Unknown signing key.")</code> if missing.
+</Hint>
+
+---
+
+### Exercise 6 — Hard Design & Implementation: Bounded `jti` Revocation Store <DifficultyBadge level="hard" />
+
+Our Guided Project's `_revoked_ids: set[str]` grows forever if users log out thousands of times per day.
+
+Implement a class `BoundedRevocationList` with:
+- `__init__(self, clock: Callable[[], int] | None = None)` storing `_entries: dict[str, int]` (`jti -> exp`).
+- `revoke(self, token_id: str, expires_at: int) -> None`: only stores the entry if `expires_at > self._clock()` (no reason to remember an already-expired token!).
+- `is_revoked(self, token_id: str) -> bool`: prunes or ignores expired entries and returns `True` iff `token_id` is actively revoked.
+- `prune(self) -> int`: deletes all entries where `expires_at <= self._clock()` and returns the count removed.
+- Prove with `pytest` and a fake clock that revoking 3 tokens with different `exp` values (`110`, `120`, `150`), advancing the clock to `125`, and calling `prune()` removes exactly `2` entries and leaves only the `150` token revoked.
+
+<Hint label="Hint — Expired tokens are already rejected by exp check">
+  Once <code>clock() &gt;= exp</code>, the token's own expiration check rejects it anyway—so keeping its <code>jti</code> in the revocation map past <code>exp</code> serves zero purpose and can safely be evicted!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have written and verified your answers locally, open <a href="/book-03/chapter-12/solutions/"><strong>4. Solutions</strong></a> to review annotated reference implementations and trade-offs.
+</Callout>

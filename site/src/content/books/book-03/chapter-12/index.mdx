@@ -1,0 +1,160 @@
+---
+title: "Chapter 12: Authentication, Authorization & Trust Boundaries"
+subtitle: "Hash credentials with salted scrypt, issue tamper-evident HMAC-SHA256 bearer tokens, and enforce role plus object-level ownership to eliminate IDOR vulnerabilities."
+bookId: "book-03"
+chapterId: "B03-C12"
+chapterNumber: 12
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "theory"
+readingTime: "26 min read"
+pythonVersion: "Python 3.14+"
+description: "Master backend security fundamentals in Python 3.14+: AuthN vs. AuthZ, salted hashlib.scrypt password storage, constant-time hmac.compare_digest, signed bearer tokens, RBAC, and preventing IDOR/BOLA."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import AuthnVsAuthzBoundary from '@/components/diagrams/b03-c12/AuthnVsAuthzBoundary.astro';
+import SignedTokenAnatomy from '@/components/diagrams/b03-c12/SignedTokenAnatomy.astro';
+
+## 12.1 The Opening Tension: Logged In Does Not Mean Allowed
+
+Picture the front desk of our hotel operations service on a busy Friday evening. Two guests—**Hana** (`guest_hana`) and **Kenji** (`guest_kenji`)—have both logged into the mobile portal and hold valid tokens. Hana opens her reservation at `GET /v1/bookings/bk_101`, notices the sequential ID, and experimentally sends `DELETE /v1/bookings/bk_102` with *her own* `Authorization: Bearer ...` header.
+
+If your endpoint only asks *"Is this request authenticated?"* and *"Does a guest have permission to cancel a booking?"*, **Hana just cancelled Kenji's honeymoon suite**.
+
+That exact failure—**Broken Object Level Authorization (BOLA / IDOR)**—has sat at **#1 on the OWASP API Security Top 10** for years. It happens whenever engineers blur two distinct trust boundaries:
+
+- **Authentication (AuthN — "Who are you?"):** Proving the caller's identity through credentials or cryptographic tokens. Failure returns **`401 Unauthorized`**.
+- **Authorization (AuthZ — "What are you allowed to touch?"):** Evaluating whether *this specific identity* may perform *this action* on *this specific resource*. Failure returns **`403 Forbidden`**.
+
+<Figure
+  number="12.1"
+  caption="Every protected request must cross two distinct gates: AuthN proves identity (401 on failure), then AuthZ checks both role capabilities and resource ownership (403 on failure)."
+>
+  <AuthnVsAuthzBoundary />
+</Figure>
+
+---
+
+## 12.2 Password Hashing: Why Fast Hashes Fail & Why `scrypt` Wins
+
+Never store plaintext passwords—and **never store plain `MD5`, `SHA-1`, or `SHA-256` hashes of passwords either**. Cryptographic digests like `SHA-256` are engineered to run at billions of hashes per second on consumer GPUs. If a database backup leaks, an attacker cracks weak unsalted `SHA-256` digests in minutes—and even *salted* `SHA-256` falls rapidly to parallel GPU rigs.
+
+Production password storage requires **three properties**:
+
+1. **Per-user cryptographic salt (`secrets.token_bytes(16)`):** Appending 128 bits of fresh randomness per user guarantees two guests choosing the exact same password produce completely different stored digests, defeating precomputed rainbow tables and cross-account correlation.
+2. **Memory-hard key derivation (`hashlib.scrypt`):** Unlike `SHA-256`, `scrypt` deliberately consumes both CPU iterations (`n=16384`) and RAM (`r=8`, `p=1` ≈ 16 MiB per derivation), throttling parallel GPU/ASIC brute-force attacks by orders of magnitude while remaining fast enough (~20–40 ms) for legitimate logins. *(In Book IV with third-party libraries, `Argon2id` plays the same memory-hard role; in the Python `3.14+` standard library, `hashlib.scrypt` is your strongest built-in KDF.)*
+3. **Constant-time comparison (`hmac.compare_digest`):** Always compare derived keys with `hmac.compare_digest(candidate, expected)` so verification latency never leaks matching prefix bytes.
+
+<CodeFile
+  src="book-03/ch-12/examples/scrypt_password_demo.py"
+  title="scrypt_password_demo.py"
+  mark={[18, 19, 27, 47]}
+/>
+
+Notice we store the parameters and salt right alongside the derived key (e.g., `scrypt$16384$8$1$<salt_hex>$<key_hex>`). That makes the format **self-describing**: next year when hardware gets faster, you can raise `n` to `32768` for new hashes while still seamlessly verifying older hashes stored with `n=16384`!
+
+---
+
+## 12.3 Opaque Sessions vs. Signed Bearer Tokens (HMAC-SHA256)
+
+Once `scrypt` proves a user's password at `POST /v1/auth/login`, the server must recognize that caller on subsequent stateless HTTP requests. Two architectures dominate production backends:
+
+| Dimension | Stateful Opaque Session ID | Signed Bearer Token (`header.payload.sig`) |
+|---|---|---|
+| **Wire format** | Random `secrets.token_urlsafe(32)` ID | Base64url JSON header + claims + HMAC/signature |
+| **Verification cost** | DB or Redis lookup on every request | Zero DB read for signature/expiry check |
+| **Instant revocation** | Trivial (`DELETE FROM sessions`) | Requires short `exp` TTL + optional `jti` denylist |
+| **Horizontal scale** | Shared session store required | Any stateless worker with the key verifies locally |
+| **Payload privacy** | Server-side only (opaque to client) | **Readable by anyone** (Base64url is encoding, *not* encryption!) |
+
+When you build a compact signed token (the exact cryptographic backbone behind JWTs), three segments are joined by dots:
+
+`base64url(header) + "." + base64url(payload) + "." + base64url(HMAC_SHA256(secret, header_b64.payload_b64))`
+
+<Figure
+  number="12.2"
+  caption="Verification always recomputes the expected HMAC-SHA256 over the raw Base64url Header.Payload bytes, checks equality with hmac.compare_digest, and only then validates exp and jti revocation."
+>
+  <SignedTokenAnatomy />
+</Figure>
+
+<CodeFile
+  src="book-03/ch-12/examples/signed_token_pipeline.py"
+  title="signed_token_pipeline.py"
+  mark={[36, 37, 49, 51, 59]}
+/>
+
+<Callout kind="under-the-hood" title="Algorithm Confusion & Key Rotation">
+  Never trust the <code>alg</code> field inside an incoming token header blindly! Classic JWT exploits send <code>&#123;"alg": "none"&#125;</code> hoping a careless verifier skips signature validation. Always pin an explicit allowlist (<code>if header.get("alg") != "HS256": raise ...</code>), keep access token lifetimes short (5–15 minutes), and include a unique <code>jti</code> claim so logout or compromised accounts can be immediately placed on a bounded revocation denylist (which expires entries automatically once <code>now &gt;= exp</code>).
+</Callout>
+
+---
+
+## 12.4 RBAC + Resource Ownership: Eliminating IDOR / BOLA
+
+Role-Based Access Control (**RBAC**) answers *coarse* capability questions:
+- `guest`: may read and cancel bookings (`booking:read`, `booking:cancel`), **only when `booking.owner_id == claims.subject`**.
+- `staff`: may read, cancel, and list **all** hotel bookings to run the front desk—but cannot permanently purge audit records.
+- `admin`: holds full administrative capabilities including `booking:purge`.
+
+Notice how clean and auditable this policy becomes when separated into a pure, side-effect-free decision function instead of scattering `if user.role == ...` checks across HTTP handlers:
+
+<CodeFile
+  src="book-03/ch-12/examples/rbac_ownership_guard.py"
+  title="rbac_ownership_guard.py"
+  mark={[28, 33, 35, 37]}
+/>
+
+### OWASP API Top 10 Hygiene Checklist for Every Endpoint
+
+1. **Deny by default:** If an action is not explicitly granted to the caller's role, raise `AuthorizationError` (`403`).
+2. **Never trust client-supplied identity fields:** Ignore `"user_id"` or `"role"` inside JSON request bodies—always read `claims.subject` and `claims.role` from the verified token.
+3. **Avoid user enumeration on login:** Return the exact same generic `401` message (`"Invalid email or password."`) whether the email does not exist or the password was wrong.
+4. **Minimize secrets in transit & logs:** Never put bearer tokens in URL query strings (`?token=...` leaks into proxy/browser histories) and never log `Authorization` headers.
+
+---
+
+## 12.5 Debugging Lab: IDOR & Timing-Unsafe Signature Checks
+
+Examine two subtle security defects that both pass casual "happy-path" manual testing while leaving a backend wide open in production:
+
+<CodeFile
+  src="book-03/ch-12/examples/errors/idor_and_unsafe_auth_bug.py"
+  title="idor_and_unsafe_auth_bug.py (Intentional Bugs)"
+  mark={[19, 22, 34, 35]}
+/>
+
+<Callout kind="debugging" title="Two Silent Security Failures">
+  Running <code>trigger_idor_bug()</code> and <code>trigger_unsafe_compare_bug()</code> exposes both vulnerabilities:
+  <pre><code>AssertionError: IDOR vulnerability! guest_hana cancelled guest_kenji's booking bk_102 because ownership was never verified.
+AssertionError: Timing side-channel bug! buggy_verify_signature uses '==' instead of hmac.compare_digest.</code></pre>
+  <p><strong>Why both slip past naive tests:</strong> Testing only that Hana can cancel <code>bk_101</code> and that valid signatures return <code>True</code> never triggers either flaw. Security testing requires <em>negative</em> assertions—proving guest A gets <code>403</code> on guest B's resource, and auditing cryptographic comparisons to enforce <code>hmac.compare_digest</code>.</p>
+</Callout>
+
+---
+
+## 12.6 Engineering Judgment: When NOT to Roll Your Own Stateless Tokens
+
+<Callout kind="engineering-note" title="When NOT to Use Stateless Signed Tokens">
+  <ul>
+    <li><strong>Instant global logout matters most:</strong> For high-security banking or internal admin panels where revoking a session must take effect within milliseconds across every server without maintaining a denylist, a <strong>server-side opaque session in Redis/PostgreSQL</strong> is simpler and strictly safer.</li>
+    <li><strong>Large permission payloads:</strong> Cramming dozens of fine-grained permissions into a bearer token bloats every HTTP header and goes stale whenever an admin demotes a user mid-session. Put only <code>sub</code>, <code>role</code>, <code>jti</code>, <code>iat</code>, and <code>exp</code> inside the token.</li>
+    <li><strong>Production OAuth2 / OIDC:</strong> Understanding <code>scrypt</code> and HMAC-SHA256 from scratch here makes you immune to cargo-culting auth middleware—in multi-service production systems (Book IV), delegate federated login and asymmetric RS256/EdDSA key rotation to audited libraries and identity providers.</li>
+  </ul>
+</Callout>
+
+---
+
+## 12.7 Chapter Summary & Mastery Check
+
+Verify you can answer these five questions before building the Guided Project:
+
+1. **401 vs. 403:** When should an endpoint return `401 Unauthorized` versus `403 Forbidden`, and why does confusing them break client refresh logic?
+2. **Salt + `scrypt`:** Why is `hashlib.sha256(salt + password)` still dramatically weaker than `hashlib.scrypt(...)` against an offline database dump?
+3. **Base64url Myth:** Why must you never store a guest's credit card number or internal secret inside a signed token's payload?
+4. **Constant-Time Equality:** What information does Python's `==` leak when comparing two HMAC digests byte-by-byte, and how does `hmac.compare_digest` close that leak?
+5. **Anti-IDOR Invariant:** Why is checking `role in {"guest", "staff"}` insufficient on `GET /v1/bookings/{booking_id}`?
+
+Ready to build? Switch to **2. Guided Project** to implement the **`scrypt` Credential Store, Signed Token Service & RBAC Matrix**!

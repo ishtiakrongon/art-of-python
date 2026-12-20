@@ -1,0 +1,71 @@
+---
+---
+<svg viewBox="0 0 860 310" width="860" height="310" role="img" aria-labelledby="b03-c12-f2-title b03-c12-f2-desc">
+  <title id="b03-c12-f2-title">Signed Bearer Token Anatomy and Verification Pipeline</title>
+  <desc id="b03-c12-f2-desc">Illustrates the three dot-separated Base64url segments of an HMAC-SHA256 bearer token (Header, Payload, Signature), how the server recomputes the HMAC digest over Header.Payload using its secret key, compares with hmac.compare_digest, and verifies exp and jti revocation.</desc>
+  <defs>
+    <marker id="b03-c12-f2-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b03-c12-f2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Wire Token Strip -->
+  <rect x="20" y="18" width="248" height="66" rx="10" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="144" y="40" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-accent)">1. Header (Base64url)</text>
+  <text x="144" y="62" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">&#123;"alg":"HS256","typ":"B3T"&#125;</text>
+
+  <text x="282" y="57" text-anchor="middle" font-family="var(--font-mono)" font-size="20" font-weight="800" fill="var(--svg-muted)">.</text>
+
+  <rect x="296" y="18" width="286" height="66" rx="10" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <text x="439" y="40" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-violet)">2. Payload Claims (Base64url — NOT encrypted!)</text>
+  <text x="439" y="62" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">&#123;"sub":"guest_hana","role":"guest","exp":...,"jti":...&#125;</text>
+
+  <text x="596" y="57" text-anchor="middle" font-family="var(--font-mono)" font-size="20" font-weight="800" fill="var(--svg-muted)">.</text>
+
+  <rect x="610" y="18" width="230" height="66" rx="10" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <text x="725" y="40" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-amber)">3. Signature (Base64url)</text>
+  <text x="725" y="62" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">HMAC_SHA256(secret, H.P)</text>
+
+  <!-- Connector lines down to verification pipeline -->
+  <line x1="144" y1="84" x2="144" y2="128" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <line x1="439" y1="84" x2="439" y2="128" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <line x1="144" y1="128" x2="439" y2="128" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <line x1="292" y1="128" x2="292" y2="152" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c12-f2-arr)" />
+
+  <!-- Recompute HMAC Box -->
+  <rect x="44" y="158" width="320" height="92" rx="10" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="204" y="184" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">Server Recomputes Expected MAC</text>
+  <text x="204" y="206" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-accent)">expected = hmac.new(SECRET,</text>
+  <text x="204" y="224" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-accent)">  b"head_b64.body_b64", sha256)</text>
+  <text x="204" y="242" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Secret key never leaves server memory</text>
+
+  <!-- Arrow from Recompute to Compare -->
+  <line x1="364" y1="204" x2="404" y2="204" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c12-f2-arr)" />
+  <!-- Arrow from Provided Sig down to Compare -->
+  <line x1="725" y1="84" x2="725" y2="128" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <line x1="725" y1="128" x2="528" y2="128" stroke="var(--svg-amber)" stroke-width="1.6" />
+  <line x1="528" y1="128" x2="528" y2="152" stroke="var(--svg-amber)" stroke-width="1.8" marker-end="url(#b03-c12-f2-arr)" />
+
+  <!-- Constant-time compare box -->
+  <rect x="412" y="158" width="232" height="92" rx="10" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="528" y="184" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">Constant-Time Verify</text>
+  <text x="528" y="206" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">hmac.compare_digest(</text>
+  <text x="528" y="224" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--svg-ink)">  provided, expected)</text>
+  <text x="528" y="242" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Prevents timing side-channels</text>
+
+  <line x1="644" y1="204" x2="674" y2="204" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b03-c12-f2-em)" />
+
+  <!-- Claims Check Box -->
+  <rect x="682" y="158" width="162" height="92" rx="10" fill="var(--svg-card)" stroke="var(--svg-emerald)" stroke-width="1.5" />
+  <text x="763" y="184" text-anchor="middle" font-family="var(--font-display)" font-size="11" font-weight="800" fill="var(--svg-ink)">Claim Guards</text>
+  <text x="763" y="206" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-emerald)">1. alg == "HS256"</text>
+  <text x="763" y="224" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-emerald)">2. clock() &lt; exp</text>
+  <text x="763" y="242" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-emerald)">3. jti not revoked</text>
+
+  <text x="430" y="290" text-anchor="middle" font-family="var(--font-body)" font-size="11" font-weight="600" fill="var(--svg-muted)">
+    Base64url is encoding, not encryption — never store secrets in the payload, and always verify MAC before trusting claims.
+  </text>
+</svg>

@@ -1,0 +1,64 @@
+---
+---
+<svg viewBox="0 0 860 304" width="860" height="304" role="img" aria-labelledby="b03-c07-f2-title b03-c07-f2-desc">
+  <title id="b03-c07-f2-title">Token Bucket Rate Limiter Refill, Burst Capacity, and 429 Retry-After</title>
+  <desc id="b03-c07-f2-desc">Visualizes a Token Bucket with burst capacity 3 and refill rate 0.5 tokens per second handling three immediate requests, throttling the fourth with 429 Too Many Requests and Retry-After 2 seconds, and recovering after refill.</desc>
+  <defs>
+    <marker id="b03-c07-f2-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b03-c07-f2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+    <marker id="b03-c07-f2-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)" />
+    </marker>
+  </defs>
+
+  <!-- Left: Token Bucket Visual -->
+  <rect x="16" y="20" width="236" height="244" rx="14" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.8" />
+  <text x="134" y="46" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">TOKEN BUCKET (O(1) STATE)</text>
+  <text x="134" y="66" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-muted)">capacity=3 | rate=0.5 tok/s</text>
+
+  <!-- Refill pipe -->
+  <line x1="134" y1="76" x2="134" y2="106" stroke="var(--svg-emerald)" stroke-width="2.2" marker-end="url(#b03-c07-f2-em)" />
+  <text x="144" y="96" font-family="var(--font-mono)" font-size="9.4" font-weight="700" fill="var(--svg-emerald)">+0.5 tok/s</text>
+
+  <!-- Bucket walls -->
+  <rect x="64" y="112" width="140" height="106" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="2" />
+  <rect x="78" y="124" width="112" height="24" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.3" />
+  <text x="134" y="140" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-emerald)">Token #3</text>
+
+  <rect x="78" y="154" width="112" height="24" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.3" />
+  <text x="134" y="170" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-emerald)">Token #2</text>
+
+  <rect x="78" y="184" width="112" height="24" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.3" />
+  <text x="134" y="200" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-emerald)">Token #1</text>
+
+  <text x="134" y="242" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-muted)">Stored: (tokens, last_ts)</text>
+
+  <!-- Right: Timeline of 5 Requests -->
+  <rect x="276" y="20" width="568" height="244" rx="14" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.6" />
+  <text x="560" y="46" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-ink)">REQUEST TIMELINE &amp; STANDARD RATE-LIMIT HEADERS</text>
+
+  <rect x="294" y="62" width="532" height="32" rx="7" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.2" />
+  <text x="308" y="82" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-ink)">t=0.0s Req 1..3 (Burst)</text>
+  <text x="812" y="82" text-anchor="end" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-emerald)">201 OK | Remaining: 2 -&gt; 1 -&gt; 0</text>
+
+  <rect x="294" y="102" width="532" height="44" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5" />
+  <text x="308" y="120" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-rose)">t=0.0s Req 4 (Bucket empty: 0.0 &lt; 1.0)</text>
+  <text x="308" y="137" font-family="var(--font-mono)" font-size="9.5" fill="var(--svg-ink)">429 Too Many Requests | RateLimit-Remaining: 0 | Retry-After: 2</text>
+
+  <rect x="294" y="154" width="532" height="34" rx="7" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2" />
+  <text x="560" y="175" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-amber)">Client backs off 2.0s (honoring Retry-After) -&gt; +1.0 token refills!</text>
+
+  <rect x="294" y="196" width="532" height="36" rx="7" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.4" />
+  <text x="308" y="218" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-ink)">t=2.0s Req 4 Retry</text>
+  <text x="812" y="218" text-anchor="end" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-emerald)">201 Created | Remaining: 0 | Reset: 6</text>
+
+  <text x="560" y="252" text-anchor="middle" font-family="var(--font-body)" font-size="10" fill="var(--svg-muted)">Rate-limit checks run BEFORE idempotency storage &amp; DB writes so traffic floods shed cheaply in O(1).</text>
+
+  <text x="430" y="288" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    Token Bucket absorbs short legitimate bursts up to capacity while capping sustained throughput smoothly.
+  </text>
+</svg>

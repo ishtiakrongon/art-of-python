@@ -1,0 +1,134 @@
+---
+title: "Chapter 13 Exercises"
+subtitle: "Six asyncio engineering exercises covering event-loop blocking, Semaphore placement, cancellation safety, TaskGroup error handling, hedged requests, and bounded worker queues."
+bookId: "book-03"
+chapterId: "B03-C13"
+chapterNumber: 13
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice diagnosing event-loop starvation, comparing timeout vs semaphore nesting, fixing swallowed CancelledError bugs, implementing async retry with backoff, and building an async Queue worker pool."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Trace the Timeline: Cooperative vs. Blocking Execution <DifficultyBadge level="easy" />
+
+Suppose two coroutines start concurrently on one event loop at `t = 0ms`:
+- `task_a`: executes `await asyncio.sleep(0.04)`, then prints `"A done"`.
+- `task_b`: executes `time.sleep(0.05)` (synchronous!), then `await asyncio.sleep(0.01)`, then prints `"B done"`.
+
+1. Assuming `task_a` starts first and immediately hits `await asyncio.sleep(0.04)`, at approximately what millisecond does **`"A done"`** print—and why is it *not* `40ms`?
+2. At approximately what millisecond does **`"B done"`** print?
+
+<Hint label="Hint — Follow the single event-loop thread">
+  <code>task_a</code> yields at <code>t = 0ms</code>, handing control to <code>task_b</code>. Once <code>task_b</code> calls synchronous <code>time.sleep(0.05)</code>, the event loop cannot wake <code>task_a</code> at <code>40ms</code>—it stays frozen until <code>50ms</code>!
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: `timeout` Inside vs. Outside `Semaphore` <DifficultyBadge level="easy" />
+
+Compare these two orderings for a partner call with `Semaphore(2)` and `timeout(0.05)`:
+
+- **Pattern A (timeout inside semaphore):**
+  `async with sem:` → `async with asyncio.timeout(0.05):` → `await call_partner()`
+- **Pattern B (timeout outside semaphore):**
+  `async with asyncio.timeout(0.05):` → `async with sem:` → `await call_partner()`
+
+Explain in 2–3 sentences what each pattern actually bounds (queue wait time vs. active network time) and when you would choose Pattern B over Pattern A for a user-facing HTTP endpoint.
+
+<Hint label="Hint — Measure waiting for a slot vs. running inside a slot">
+  If 20 requests queue behind <code>Semaphore(2)</code>, Pattern A only starts the 50ms timer <em>after</em> a slot is acquired—so the 20th request might wait 500ms in line before even starting!
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Swallowed Cancellation & Leaked Semaphore <DifficultyBadge level="medium" />
+
+Find **both concurrency bugs** in the snippet below and fix them cleanly:
+
+```python title="buggy_async_worker.py"
+import asyncio
+
+
+async def buggy_fetch(sem: asyncio.Semaphore, delay_s: float) -> str:
+    await sem.acquire()  # BUG 1: manual acquire without finally/context manager
+    try:
+        await asyncio.sleep(delay_s)
+        if delay_s > 0.02:
+            raise RuntimeError("Upstream error")
+        sem.release()
+        return "ok"
+    except BaseException:  # BUG 2: catches CancelledError too!
+        return "fallback"
+```
+
+<Hint label="Hint 1 — What happens to the Semaphore permit on exception?">
+  When <code>RuntimeError</code> is raised, line <code>sem.release()</code> is skipped! After enough errors, every permit leaks permanently and all future callers deadlock forever.
+</Hint>
+
+<Hint label="Hint 2 — Check the exception hierarchy for CancelledError">
+  <code>asyncio.CancelledError</code> subclasses <code>BaseException</code>. Catching <code>BaseException</code> swallows cancellations and prevents <code>asyncio.timeout</code> from aborting stuck work!
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Async Offload Helper for `scrypt` <DifficultyBadge level="medium" />
+
+Remember from Chapter 12 that `hashlib.scrypt` deliberately burns 20–40 ms of CPU time per login. Calling `hashlib.scrypt` directly inside an `async def login_handler(...)` stalls every other active socket on the event loop!
+
+Write an async function `verify_password_async(password: str, salt: bytes, expected: bytes, *, sem: asyncio.Semaphore) -> bool` that:
+1. Bounds concurrent `scrypt` derivations with `async with sem:` (preventing memory exhaustion from 1,000 simultaneous 16 MiB `scrypt` calls!).
+2. Offloads `hashlib.scrypt(...)` via `await asyncio.to_thread(...)`.
+3. Compares the result in constant time using `hmac.compare_digest`.
+4. Verify with `pytest` that a concurrent heartbeat coroutine keeps ticking smoothly while `verify_password_async` runs.
+
+<Hint label="Hint — Wrap scrypt + compare_digest in a small sync helper">
+  Define a tiny synchronous helper <code>_check_sync(password, salt, expected) -&gt; bool</code> and invoke <code>await asyncio.to_thread(_check_sync, password, salt, expected)</code> inside <code>async with sem:</code>!
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Hedged Dual-Partner Request (`first_valid_quote`) <DifficultyBadge level="hard" />
+
+To slash tail latency, high-throughput backends sometimes use **hedged requests**: query two fast partner mirrors concurrently and return the **first successful result**, immediately cancelling the slower sibling task!
+
+Write `async def first_valid_quote(coros: list[Coroutine[Any, Any, int]], timeout_s: float) -> int` that:
+1. Wraps all coroutines in `asyncio.create_task(...)` and runs inside `async with asyncio.timeout(timeout_s):`.
+2. Uses `asyncio.as_completed` or `asyncio.wait(..., return_when=FIRST_COMPLETED)` to grab the first task that succeeds without raising `RuntimeError`.
+3. Immediately cancels all remaining pending tasks and awaits them (`await asyncio.gather(*pending, return_exceptions=True)`) in a `finally:` block so zero tasks leak!
+4. Raises `RuntimeError("All partners failed.")` if every task fails (or `TimeoutError` if none finish before `timeout_s`).
+
+<Hint label="Hint — Loop over asyncio.wait(pending, return_when=FIRST_COMPLETED)">
+  When a finished task raises <code>RuntimeError</code>, keep waiting on the remaining <code>pending</code> tasks instead of failing immediately—only cancel <code>pending</code> once you get a valid integer result (or in <code>finally:</code>)!
+</Hint>
+
+---
+
+### Exercise 6 — Hard Architecture Challenge: Bounded `asyncio.Queue` Worker Pool <DifficultyBadge level="hard" />
+
+Instead of creating one task per item for a 10,000-booking email notification batch, build a fixed-size **producer–consumer worker pool** using `asyncio.Queue(maxsize=...)`:
+
+Write `async def process_batch(items: list[str], *, worker_count: int, queue_size: int, handler: Callable[[str], Awaitable[str]]) -> list[str]` that:
+1. Validates `worker_count >= 1` and `queue_size >= 1`.
+2. Creates an `asyncio.Queue[str | None](maxsize=queue_size)` and spawns exactly `worker_count` consumer tasks inside an `asyncio.TaskGroup`.
+3. Pushes each item into the queue (backpressuring the producer automatically when the queue is full!) and then pushes `worker_count` sentinel `None` values so every worker terminates cleanly.
+4. Returns all processed results and verifies in `pytest` that peak concurrent `handler` invocations never exceed `worker_count`.
+
+<Hint label="Hint — Use None as a clean shutdown sentinel per worker">
+  Each worker loops <code>item = await queue.get()</code>; if <code>item is None</code>, it breaks cleanly! The producer pushes all items and then pushes <code>None</code> once per worker inside the same <code>TaskGroup</code>.
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have written and verified your answers locally, open <a href="/book-03/chapter-13/solutions/"><strong>4. Solutions</strong></a> to compare your async traces, cancellation fixes, and worker-pool patterns.
+</Callout>

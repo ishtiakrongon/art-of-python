@@ -1,0 +1,181 @@
+---
+title: "Chapter 8 Solutions"
+subtitle: "Annotated solutions, verified SQLite 3.50+ DDL, and PostgreSQL production trade-offs for all six Chapter 8 exercises."
+bookId: "book-03"
+chapterId: "B03-C08"
+chapterNumber: 8
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "solutions"
+readingTime: "15 min review"
+pythonVersion: "Python 3.14+"
+description: "Complete solutions for Chapter 8: 1NF/3NF anomaly diagnosis, ON DELETE policy choices, fixing silent SQLite schema bugs, many-to-many amenities, email canonicalization, and PostgreSQL DDL."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Schema Checklist for Code Reviews">
+  Every time you review a new table, check five things in order: (1) surrogate PK + natural <code>UNIQUE</code> keys, (2) <code>NOT NULL</code> by default unless absence is meaningful, (3) explicit <code>ON DELETE</code> on every foreign key, (4) domain <code>CHECK</code> constraints, and (5) point-in-time snapshots for monetary values.
+</Callout>
+
+---
+
+### Solution 1 — Spot the Normal Form Violations
+
+1. **1NF Violation (`service_codes = 'MASSAGE,SAUNA,FACIAL'`):** Packing multiple service codes into one comma-separated text cell makes it impossible to attach a foreign key to a `spa_services` catalog, prevent duplicate codes, or count `"SAUNA"` bookings cleanly without fragile `LIKE '%SAUNA%'` scans. **Fix:** Introduce a child table `spa_order_items(order_id, service_id, unit_price_yen)`.
+2. **3NF Violation (`guest_phone`):** `guest_phone` depends transitively on `guest_id`, not on `order_id` (`order_id -> guest_id -> guest_phone`). **Update anomaly:** If the guest updates her phone number after three spa visits, updating only one row leaves conflicting phone numbers across her past orders. **Fix:** Store `phone` once on `guests` and join via `guest_id`.
+
+---
+
+### Solution 2 — Choosing `ON DELETE` Policies
+
+1. **`bookings` → `payments`: `ON DELETE RESTRICT`.** Financial ledger rows must never vanish silently when someone tries to delete a booking. Cancel a booking via status (`status = 'CANCELLED'`) and issue a refund record instead of physically deleting history.
+2. **`rooms` → `room_photos`: `ON DELETE CASCADE`.** Photos are strictly owned dependent assets with no standalone meaning once a room record is permanently removed.
+3. **`staff` → `maintenance_tickets`: `ON DELETE SET NULL`.** A departing technician must not delete an unresolved plumbing ticket! Setting `assigned_staff_id = NULL` automatically puts the ticket back in the unassigned queue.
+
+---
+
+### Solution 3 — Bug Hunt: Three Silent Schema Bugs
+
+1. Missing **`conn.execute("PRAGMA foreign_keys = ON")`** right after `sqlite3.connect(...)` — without it, SQLite ignores `REFERENCES guests(id)` completely.
+2. Missing **`STRICT`** on `CREATE TABLE bookings (...)` (plus missing `CHECK (nightly_rate_yen > 0)` and `CHECK (check_out > check_in)`), which let `"free"` store as text inside an `INTEGER` column!
+3. Missing **`NOT NULL`** on `guest_id INTEGER NOT NULL REFERENCES guests(id) ON DELETE RESTRICT`, allowing `NULL` to bypass the foreign key.
+
+```python title="fixed_schema.py"
+import sqlite3
+
+
+def init_db() -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.executescript(
+        """
+        CREATE TABLE guests (
+            id INTEGER PRIMARY KEY,
+            email TEXT NOT NULL UNIQUE
+        ) STRICT;
+
+        CREATE TABLE bookings (
+            id INTEGER PRIMARY KEY,
+            guest_id INTEGER NOT NULL
+                REFERENCES guests(id) ON DELETE RESTRICT,
+            nightly_rate_yen INTEGER NOT NULL
+                CHECK (nightly_rate_yen > 0),
+            check_in TEXT NOT NULL,
+            check_out TEXT NOT NULL,
+            CHECK (check_out > check_in)
+        ) STRICT;
+        """
+    )
+    return conn
+```
+
+---
+
+### Solution 4 — Many-to-Many `amenities` & `room_amenities`
+
+```python title="room_amenities.py"
+import sqlite3
+
+AMENITIES_SQL = """
+CREATE TABLE amenities (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE CHECK (length(trim(code)) > 0),
+    label TEXT NOT NULL CHECK (length(trim(label)) > 0)
+) STRICT;
+
+CREATE TABLE room_amenities (
+    room_id INTEGER NOT NULL
+        REFERENCES rooms(id) ON DELETE CASCADE,
+    amenity_id INTEGER NOT NULL
+        REFERENCES amenities(id) ON DELETE CASCADE,
+    PRIMARY KEY (room_id, amenity_id)
+) STRICT;
+"""
+
+
+def assign_amenity(
+    conn: sqlite3.Connection, room_id: int, amenity_code: str
+) -> None:
+    row = conn.execute(
+        "SELECT id FROM amenities WHERE code = ?", (amenity_code,)
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Unknown amenity code: {amenity_code!r}")
+    conn.execute(
+        "INSERT INTO room_amenities (room_id, amenity_id) VALUES (?, ?)",
+        (room_id, row[0]),
+    )
+```
+
+Because `(room_id, amenity_id)` is the composite primary key, inserting the same pair twice immediately triggers `sqlite3.IntegrityError`. Deleting a room cascades only to `room_amenities`—the shared `amenities` catalog remains intact for all other rooms.
+
+---
+
+### Solution 5 — Case-Insensitive Email Uniqueness & Canonical Guard
+
+```sql
+CREATE TABLE guests (
+    id INTEGER PRIMARY KEY,
+    full_name TEXT NOT NULL CHECK (length(trim(full_name)) > 0),
+    email TEXT NOT NULL UNIQUE
+        CHECK (email = lower(trim(email)) AND instr(email, '@') > 1),
+    created_at TEXT NOT NULL
+) STRICT;
+```
+
+**Trade-off comparison:**
+- `email TEXT NOT NULL UNIQUE COLLATE NOCASE` blocks duplicate `'Aoi@Example.JP'` and `'aoi@example.jp'`, *but* still stores mixed-case strings inconsistently—causing subtle bugs when exporting to case-sensitive systems or matching in Python dicts.
+- Enforcing **`CHECK (email = lower(trim(email)))`** guarantees canonical lowercase data at rest, works identically in SQLite and PostgreSQL, and pairs cleanly with a PostgreSQL functional unique index (`CREATE UNIQUE INDEX uq_guests_email_lower ON guests (lower(email));`) if you ever need to preserve display casing while forbidding case-colliding duplicates.
+
+---
+
+### Solution 6 — Production PostgreSQL 16+ DDL Translation
+
+```sql
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+
+CREATE TABLE guests (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    full_name TEXT NOT NULL CHECK (length(btrim(full_name)) > 0),
+    email TEXT NOT NULL UNIQUE
+        CHECK (email = lower(btrim(email)) AND position('@' in email) > 1),
+    loyalty_tier TEXT NOT NULL DEFAULT 'STANDARD'
+        CHECK (loyalty_tier IN ('STANDARD', 'SILVER', 'GOLD')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE bookings (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    booking_code TEXT NOT NULL UNIQUE,
+    guest_id BIGINT NOT NULL REFERENCES guests(id) ON DELETE RESTRICT,
+    room_id BIGINT NOT NULL REFERENCES rooms(id) ON DELETE RESTRICT,
+    check_in_date DATE NOT NULL,
+    check_out_date DATE NOT NULL,
+    nightly_rate_yen INTEGER NOT NULL CHECK (nightly_rate_yen > 0),
+    status TEXT NOT NULL DEFAULT 'CONFIRMED'
+        CHECK (status IN (
+            'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED'
+        )),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (check_out_date > check_in_date),
+    -- Database-enforced no-double-booking exclusion constraint!
+    CONSTRAINT no_overlapping_active_bookings
+        EXCLUDE USING gist (
+            room_id WITH =,
+            daterange(check_in_date, check_out_date, '[)') WITH &&
+        )
+        WHERE (status IN ('CONFIRMED', 'CHECKED_IN'))
+);
+
+CREATE TABLE audit_events (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    entity_type TEXT NOT NULL,
+    entity_id BIGINT NOT NULL CHECK (entity_id > 0),
+    action TEXT NOT NULL,
+    actor_staff_id BIGINT REFERENCES staff(id) ON DELETE SET NULL,
+    payload_json JSONB NOT NULL,
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+Look closely at that PostgreSQL **`EXCLUDE USING gist`** constraint: it uses the half-open interval `'[)'` so a stay from `2026-05-01` to `2026-05-04` and a back-to-back stay from `2026-05-04` to `2026-05-06` **do not overlap**, while any overlapping active stay for the same `room_id` is rejected atomically by the database engine itself! (In Chapter 11, you will build transaction-level double-booking protection in SQLite too.)

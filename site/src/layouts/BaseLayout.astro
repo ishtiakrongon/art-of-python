@@ -213,6 +213,7 @@ const NAV_ITEMS = [
           <a class="text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:text-accent" href="/fundamentals-101/">Fundamentals 101</a>
           <a class="text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:text-accent" href="/book-01/">Book I</a>
           <a class="text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:text-accent" href="/book-02/">Book II</a>
+          <a class="text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:text-accent" href="/book-03/">Book III</a>
           <a class="text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:text-accent" href="/exercises/">Exercises</a>
           <a class="text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:text-accent" href="/reference/">Reference</a>
         </nav>
@@ -381,7 +382,14 @@ const NAV_ITEMS = [
         searchOpen?.addEventListener('click', () => openSearch(searchOpen));
         searchClose?.addEventListener('click', () => closeDialogSmoothly(searchDialog));
         searchDialog?.addEventListener('click', (e) => {
-          if (e.target === searchDialog) closeDialogSmoothly(searchDialog);
+          if (e.target === searchDialog) {
+            closeDialogSmoothly(searchDialog);
+            return;
+          }
+          const resultLink = e.target instanceof Element ? e.target.closest('a[href]') : null;
+          if (resultLink) {
+            searchDialog.close();
+          }
         });
         searchDialog?.addEventListener('cancel', (e) => {
           if (e.cancelable && !supportsTopLayerExit()) {

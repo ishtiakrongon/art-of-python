@@ -1,0 +1,178 @@
+---
+title: "Chapter 9 Project: N+1-Free SQL Reporting & Occupancy Analytics Repository"
+subtitle: "Build a typed HotelAnalyticsRepository powered by parameterized joins, CTEs, window functions, and a QueryBudgetGuard that fails pytest if an N+1 query ever sneaks in."
+bookId: "book-03"
+chapterId: "B03-C09"
+chapterNumber: 9
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project building a zero-N+1 SQL analytics repository in Python 3.14+ with LEFT JOIN occupancy summaries, CTE + ROW_NUMBER rankings, running revenue windows, and set_trace_callback query budgets."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building the **N+1-Free SQL Reporting & Occupancy Analytics Repository** (`analytics_repo.py`), delivering front-desk and executive reports in **strictly `1` SQL query per report** while guaranteeing zero SQL injection risk.
+
+### Functional & Performance Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Implement strictly parameterized lookup `find_guest_by_email(email)` using `?` placeholders—immune to `' OR '1'='1` injection payloads. |
+| **R2** | Implement `room_occupancy_summaries()` in **1 query** using `LEFT JOIN` + `COALESCE` so vacant rooms (and rooms with only cancelled bookings) appear cleanly with `0` stays and `¥0` revenue. |
+| **R3** | Implement `top_rooms_per_type(top_n=1)` in **1 query** using a two-stage CTE (`WITH`) + `ROW_NUMBER() OVER (PARTITION BY room_type ORDER BY revenue_yen DESC, room_number ASC)`. |
+| **R4** | Implement `daily_running_revenue()` in **1 query** using a CTE + `SUM(...) OVER (ORDER BY check_in_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`, plus `high_value_room_types(min_revenue_yen)` using `GROUP BY ... HAVING`. |
+| **R5** | Build `QueryBudgetGuard(conn, max_queries)` via `conn.set_trace_callback` that logs executed SQL statements, restores the callback in `__exit__`, and raises `QueryBudgetExceededError` if the budget is exceeded. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch09_analytics
+cd D:\python-practice\b03_ch09_analytics
+```
+
+Create two files inside `b03_ch09_analytics/`:
+
+```text frame="none"
+b03_ch09_analytics/
+  analytics_repo.py        # Repository + QueryBudgetGuard (Milestones 1 -> 4)
+  test_analytics_repo.py   # Automated pytest + N+1 regression suite
+```
+
+---
+
+## Milestone 1: Strictly Parameterized Lookups & `LEFT JOIN` Occupancy
+
+**Goal:** Seed a deterministic hotel dataset, write injection-safe guest lookups, and compute per-room occupancy and revenue in one `LEFT JOIN` query (Requirements **R1–R2**).
+
+<CodeFile
+  src="book-03/ch-09/project/m1_parameterized_joins.py"
+  title="analytics_repo.py (Milestone 1)"
+  mark={[82, 99, 102, 106, 107]}
+/>
+
+Run Milestone 1 in PowerShell:
+
+```powershell title="PowerShell"
+uv run python analytics_repo.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+Safe lookup: {'id': 1, 'full_name': 'Aoi Tanaka', 'email': 'aoi@example.jp', 'loyalty_tier': 'GOLD'}
+Injection attempt: None
+  Room 201 (STANDARD): 2 stays, ¥87,000
+  Room 202 (STANDARD): 1 stays, ¥36,000
+  Room 305 (DELUXE): 2 stays, ¥134,000
+  Room 306 (DELUXE): 0 stays, ¥0
+  Room 401 (SUITE): 1 stays, ¥84,000
+```
+
+Notice Room `306`: its only booking (`BK-05`) was `CANCELLED`, yet it still shows up accurately with `0 stays, ¥0` because `b.status != 'CANCELLED'` lives inside the `LEFT JOIN ... ON` clause!
+
+---
+
+## Milestone 2: CTEs & Window Functions (`top_rooms_per_type`, `daily_running_revenue`)
+
+**Goal:** Push top-N per room-type ranking and cumulative running totals into readable CTE + Window Function queries (Requirements **R3–R4**).
+
+<CodeFile
+  src="book-03/ch-09/project/m2_ctes_and_windows.py"
+  title="analytics_repo.py (Milestone 2)"
+  ins={[31, 43, 48, 49, 57, 79, 89, 90]}
+/>
+
+Notice the deterministic tie-breaker `ORDER BY revenue_yen DESC, room_number ASC` inside `ROW_NUMBER() OVER (...)`—always include a unique tie-breaker column in window `ORDER BY` clauses so tests and paginated results never shuffle randomly on equal revenues!
+
+---
+
+## Milestone 3: `QueryBudgetGuard` N+1 Regression Blocker
+
+**Goal:** Build a reusable context manager backed by `sqlite3.Connection.set_trace_callback` that counts every SQL query executed inside a `with` block and raises `QueryBudgetExceededError` if the count exceeds `max_queries` (Requirement **R5**).
+
+<CodeFile
+  src="book-03/ch-09/project/m3_query_counter_guard.py"
+  title="analytics_repo.py (Milestone 3)"
+  ins={[9, 13, 24, 34, 35, 36]}
+/>
+
+<Callout kind="checkpoint" title="Milestone 3 Checkpoint">
+  Notice <code>if exc_type is None and len(self.queries) &gt; self._max_queries:</code> inside <code>__exit__</code>! Checking <code>exc_type is None</code> ensures we never mask an original exception raised inside the <code>with</code> block while still always clearing <code>set_trace_callback(None)</code> cleanly.
+</Callout>
+
+---
+
+## Milestone 4: Complete Reference (`analytics_repo.py`)
+
+**Goal:** Assemble `HotelAnalyticsRepository` with all five reporting methods wrapped in `QueryBudgetGuard(conn, max_queries=1)` assertions.
+
+Replace `analytics_repo.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-03/ch-09/project/analytics_repo.py"
+  title="analytics_repo.py (Complete Reference)"
+  ins={[131, 145, 179, 224, 257, 290]}
+/>
+
+Run the finished script in PowerShell:
+
+```powershell title="PowerShell"
+uv run python analytics_repo.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+Occupancy Summary (1 SQL query):
+  Room 201 (STANDARD): 2 stays, 5 nights, ¥87,000
+  Room 202 (STANDARD): 1 stays, 2 nights, ¥36,000
+  Room 305 (DELUXE): 2 stays, 5 nights, ¥134,000
+  Room 306 (DELUXE): 0 stays, 0 nights, ¥0
+  Room 401 (SUITE): 1 stays, 2 nights, ¥84,000
+Top Room Per Type (1 SQL query):
+  DELUXE: Room 305 (¥134,000)
+  STANDARD: Room 201 (¥87,000)
+  SUITE: Room 401 (¥84,000)
+Cumulative Revenue (1 SQL query):
+  2026-05-01: +¥111,000 -> running ¥111,000
+  2026-05-02: +¥120,000 -> running ¥231,000
+  2026-05-04: +¥54,000 -> running ¥285,000
+  2026-05-05: +¥56,000 -> running ¥341,000
+```
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Our test suite proves SQL injection immunity, exact analytical sums, constant `1`-query execution for every report, AND proves `QueryBudgetGuard` catches an intentional N+1 loop:
+
+<CodeFile
+  src="book-03/ch-09/tests/test_b03_c09.py"
+  title="test_b03_c09.py (Automated Verification Suite)"
+  mark={[45, 54, 65, 75, 88]}
+/>
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest -v
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Query Budgets as Living Regression Tests">
+  Keeping <code>QueryBudgetGuard(conn, max_queries=1)</code> right inside your repository unit tests guarantees that six months from now, no teammate can accidentally introduce a helper call inside a Python loop without CI catching it immediately!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Extend `HotelAnalyticsRepository` on your own:
+1. Add **`guest_repeat_stay_gaps()`** using the `LAG(check_in_date) OVER (PARTITION BY guest_id ORDER BY check_in_date)` window function to show each guest's previous check-in date alongside their current stay in **1 query**.
+2. Add a safe dynamic sort option `sort_by: Literal["room_number", "revenue"]` to `room_occupancy_summaries` using a strict Python allowlist dictionary mapping keys to static SQL `ORDER BY` fragments (never interpolating user strings!).

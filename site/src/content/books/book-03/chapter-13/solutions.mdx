@@ -1,0 +1,178 @@
+---
+title: "Chapter 13 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ async implementations, and concurrency trade-offs for all six Chapter 13 exercises."
+bookId: "book-03"
+chapterId: "B03-C13"
+chapterNumber: 13
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "solutions"
+readingTime: "16 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 13: cooperative vs blocking timeline trace, timeout/semaphore nesting, fixing leaked semaphores and swallowed CancelledError, offloaded scrypt, hedged requests, and bounded asyncio.Queue pools."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Three Golden Rules of Production asyncio">
+  Always manage permits with <code>async with sem:</code>, never catch <code>BaseException</code> without re-raising <code>CancelledError</code>, and bound every external call with both a semaphore and a deadline.
+</Callout>
+
+---
+
+### Solution 1 — Trace the Timeline
+
+1. **`"A done"` prints at `~50ms` (not `40ms`):** At `t = 0ms`, `task_a` registers a 40ms timer and yields to the loop. Immediately at `t = 0ms`, `task_b` starts and calls synchronous `time.sleep(0.05)`, freezing the single OS thread until `t = 50ms`. Only when `task_b` hits `await asyncio.sleep(0.01)` at `t = 50ms` does the event loop regain control, see that `task_a`'s 40ms timer already expired 10ms ago, and immediately run `task_a` to print `"A done"`.
+2. **`"B done"` prints at `~60ms`:** Its cooperative `await asyncio.sleep(0.01)` started at `t = 50ms` and finishes 10ms later at `t = 60ms`.
+
+---
+
+### Solution 2 — `timeout` Inside vs. Outside `Semaphore`
+
+- **Pattern A (`sem` outside, `timeout` inside):** Measures **only active network execution time** after acquiring a slot. Useful for background batch jobs where queuing is acceptable but individual sockets must not hang.
+- **Pattern B (`timeout` outside, `sem` inside):** Bounds the **total end-to-end SLA budget** (queue wait + active network call). For user-facing HTTP endpoints, Pattern B is usually superior because a client waiting 500ms in a semaphore queue before a 50ms network call still perceives a 550ms outage—shedding queued work early protects the server from queue buildup!
+
+---
+
+### Solution 3 — Fixing Leaked Semaphore & Swallowed `CancelledError`
+
+1. Replace manual `acquire()`/`release()` with `async with sem:` so the permit is **always** released on normal return, exception, or cancellation.
+2. Catch only `RuntimeError` (or `Exception`), **never** `BaseException`, so `asyncio.CancelledError` propagates properly.
+
+```python title="fixed_async_worker.py"
+import asyncio
+
+
+async def fixed_fetch(sem: asyncio.Semaphore, delay_s: float) -> str:
+    async with sem:
+        try:
+            await asyncio.sleep(delay_s)
+            if delay_s > 0.02:
+                raise RuntimeError("Upstream error")
+            return "ok"
+        except RuntimeError:
+            return "fallback"
+```
+
+---
+
+### Solution 4 — Bounded Offloaded `scrypt` Verification
+
+```python title="async_scrypt.py"
+import asyncio
+import hashlib
+import hmac
+
+
+def _verify_sync(password: str, salt: bytes, expected: bytes) -> bool:
+    derived = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=2**14,
+        r=8,
+        p=1,
+        dklen=len(expected),
+    )
+    return hmac.compare_digest(derived, expected)
+
+
+async def verify_password_async(
+    password: str,
+    salt: bytes,
+    expected: bytes,
+    *,
+    sem: asyncio.Semaphore,
+) -> bool:
+    """Bound RAM usage via Semaphore and offload CPU work via to_thread."""
+    async with sem:
+        return await asyncio.to_thread(_verify_sync, password, salt, expected)
+```
+
+**Why the Semaphore matters here too:** Each `scrypt(n=16384, r=8, p=1)` call allocates ~16 MiB of RAM. Without a semaphore, a login burst of 200 concurrent requests would allocate >3 GiB of RAM and trigger an out-of-memory kill! Bounding concurrency to `Semaphore(4)` caps peak `scrypt` memory at ~64 MiB while keeping the event loop completely responsive.
+
+---
+
+### Solution 5 — Hedged Dual-Partner Request (`first_valid_quote`)
+
+```python title="hedged_quote.py"
+import asyncio
+from collections.abc import Coroutine
+from typing import Any
+
+
+async def first_valid_quote(
+    coros: list[Coroutine[Any, Any, int]],
+    timeout_s: float,
+) -> int:
+    if not coros:
+        raise ValueError("At least one coroutine is required.")
+    pending: set[asyncio.Task[int]] = {
+        asyncio.create_task(coro) for coro in coros
+    }
+    try:
+        async with asyncio.timeout(timeout_s):
+            while pending:
+                done, pending = await asyncio.wait(
+                    pending, return_when=asyncio.FIRST_COMPLETED
+                )
+                for task in done:
+                    try:
+                        return task.result()
+                    except RuntimeError:
+                        continue
+            raise RuntimeError("All partners failed.")
+    finally:
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+```
+
+**Trade-off:** Hedging dramatically lowers p99 latency when one replica experiences a GC pause or network hiccup, at the cost of extra downstream request load. In production, fire the hedged second request only after a small delay (e.g., p90 latency) rather than simultaneously on every call.
+
+---
+
+### Solution 6 — Bounded `asyncio.Queue` Worker Pool
+
+```python title="queue_worker_pool.py"
+import asyncio
+from collections.abc import Awaitable, Callable
+
+
+async def process_batch(
+    items: list[str],
+    *,
+    worker_count: int,
+    queue_size: int,
+    handler: Callable[[str], Awaitable[str]],
+) -> list[str]:
+    if worker_count < 1 or queue_size < 1:
+        raise ValueError("worker_count and queue_size must be >= 1.")
+
+    queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=queue_size)
+    results: list[str] = []
+
+    async def worker() -> None:
+        while True:
+            item = await queue.get()
+            try:
+                if item is None:
+                    return
+                results.append(await handler(item))
+            finally:
+                queue.task_done()
+
+    async def producer() -> None:
+        for item in items:
+            await queue.put(item)
+        for _ in range(worker_count):
+            await queue.put(None)
+
+    async with asyncio.TaskGroup() as tg:
+        for _ in range(worker_count):
+            tg.create_task(worker())
+        tg.create_task(producer())
+
+    return results
+```
+
+Unlike spawning 10,000 `Task` objects upfront, a bounded `asyncio.Queue` pool keeps memory strictly `O(worker_count + queue_size)` and naturally applies backpressure to the producer whenever consumers slow down.

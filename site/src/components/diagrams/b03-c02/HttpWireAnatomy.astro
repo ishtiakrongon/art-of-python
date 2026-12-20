@@ -1,0 +1,56 @@
+---
+---
+<svg viewBox="0 0 860 312" width="860" height="312" role="img" aria-labelledby="b03-c02-f1-title b03-c02-f1-desc">
+  <title id="b03-c02-f1-title">HTTP/1.1 Wire Anatomy and CRLF Framing</title>
+  <desc id="b03-c02-f1-desc">Shows side-by-side raw HTTP/1.1 request and response byte structures: start line, case-insensitive headers, CRLF-CRLF blank separator line, and exact Content-Length framed UTF-8 JSON body.</desc>
+
+  <!-- Left Panel: Raw HTTP Request -->
+  <rect x="14" y="14" width="406" height="256" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="217" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-accent)">HTTP/1.1 REQUEST BYTES</text>
+
+  <!-- Request Start Line -->
+  <rect x="28" y="52" width="378" height="34" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.3" />
+  <text x="40" y="73" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">POST /rooms/402/notes HTTP/1.1\r\n</text>
+
+  <!-- Request Headers -->
+  <rect x="28" y="94" width="378" height="72" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="40" y="114" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">Host: api.staygrid.example\r\n</text>
+  <text x="40" y="134" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">Content-Type: application/json\r\n</text>
+  <text x="40" y="154" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-emerald)">Content-Length: 23\r\n</text>
+
+  <!-- CRLF Boundary -->
+  <rect x="28" y="174" width="378" height="28" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3" stroke-dasharray="4 3" />
+  <text x="217" y="192" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="800" fill="var(--svg-amber)">\r\n  ← Blank Line Ends Header Block</text>
+
+  <!-- Request Body -->
+  <rect x="28" y="210" width="378" height="44" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.3" />
+  <text x="40" y="230" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--svg-ink)">&#123;"note":"late arrival"&#125;</text>
+  <text x="40" y="246" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-emerald)">Exact 23 UTF-8 bytes framed by Content-Length</text>
+
+  <!-- Right Panel: Raw HTTP Response -->
+  <rect x="440" y="14" width="406" height="256" rx="12" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.5" />
+  <text x="643" y="38" text-anchor="middle" font-family="var(--font-display)" font-size="11.5" font-weight="800" fill="var(--svg-emerald)">HTTP/1.1 RESPONSE BYTES</text>
+
+  <!-- Status Line -->
+  <rect x="454" y="52" width="378" height="34" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.3" />
+  <text x="466" y="73" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">HTTP/1.1 200 OK\r\n</text>
+
+  <!-- Response Headers -->
+  <rect x="454" y="94" width="378" height="72" rx="6" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="466" y="114" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">Content-Type: application/json\r\n</text>
+  <text x="466" y="134" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-violet)">ETag: "9a68f9421113e0d9"\r\n</text>
+  <text x="466" y="154" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-emerald)">Content-Length: 47\r\n</text>
+
+  <!-- CRLF Boundary -->
+  <rect x="454" y="174" width="378" height="28" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3" stroke-dasharray="4 3" />
+  <text x="643" y="192" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="800" fill="var(--svg-amber)">\r\n  ← Blank Line Ends Header Block</text>
+
+  <!-- Response Body -->
+  <rect x="454" y="210" width="378" height="44" rx="6" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.3" />
+  <text x="466" y="230" font-family="var(--font-mono)" font-size="9.6" font-weight="700" fill="var(--svg-ink)">&#123;"rate_yen":18500,"room":"402","status":"open"&#125;</text>
+  <text x="466" y="246" font-family="var(--font-mono)" font-size="9.2" fill="var(--svg-violet)">Omitted completely on 304, 204, and HEAD responses</text>
+
+  <text x="430" y="294" text-anchor="middle" font-family="var(--font-body)" font-size="11.2" font-weight="600" fill="var(--svg-muted)">
+    HTTP/1.1 is a plain byte protocol over TCP: headers are ASCII key-value lines terminated by \r\n\r\n; bodies are framed by byte count.
+  </text>
+</svg>

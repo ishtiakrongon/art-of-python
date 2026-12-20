@@ -1,0 +1,220 @@
+---
+title: "Chapter 3 Project: Zero-Dependency Typed WSGI Micro-Framework (miniweb)"
+subtitle: "Build a PEP 3333 WSGI micro-framework with typed Request/Response objects, parameterized URL routing, onion middleware, structured JSON logging, and a zero-port TestClient."
+bookId: "book-03"
+chapterId: "B03-C03"
+chapterNumber: 3
+part: "Part I — Modern System Design & Web Networking"
+section: "project"
+readingTime: "30 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: build miniweb, a typed PEP 3333 WSGI micro-framework with parameterized routing, onion middleware, error boundaries, and in-process testing."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building **`miniweb`** (`miniweb.py`), a clean, zero-dependency, PEP 3333 WSGI micro-framework written in Python 3.14+. Because it conforms strictly to WSGI, the exact same `MiniWebApp` instance can run under Python's `wsgiref.simple_server`, Gunicorn in production, or our zero-port `TestClient` in `pytest`!
+
+### Functional & Architectural Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Build typed `Request.from_wsgi_environ(environ)` parsing method, path, query params, case-insensitive headers, and exact `Content-Length` body bytes, plus `Response.text(...)` / `Response.json(...)` with isolated per-instance headers. |
+| **R2** | Build a parameterized URL `Router` compiling `/rooms/{room_id}` templates into anchored named-group regexes, extracting `req.path_params`, and distinguishing `404 Not Found` from `405 Method Not Allowed` with a sorted `Allow` header. |
+| **R3** | Implement composable onion middleware (`request_id_middleware`, `make_timing_logger_middleware`, `make_cors_middleware`, `error_boundary_middleware`) emitting structured JSON logs and masking raw `500` tracebacks. |
+| **R4** | Assemble `MiniWebApp.__call__(environ, start_response)` implementing PEP 3333 WSGI plus an in-process `TestClient` requiring zero open OS ports. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch03_miniweb
+cd D:\python-practice\b03_ch03_miniweb
+```
+
+Create two files inside `b03_ch03_miniweb/`:
+
+```text frame="none"
+b03_ch03_miniweb/
+  miniweb.py        # Evolving implementation (Milestones 1 -> 4)
+  test_miniweb.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Typed `Request` & `Response` Over PEP 3333 `environ`
+
+**Goal:** Translate raw WSGI `environ` dictionaries into clean, typed `Request` and `Response` dataclasses with safe per-instance header dictionaries (Requirement **R1**).
+
+<CodeFile
+  src="book-03/ch-03/project/m1_request_response.py"
+  title="miniweb.py (Milestone 1)"
+  mark={[25, 29, 36, 61, 76, 92]}
+/>
+
+Run it in PowerShell:
+
+```powershell title="PowerShell"
+uv run python miniweb.py
+```
+
+Exact verified output:
+
+```text frame="terminal"
+Req : POST /rooms/402/notes client=desk-cli
+Resp: 200 OK | {"query": {"notify": ["true"]}, "received": {"note": "checked"}}
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Notice <code>HTTP_X_CLIENT</code> in WSGI <code>environ</code> became <code>"x-client"</code> cleanly via <code>key[5:].replace("_", "-").lower()</code>, and <code>field(default_factory=dict)</code> eliminates the shared mutable header bug permanently!
+</Callout>
+
+---
+
+## Milestone 2: Parameterized URL Router (`404` vs. `405`)
+
+**Goal:** Compile `/rooms/{room_id}` templates into anchored regexes, extract path parameters into `req.path_params`, and return `405 Method Not Allowed` with `Allow` when the path exists for a different verb (Requirement **R2**).
+
+<CodeFile
+  src="book-03/ch-03/project/m2_path_router.py"
+  title="miniweb.py (Milestone 2)"
+  ins={[37, 45, 76, 86, 88]}
+/>
+
+Notice the subtle correctness detail on lines 78–92: we collect every `allowed_methods` across all matching path templates before deciding `405` vs `404`—so registering both `GET /rooms/{room_id}` and `PUT /rooms/{room_id}` automatically produces `Allow: GET, PUT`!
+
+---
+
+## Milestone 3: Onion Middleware Stack & Structured JSON Logging
+
+**Goal:** Build `build_onion` along with four production-grade middleware layers: `RequestID`, `Timing + JSON Log`, `CORS`, and `ErrorBoundary` (Requirement **R3**).
+
+<CodeFile
+  src="book-03/ch-03/project/m3_middleware_onion.py"
+  title="miniweb.py (Milestone 3)"
+  ins={[51, 66, 74, 96, 108]}
+/>
+
+Look closely at line 76 (`clock: Callable[[], float] = time.perf_counter`): injecting the clock as a default parameter lets unit tests pass a deterministic fake clock without ever calling `time.sleep(...)`!
+
+---
+
+## Milestone 4: Complete Reference — `MiniWebApp` & Zero-Port `TestClient`
+
+**Goal:** Implement `MiniWebApp.__call__(environ, start_response)` and an in-process WSGI `TestClient` exercising the complete hotel room API (Requirement **R4**).
+
+Replace `miniweb.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-03/ch-03/project/miniweb.py"
+  title="miniweb.py (Complete Reference)"
+  ins={[197, 252, 274, 329]}
+/>
+
+Run the finished micro-framework demo in PowerShell:
+
+```powershell title="PowerShell"
+uv run python miniweb.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+GET /rooms/402        -> 200 {'notes': [], 'rate_yen': 18500, 'room_id': '402'}
+POST /rooms/402/notes -> 201 {'note': 'late check-in', 'room_id': '402'}
+DELETE /rooms/402     -> 405 Allow=GET
+GET /boom             -> 500 {'error': 'Internal Server Error', 'request_id': 'r-4'}
+Structured logs       -> 4 JSON entries captured
+```
+
+Look at that `GET /boom` line: the handler raised `RuntimeError("sensitive internal stack details")`, yet the client received a calm, structured `500` JSON payload carrying `request_id: "r-4"`—with zero leaked secrets—while the outer middleware still recorded the exact latency and structured JSON log!
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Create `test_miniweb.py` beside `miniweb.py`:
+
+```python title="test_miniweb.py"
+import json
+from miniweb import MiniWebApp, Response, TestClient, build_demo_app
+
+
+def test_routes_405_and_error_boundary() -> None:
+    logs: list[str] = []
+    client = TestClient(build_demo_app(logs))
+
+    ok = client.request("GET", "/rooms/402", headers={"X-Request-Id": "t-1"})
+    assert ok.status_code == 200
+    assert ok.headers["x-request-id"] == "t-1"
+    assert "x-process-time-ms" in ok.headers
+
+    bad_verb = client.request("DELETE", "/rooms/402")
+    assert bad_verb.status_code == 405
+    assert bad_verb.headers["allow"] == "GET"
+
+    crash = client.request("GET", "/boom", headers={"X-Request-Id": "t-2"})
+    assert crash.status_code == 500
+    assert crash.json() == {
+        "error": "Internal Server Error",
+        "request_id": "t-2",
+    }
+    assert b"sensitive" not in crash.body
+
+    last_log = json.loads(logs[-1])
+    assert last_log["status"] == 500
+    assert last_log["request_id"] == "t-2"
+
+
+def test_onion_middleware_execution_order() -> None:
+    events: list[str] = []
+    app = MiniWebApp()
+
+    def tracer(name: str):
+        def layer(req, call_next):
+            events.append(f"in:{name}")
+            resp = call_next(req)
+            events.append(f"out:{name}")
+            return resp
+
+        return layer
+
+    app.use(tracer("outer"))
+    app.use(tracer("inner"))
+
+    @app.route("GET", "/ping")
+    def ping(_req):
+        events.append("handler")
+        return Response.text("pong")
+
+    assert TestClient(app).request("GET", "/ping").status_code == 200
+    assert events == [
+        "in:outer",
+        "in:inner",
+        "handler",
+        "out:inner",
+        "out:outer",
+    ]
+```
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Real Production Server Compatibility">
+  Because <code>MiniWebApp.__call__</code> strictly follows PEP 3333, you can even run it live locally with Python's built-in <code>wsgiref.simple_server.make_server("127.0.0.1", 8000, app)</code>—or deploy it under Gunicorn with zero code changes!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Take `miniweb.py` one step further on your own:
+1. Add **typed path converters** (`/rooms/{room_id:int}`) so `/rooms/abc` fails fast with `404` (or `400`) instead of crashing inside the handler on `int(req.path_params["room_id"])`.
+2. Add **CORS preflight (`OPTIONS`) short-circuiting** inside `make_cors_middleware` so browser `OPTIONS` preflight requests return `204 No Content` with `Access-Control-Allow-Headers` and `Access-Control-Max-Age` without hitting your route handlers!

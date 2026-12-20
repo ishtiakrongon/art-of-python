@@ -1,0 +1,164 @@
+---
+title: "Chapter 7: Idempotency Keys, Retries & Rate Limiting"
+subtitle: "Eliminate duplicate bookings and double-charges across network timeouts using Idempotency-Key storage, exponential backoff with full jitter, and O(1) Token Bucket rate limiters."
+bookId: "book-03"
+chapterId: "B03-C07"
+chapterNumber: 7
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "theory"
+readingTime: "25 min read"
+pythonVersion: "Python 3.14+"
+description: "Master Idempotency-Key storage with SHA-256 request fingerprinting, safe client retries with exponential backoff and full jitter, Token Bucket vs Sliding Window rate limiters, and 429 Retry-After headers."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import IdempotencyReplayFlow from '@/components/diagrams/b03-c07/IdempotencyReplayFlow.astro';
+import TokenBucketLimiter from '@/components/diagrams/b03-c07/TokenBucketLimiter.astro';
+
+## 7.1 The Opening Tension: The Ambiguous Timeout & Double Charge
+
+A traveler on a Tokyo commuter train taps **"Confirm Booking (¥28,000)"**. Their phone sends `POST /bookings`. Inside your backend, the booking is created and the guest's card is charged—then the train enters a tunnel **half a second before the HTTP `201 Created` response arrives**.
+
+From the mobile app's perspective, a TCP timeout is **completely ambiguous**:
+- Did the request vanish before reaching the server?
+- Or did the server commit the booking and lose the reply on the way back?
+
+Because `POST` is **not naturally idempotent**, retrying `POST /bookings` blindly creates a **second booking and charges the guest ¥56,000**! Conversely, refusing to retry leaves legitimate users staring at spinner errors every time mobile Wi-Fi hiccups.
+
+Meanwhile, if a buggy mobile client retries in a tight `while True:` loop with zero delay—or if a scraper hammers `/bookings` 500 times a second—your backend needs a **rate limiter** that sheds excess traffic cheaply with `429 Too Many Requests` and a clear `Retry-After` contract.
+
+---
+
+## 7.2 Idempotency Keys & Canonical SHA-256 Fingerprinting
+
+An operation is **idempotent** if executing it once or five times with the same inputs produces the exact same side effects. `GET`, `PUT`, and `DELETE` are designed to be idempotent; `POST` becomes safely retryable when paired with a client-generated **`Idempotency-Key`** header (typically a UUIDv4 generated *once* per checkout attempt and reused across all retries of that attempt).
+
+### The Three Rules of Production Idempotency Storage
+
+1. **Scope keys per authenticated client (`client_id + idempotency_key`):** Client A's `"order-1"` must never collide with Client B's `"order-1"`.
+2. **Store `(request_sha256, status, body, location, expires_at)`:** Hash the HTTP method, path, and **canonical sorted JSON payload** (`json.dumps(payload, sort_keys=True, separators=(",", ":"))`) using `hashlib.sha256`.
+3. **Reject payload mismatches loudly (`409 Conflict` / `422`):** If a client accidentally reuses `"order-99"` after changing `nights` from `2` to `5`, the incoming SHA-256 differs from the stored SHA-256. **Never** silently replay the old `2`-night booking—reject immediately with `409 Conflict`!
+
+<CodeFile
+  src="book-03/ch-07/examples/idempotency_fingerprint.py"
+  title="idempotency_fingerprint.py"
+  mark={[10, 14, 15, 17, 18]}
+/>
+
+<Figure
+  number="7.1"
+  caption="When a timed-out POST retry arrives with a matching SHA-256 fingerprint, the server replays the exact 201 response without creating a second booking. A reused key with a modified payload fails cleanly with 409 Conflict."
+>
+  <IdempotencyReplayFlow />
+</Figure>
+
+<Callout kind="under-the-hood" title="PostgreSQL Parity: Atomic Idempotency With UNIQUE Constraints">
+  In a multi-worker production deployment backed by PostgreSQL, two concurrent retries can arrive milliseconds apart. Guard against races by inserting an <code>IN_PROGRESS</code> row into an <code>idempotency_keys</code> table with a <code>UNIQUE (client_id, idem_key)</code> constraint inside the same transaction (or acquiring a row lock) before committing the booking and updating the cached response JSON!
+</Callout>
+
+---
+
+## 7.3 Safe Client Retries: Exponential Backoff, Full Jitter & `Retry-After`
+
+Even with idempotency keys on the server, naive client retry loops can turn a brief 2-second hiccup into a full-blown outage called a **Thundering Herd (Retry Storm)**: if 10,000 clients fail at `t = 0` and all retry at `t = 1s`, `t = 2s`, `t = 4s` in lockstep, every synchronized wave knocks your database back offline!
+
+Follow four rules in every HTTP client retry policy:
+
+1. **Retry ONLY transient failures:** Retry timeouts, connection resets, `429`, `502`, `503`, and `504`. **Never** retry `400`, `401`, `403`, `404`, `409`, or `422`—they will fail identically every time!
+2. **Use Exponential Backoff + Full Jitter:** Instead of sleeping the exact deterministic `min(cap, base * 2**attempt)`, pick a random delay uniformly in `[0, min(cap, base * 2**attempt)]` (**Full Jitter**). This spreads 10,000 clients smoothly across the recovery window.
+3. **Honor `Retry-After`:** When the server replies `429 Too Many Requests` with `Retry-After: 2`, obey that server-supplied wait (capped at a sane maximum).
+4. **Always enforce `max_attempts` and total retry budget:** Never retry forever.
+
+<CodeFile
+  src="book-03/ch-07/examples/exponential_backoff_jitter.py"
+  title="exponential_backoff_jitter.py"
+  mark={[10, 19, 28, 30, 31, 45]}
+/>
+
+---
+
+## 7.4 Rate Limiting: Token Bucket vs. Sliding Window & `429` Headers
+
+Every public write endpoint needs server-side rate limiting—and **rate-limit evaluation must run BEFORE idempotency storage and database writes** so abusive traffic floods are shed in `O(1)` time without filling up your idempotency table!
+
+Two classic algorithms cover nearly every backend workload:
+
+| Algorithm | Memory per Client | Burst Behavior | Best Use Case |
+|---|---|---|---|
+| **Token Bucket** | **`O(1)`** (just 2 floats: `tokens`, `last_ts`) | Allows legitimate short bursts up to `capacity`, then caps steady rate to `refill_per_sec` | Public REST APIs, user checkouts, mobile clients |
+| **Sliding Window Log** | `O(N)` (deque of every timestamp inside the window) | Strictly enforces at most `N` requests in *any* rolling `W`-second window | High-security login / OTP verification where bursts are forbidden |
+
+<CodeFile
+  src="book-03/ch-07/examples/sliding_window_vs_bucket.py"
+  title="sliding_window_vs_bucket.py"
+  mark={[9, 24, 36, 51, 55]}
+/>
+
+### Standard Rate-Limit Response Headers
+
+Never make clients guess why they received `429 Too Many Requests`. Emit the standard **IETF RateLimit headers** on every response plus **`Retry-After`** on `429`:
+
+- `RateLimit-Limit`: Burst capacity (`3`)
+- `RateLimit-Remaining`: Whole tokens remaining right now (`0`)
+- `RateLimit-Reset`: Seconds until the bucket refills (or until next token on `429`)
+- `Retry-After`: Whole seconds the caller should wait before retrying (`2` on `429`)
+
+<Figure
+  number="7.2"
+  caption="A Token Bucket stores only (tokens, last_ts) per client in O(1) memory, absorbs short bursts up to capacity, sheds the 4th immediate call with 429 + Retry-After: 2, and recovers smoothly once tokens refill."
+>
+  <TokenBucketLimiter />
+</Figure>
+
+---
+
+## 7.5 Debugging Lab: Duplicate Retry & Missing Payload-Hash Check
+
+Look at the two subtle failures combined in `duplicate_retry_bug.py`—one skips idempotency altogether, while the second caches by key *without* checking the request SHA-256 fingerprint:
+
+<CodeFile
+  src="book-03/ch-07/examples/errors/duplicate_retry_bug.py"
+  title="duplicate_retry_bug.py (Intentional Bug)"
+  mark={[15, 22, 26, 27, 45, 50]}
+/>
+
+<Callout kind="debugging" title="Live Failure Output">
+  Running <code>trigger_bug()</code> catches both defects immediately:
+</Callout>
+
+```text frame="terminal"
+AssertionError: Retry double-booked (bk-0001 & bk-0002) AND
+  reused key silently returned rm-301 for an rm-401 request!
+```
+
+**Why the second bug is even sneakier than the first:** A guest starts booking `rm-301`, changes their mind to upgrade to `rm-401`, and a frontend state bug forgets to rotate the `Idempotency-Key`. Without SHA-256 verification, the server returns `201 Created` for `rm-301`—making the guest think they booked `rm-401`!
+
+**The fix:** Compute a canonical SHA-256 fingerprint of `(method, path, sorted_json_body)` and return `409 Conflict` whenever a key is reused with a different hash.
+
+---
+
+## 7.6 Engineering Judgment: When NOT to Require Idempotency Keys or In-Process Limiters
+
+<Callout kind="engineering-note" title="When NOT to Use These Patterns Directly">
+  <ul>
+    <li><strong>Don't require <code>Idempotency-Key</code> on <code>GET</code>, <code>PUT</code>, or <code>DELETE</code>:</strong> Those HTTP methods are already idempotent by definition. Reserve idempotency keys for non-idempotent state-creating writes like <code>POST /bookings</code>, <code>POST /payments</code>, and <code>POST /refunds</code>.</li>
+    <li><strong>Don't keep idempotency records forever:</strong> Always attach a TTL (commonly 24 hours) so storage stays bounded—older keys expire cleanly via background cleanup or lazy eviction.</li>
+    <li><strong>In-memory Token Bucket is single-process only:</strong> An in-process Python dictionary works cleanly for a single worker or unit tests, but once you scale horizontally to 6 API workers, move bucket state and idempotency records into a shared store (Redis Lua script or PostgreSQL) so clients cannot multiply their quota by 6x across workers!</li>
+  </ul>
+</Callout>
+
+---
+
+## 7.7 Chapter Summary & Mastery Check
+
+Verify you can explain all five resilience mechanisms before starting the Guided Project:
+
+1. **Ambiguous Timeouts:** Why is a TCP read timeout after sending `POST /bookings` impossible for a client to resolve without server-side idempotency?
+2. **Canonical Hashing:** Why do we pass `sort_keys=True, separators=(",", ":")` to `json.dumps` before hashing a payload for idempotency verification?
+3. **Full Jitter:** How does adding randomness (`rng.uniform(0, ceiling)`) prevent a retry storm when a backend recovers from a 5-second outage?
+4. **Order of Guards:** Why must the Token Bucket rate limiter execute *before* the Idempotency Store lookup and database write?
+5. **Token Bucket vs. Sliding Window:** Compare their memory complexity per client (`O(1)` vs. `O(N)`) and explain why Token Bucket allows controlled bursts.
+
+Ready to build? Switch to **2. Guided Project** to assemble the **Idempotent Booking Guard & Token-Bucket Rate Limiter**!

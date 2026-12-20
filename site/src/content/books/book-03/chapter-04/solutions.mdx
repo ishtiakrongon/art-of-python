@@ -1,0 +1,188 @@
+---
+title: "Chapter 4 Solutions"
+subtitle: "Annotated reference answers, verified Python 3.14+ code, and REST design trade-offs for all six exercises."
+bookId: "book-03"
+chapterId: "B03-C04"
+chapterNumber: 4
+part: "Part II — REST API Design & Bulletproof Contracts"
+section: "solutions"
+readingTime: "16 min review"
+pythonVersion: "Python 3.14+"
+description: "Worked solutions for Chapter 4: RPC-to-REST mapping, RFC 7396 trace, fixing PUT/204/405 bugs, 415 Content-Type validation, maintenance conflict guards, and ETag/If-Match concurrency."
+---
+
+import Callout from '@/components/Callout.astro';
+
+<Callout kind="engineering-note" title="Contracts live in status codes and headers, not just JSON">
+  Every clean REST fix below reinforces the same discipline: let HTTP methods, status codes (<code>201</code>, <code>204</code>, <code>405</code>, <code>409</code>, <code>412</code>, <code>415</code>), and headers (<code>Location</code>, <code>Allow</code>, <code>ETag</code>) carry protocol meaning so clients never parse English error strings.
+</Callout>
+
+---
+
+### Solution 1 — Refactor Verb-RPC Endpoints Into REST Resources
+
+| Legacy RPC Endpoint | Resource-Oriented REST | Status & Key Headers |
+|---|---|---|
+| `POST /addBook` | `POST /books` | `201 Created`, `Location: /books/{book_id}` |
+| `POST /fetchBookDetails` | `GET /books/{book_id}` | `200 OK` (or `404 Not Found`) |
+| `POST /changeBookTitle` | `PATCH /books/{book_id}` | `200 OK` (`{"title": "..."}`) |
+| `POST /removeBook` | `DELETE /books/{book_id}` | `204 No Content` (empty body) |
+| `POST /checkoutBookToMember` | `POST /books/{book_id}/loans` | `201 Created`, `Location: /books/{book_id}/loans/{loan_id}` (or `409` if already checked out) |
+| `POST /listLoansForBook` | `GET /books/{book_id}/loans` | `200 OK` |
+
+---
+
+### Solution 2 — Trace by Hand: RFC 7396 JSON Merge Patch
+
+Resulting JSON document:
+
+```json
+{
+  "id": "rm-204",
+  "name": "Maple Twin",
+  "nightly_rate_yen": 12000,
+  "tags": ["quiet"],
+  "amenities": {"wifi": true, "balcony": true}
+}
+```
+
+- **`"name"`** (and `"id"`, `"nightly_rate_yen"`, `"amenities.wifi"`): Omitted from the patch, so preserved unchanged.
+- **`"tags"`:** Arrays are replaced atomically in RFC 7396—`["nonsmoking", "garden"]` becomes `["quiet"]`.
+- **`"amenities.kettle"`:** Explicitly set to `null` inside the nested object, so the `"kettle"` key is deleted while `"wifi"` remains `true` and `"balcony"` flips to `true`.
+- **`"notes"`:** Explicitly set to `null`, so the top-level `"notes"` key is deleted.
+
+---
+
+### Solution 3 — Bug Hunt: Fixing `PUT`, `204`, and `405`
+
+The three bugs were:
+1. **`PUT` silently wiped omitted fields:** Using `body.get("name", "")` and `body.get("nightly_rate_yen", 0)` overwrites missing fields with empty defaults. Reject incomplete `PUT` payloads with `400 Bad Request`.
+2. **`204 No Content` returned a JSON body (`{"deleted": True}`):** RFC 9110 forbids a message body on `204`. Also verify `room_id in rooms` (return `404` if missing, or document idempotent `204` explicitly).
+3. **Unsupported HTTP methods returned `404 Not Found`:** The URI exists; the method is wrong! Return `405 Method Not Allowed` with an `Allow: PUT, DELETE` header.
+
+```python title="fixed_rest_handler.py"
+def handle_room_action(
+    rooms: dict[str, dict[str, object]],
+    method: str,
+    room_id: str,
+    payload: dict[str, object] | None,
+) -> tuple[int, dict[str, object] | None, dict[str, str]]:
+    if method == "PUT":
+        body = payload or {}
+        missing = [
+            k for k in ("name", "nightly_rate_yen") if body.get(k) is None
+        ]
+        if missing:
+            return (
+                400,
+                {"error": f"PUT missing required fields: {missing}"},
+                {},
+            )
+        rooms[room_id] = {
+            "id": room_id,
+            "name": body["name"],
+            "nightly_rate_yen": body["nightly_rate_yen"],
+        }
+        return 200, rooms[room_id], {}
+
+    if method == "DELETE":
+        if room_id not in rooms:
+            return 404, {"error": f"Room '{room_id}' not found."}, {}
+        del rooms[room_id]
+        return 204, None, {}
+
+    return 405, {"error": f"Method {method} not allowed."}, {
+        "Allow": "PUT, DELETE"
+    }
+```
+
+---
+
+### Solution 4 — `Content-Type` Guard & `415 Unsupported Media Type`
+
+```python title="media_type_guard.py"
+from typing import Any
+
+
+def check_content_type(
+    method: str, content_type: str, has_body: bool
+) -> tuple[int, dict[str, Any]] | None:
+    if not has_body:
+        return None
+    media_type = content_type.split(";", maxsplit=1)[0].strip().lower()
+    allowed = (
+        {"application/json", "application/merge-patch+json"}
+        if method.upper() == "PATCH"
+        else {"application/json"}
+    )
+    if media_type not in allowed:
+        expected = ", ".join(sorted(allowed))
+        return 415, {
+            "error": (
+                f"Unsupported media type '{media_type}'. "
+                f"Expected one of: {expected}."
+            )
+        }
+    return None
+```
+
+Checking `Content-Type` *before* calling `json.loads` gives callers an unambiguous `415 Unsupported Media Type` instead of a misleading `400 Malformed JSON` when a proxy or form submission sends `text/plain` or `application/x-www-form-urlencoded`.
+
+---
+
+### Solution 5 — Active-Booking Guard for Room Maintenance
+
+Inside `_patch_room` (and `_put_room`), guard status transitions to `"maintenance"` against active bookings:
+
+```python title="maintenance_guard.py"
+def has_active_bookings(bookings: dict[str, Any], room_id: str) -> bool:
+    return any(
+        b.room_id == room_id and b.status in {"confirmed", "checked_in"}
+        for b in bookings.values()
+    )
+
+
+# Inside _patch_room / _put_room right after validating status:
+if status == "maintenance" and has_active_bookings(self._bookings, room_id):
+    return HttpResponse(
+        409,
+        {
+            "error": (
+                f"Room '{room_id}' has active bookings and cannot "
+                "enter maintenance."
+            )
+        },
+    )
+```
+
+Meanwhile, because `_create_booking` already skips `existing.status == "cancelled"`, cancelling a confirmed booking immediately frees `[check_in, check_out)` for new reservations without deleting audit history.
+
+---
+
+### Solution 6 — Optimistic Concurrency With `ETag` & `If-Match`
+
+```python title="etag_concurrency.py"
+import hashlib
+import json
+from typing import Any
+
+
+def compute_etag(representation: dict[str, Any]) -> str:
+    canonical = json.dumps(
+        representation, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    digest = hashlib.sha256(canonical).hexdigest()[:16]
+    return f'"{digest}"'
+
+
+def check_if_match(
+    current_etag: str, if_match_header: str | None
+) -> bool:
+    """Return True if update is allowed; False -> 412 Precondition Failed."""
+    if if_match_header is None or if_match_header.strip() == "*":
+        return True
+    candidates = [tag.strip() for tag in if_match_header.split(",")]
+    return current_etag in candidates
+```
+
+**Trade-off note:** Strong `ETag` + `If-Match` prevents lost updates cleanly with **zero database locks held across HTTP think time**—an essential pattern for web-scale APIs where a user might leave an edit modal open for 10 minutes before clicking Save.

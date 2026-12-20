@@ -1,0 +1,88 @@
+---
+import BookLayout from '@/layouts/BookLayout.astro';
+import Icon from '@/components/Icon.astro';
+import { getBook, groupChaptersByPart } from '@/data/books';
+
+const book = getBook('book-03');
+const grouped = groupChaptersByPart(book.chapters);
+const publishedCount = book.chapters.filter((c) => c.status === 'published').length;
+---
+
+<BookLayout
+  bookId="book-03"
+  title={book.title}
+  subtitle={book.subtitle}
+  description={book.description}
+  readingTime={`${publishedCount} of ${book.chapterCount} Chapters Published`}
+  pythonVersion="Python 3.14+"
+  next={{ label: 'Preface: Seeing Beneath the Framework', href: '/book-03/preface/' }}
+>
+  <p class="lead">
+    Modern backend frameworks make building your first JSON endpoint look effortless—until a
+    production query scans two million rows, a retried checkout double-charges a guest, or an
+    <code>OFFSET</code> query skips records under live traffic. Real backend engineering starts
+    when you <strong>understand the network, HTTP contracts, relational storage, and concurrency
+    beneath the framework</strong>.
+  </p>
+
+  <p>
+    Across <strong>15 comprehensive chapters</strong>, Book III builds every core backend pillar
+    from first principles using clean Python <code>3.14+</code> standard library tools
+    (<code>sqlite3</code>, WSGI, <code>asyncio</code>, <code>hashlib.scrypt</code>,
+    <code>hmac</code>) paired with real PostgreSQL production parity notes—culminating in the
+    multi-module <strong>Hotel Room Operations Backend Service</strong> capstone.
+  </p>
+
+  <div class="not-prose my-7 flex flex-wrap items-center gap-x-6 gap-y-3">
+    <a
+      class="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] bg-inverse px-5 py-2.5 font-display text-[0.9rem] font-bold text-fg-inverse no-underline shadow-(--shadow-sm) transition-opacity duration-(--duration-fast) hover:opacity-90"
+      href="/book-03/preface/"
+    >
+      <span>Start with Book III Preface</span>
+      <Icon name="arrow-right" size={16} />
+    </a>
+    <a
+      class="font-display text-[0.9rem] font-semibold text-fg-muted underline decoration-line-strong decoration-[1.5px] underline-offset-4 transition-colors duration-(--duration-fast) hover:text-violet hover:decoration-violet"
+      href="/book-03/chapter-01/"
+    >
+      Jump straight to Chapter 1
+    </a>
+  </div>
+
+  <h2>Complete Book III Syllabus</h2>
+
+  {[...grouped.entries()].map(([partName, chapters]) => (
+    <section class="not-prose mt-8">
+      <h3 class="mb-3 mt-0 font-display text-[1rem] font-bold text-fg">{partName}</h3>
+      <div class="flex flex-col gap-2">
+        {chapters.map((ch) => {
+          const badge = `Ch ${String(ch.number).padStart(2, '0')}`;
+          return (
+            <a
+              class="group flex items-center justify-between gap-4 rounded-[var(--radius-md)] border border-line bg-surface px-4 py-3 text-fg no-underline transition-colors duration-(--duration-fast) hover:border-violet-border hover:bg-subtle/60"
+              href={`/book-03/${ch.slug}/`}
+            >
+              <div class="flex min-w-0 items-start gap-3.5">
+                <span class="mt-0.5 shrink-0 rounded bg-subtle px-2 py-0.5 font-mono text-[0.74rem] font-semibold tabular-nums text-fg-muted">
+                  {badge}
+                </span>
+                <div class="min-w-0">
+                  <p class="m-0 font-display text-[0.95rem] font-bold leading-snug text-fg group-hover:text-violet">
+                    {ch.title}
+                  </p>
+                  <p class="m-0 mt-0.5 text-[0.84rem] leading-snug text-fg-muted">
+                    <span class="font-semibold text-fg-subtle">Guided Project:</span> {ch.project}
+                  </p>
+                </div>
+              </div>
+              <span class="inline-flex shrink-0 items-center gap-1 font-display text-[0.8rem] font-bold text-violet">
+                <span>Read</span>
+                <Icon name="arrow-right" size={14} class="transition-transform duration-(--duration-fast) motion-safe:group-hover:translate-x-0.5" />
+              </span>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  ))}
+</BookLayout>

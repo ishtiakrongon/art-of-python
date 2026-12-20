@@ -1,0 +1,155 @@
+---
+title: "Chapter 3: WSGI, Routing & Middleware Architecture"
+subtitle: "Demystify PEP 3333 WSGI, wrap raw dictionaries into typed Request/Response abstractions, compile parameterized URL routers, and compose onion middleware pipelines."
+bookId: "book-03"
+chapterId: "B03-C03"
+chapterNumber: 3
+part: "Part I — Modern System Design & Web Networking"
+section: "theory"
+readingTime: "26 min read"
+pythonVersion: "Python 3.14+"
+description: "Learn PEP 3333 WSGI internals, typed Request/Response objects, parameterized URL routing with 404 vs. 405 semantics, onion middleware pipelines, structured JSON logging, and zero-port WSGI testing."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import WsgiRequestBoundary from '@/components/diagrams/b03-c03/WsgiRequestBoundary.astro';
+import OnionMiddlewareStack from '@/components/diagrams/b03-c03/OnionMiddlewareStack.astro';
+
+## 3.1 The Opening Tension: Why Do Python Web Frameworks Even Exist?
+
+In Chapter 2 we parsed raw HTTP/1.1 bytes ourselves. In production, you almost never want your Python business code reading TCP sockets or splitting `\r\n\r\n` by hand—battle-tested web servers like **Gunicorn**, **uWSGI**, and **Waitress** already handle socket pools, timeouts, keep-alive, and worker supervision.
+
+Yet there are dozens of web servers and dozens of Python web frameworks (Django, Flask, FastAPI, Starlette). How can **any** Python server run **any** Python web app without knowing each other's internals?
+
+In 2003, Python solved that `M × N` compatibility problem with **PEP 3333 — the Web Server Gateway Interface (WSGI)** *(and later its async cousin **ASGI**, which we will contrast in Chapter 10)*. Understanding WSGI strips away 100% of the "magic" from Flask, Django, and FastAPI: **a Python web framework is simply an ergonomic wrapper around one tiny callable contract**.
+
+---
+
+## 3.2 PEP 3333 WSGI: One Tiny Callable Contract
+
+Every WSGI application in Python is simply a callable with this exact signature:
+
+`app(environ: dict[str, Any], start_response: Callable[[str, list[tuple[str, str]]], Any]) -> Iterable[bytes]`
+
+Three rules govern the entire interface:
+1. **`environ`:** A plain Python `dict` populated by the server containing CGI-style keys (`REQUEST_METHOD`, `PATH_INFO`, `QUERY_STRING`, `CONTENT_TYPE`, `CONTENT_LENGTH`), request headers prefixed with `HTTP_` (e.g. `X-Request-Id` arrives as `HTTP_X_REQUEST_ID`), and `wsgi.input` (a binary file-like stream for the request body).
+2. **`start_response(status, response_headers)`:** A callback your app invokes **once** before yielding body chunks, passing `"200 OK"` and a list of `(header_name, header_value)` tuples.
+3. **Return value (`Iterable[bytes]`):** Your app returns an iterable of `bytes` chunks—commonly `[body_bytes]`—and **never** raw `str`.
+
+<Figure
+  number="3.1"
+  caption="WSGI separates low-level TCP/HTTP servers from Python business logic behind one callable boundary—and lets TestClient invoke your entire app in memory with zero OS ports."
+>
+  <WsgiRequestBoundary />
+</Figure>
+
+Here is a complete, spec-compliant WSGI application invoked directly in memory with zero sockets:
+
+<CodeFile
+  src="book-03/ch-03/examples/raw_wsgi_app.py"
+  title="raw_wsgi_app.py"
+  mark={[13, 18, 25, 26, 29, 55]}
+/>
+
+Look how immediately testable that boundary is: **zero open ports, zero `localhost:8000` race conditions, zero flaky sleeps**. That is the exact trick Django's `Client`, Flask's `test_client()`, and Starlette's `TestClient` use under the hood!
+
+---
+
+## 3.3 Why Frameworks Wrap WSGI: Typed `Request`, `Response` & Parameterized Routing
+
+Raw WSGI is intentionally minimal—which makes writing 50 endpoints directly against `environ["HTTP_X_REQUEST_ID"]` miserable and error-prone. Every clean web framework builds three layers directly over WSGI:
+
+1. **Typed `Request` & `Response` objects:** Normalize `HTTP_*` headers to lowercase once, parse `QUERY_STRING` with `urllib.parse.parse_qs`, read exact `CONTENT_LENGTH` bytes from `wsgi.input`, and serialize JSON responses with automatic UTF-8 `Content-Length`.
+2. **Parameterized URL Router:** Match templates like `/rooms/{room_id}/bookings/{booking_id}` cleanly by compiling `{param}` segments into anchored named-group regular expressions (`(?P<room_id>[^/]+)`).
+3. **Strict `404` vs. `405` Semantics:** If **no** route template matches `/does-not-exist`, return **`404 Not Found`**. If a template **does** match `/rooms/402` for `GET` but the client sends `DELETE`, return **`405 Method Not Allowed`** with an **`Allow: GET`** header!
+
+<CodeFile
+  src="book-03/ch-03/examples/path_template_matcher.py"
+  title="path_template_matcher.py"
+  mark={[7, 10, 18, 21, 28]}
+/>
+
+Look closely at `re.escape(...)` on line 16: escaping literal path segments ensures a dot in `/api/v1.0/rooms/{id}` matches a literal `.` instead of acting as a regex wildcard!
+
+---
+
+## 3.4 Onion Middleware Architecture & Structured JSON Logging
+
+Cross-cutting backend concerns—**request IDs**, **latency timing**, **structured JSON logs**, **CORS headers**, and **centralized error handling**—do *not* belong copy-pasted inside every route handler.
+
+Instead, backend frameworks model them as an **onion middleware pipeline**: each middleware has signature `(req: Request, call_next: Handler) -> Response`. It runs logic **before** `call_next(req)` (on request ingress), delegates inward toward the router/handler, and runs logic **after** `call_next(req)` returns (on response egress).
+
+<Figure
+  number="3.2"
+  caption="Order matters! Putting ErrorBoundary inside Timing and RequestID ensures that even when a handler crashes with an unexpected 500, the response still gets its X-Request-Id, CORS headers, and structured JSON access log."
+>
+  <OnionMiddlewareStack />
+</Figure>
+
+Notice how cleanly `compose_onion` wraps layers from inside out using `reversed(middlewares)`:
+
+<CodeFile
+  src="book-03/ch-03/examples/onion_middleware_demo.py"
+  title="onion_middleware_demo.py"
+  mark={[12, 16, 20, 32, 34]}
+/>
+
+<Callout kind="under-the-hood" title="WSGI vs. ASGI — Why Knowing WSGI Still Pays Dividends">
+  WSGI is synchronous: each worker thread or process handles one request from start to finish (ideal for classic Gunicorn + PostgreSQL apps and CPU-bound work). <strong>ASGI</strong> (used by Starlette/FastAPI/Uvicorn) keeps the <em>exact same</em> Request/Response, Router, and Onion Middleware concepts—it simply turns <code>app(environ, start_response)</code> into <code>async def app(scope, receive, send)</code> so one event loop can multiplex thousands of concurrent I/O streams and WebSockets (which we build in Chapter 10).
+</Callout>
+
+**Structured JSON logs over unstructured print lines:** Never log `"GET /rooms/402 took 3ms"` as free-form prose in production. Emit one JSON object per request (`{"duration_ms": 1.2, "event": "http_request", "method": "GET", "path": "/rooms/402", "request_id": "req-100", "status": 200}`) so log aggregators (Datadog, Loki, CloudWatch) can filter `status >= 500` or trace every hop of `request_id="req-100"` in milliseconds.
+
+---
+
+## 3.5 Debugging Lab: Shared Default Headers & Swallowed Middleware Crashes
+
+Two subtle middleware bugs have caused real-world security leaks and silent outages in Python backends:
+
+<CodeFile
+  src="book-03/ch-03/examples/errors/middleware_leak_bug.py"
+  title="middleware_leak_bug.py (Intentional Bug)"
+  mark={[13, 26, 33, 36]}
+/>
+
+Running `trigger_bug()` immediately exposes cross-user data leakage caused by Python's mutable default argument trap:
+
+```text frame="terminal"
+AssertionError: Header leak bug! Bob received Alice's header:
+  {'X-User-Token': 'secret-alice-token'}
+```
+
+<Callout kind="debugging" title="Two Ironclad Framework Rules">
+  <ol>
+    <li><strong>Never use mutable default dicts on <code>Response</code>:</strong> Always use <code>field(default_factory=dict)</code> (or <code>headers: dict[str, str] | None = None</code>) so every response owns a fresh dictionary.</li>
+    <li><strong>Never swallow crashes into <code>200 OK</code>:</strong> An error boundary must convert unexpected exceptions into a genuine <strong><code>500 Internal Server Error</code></strong> JSON payload (with the <code>request_id</code> for log correlation, and <em>zero</em> raw tracebacks or DB passwords leaked to clients!).</li>
+  </ol>
+</Callout>
+
+---
+
+## 3.6 Engineering Judgment: When NOT to Put Logic in Middleware
+
+<Callout kind="engineering-note" title="Keep Middleware Global & Thin — Never Hide Business Rules Inside It">
+  <ul>
+    <li><strong>Good middleware:</strong> Request ID propagation, latency timing, structured JSON access logs, CORS, centralized error boundaries, and global security headers—concerns that genuinely apply to <em>every</em> route.</li>
+    <li><strong>Bad middleware:</strong> Fetching database rows for one specific endpoint, parsing domain-specific JSON bodies, or adding <code>if req.path == "/checkout":</code> branches inside global middleware.</li>
+    <li><strong>Rule of thumb:</strong> If a behavior applies to fewer than ~80% of your routes, make it an explicit dependency or helper called by those routes—not invisible global middleware.</li>
+  </ul>
+</Callout>
+
+---
+
+## 3.7 Chapter Summary & Mastery Check
+
+Verify you can answer these five questions clearly before starting the Guided Project:
+
+1. **PEP 3333 Contract:** What are the two arguments passed to every WSGI application, and what exact type must the application return?
+2. **Header Normalization:** How does WSGI pass an incoming `X-Request-Id: abc` HTTP header inside `environ`, and how do we convert it back to lowercase `"x-request-id"`?
+3. **`404` vs. `405`:** If `/rooms/{room_id}` is registered for `GET` and `PUT`, what status code and extra header must the router return for `DELETE /rooms/402`?
+4. **Onion Ordering:** Why must `ErrorBoundary` sit *inside* `RequestID` and `Timing/Logging` rather than outside them?
+5. **In-Process Testing:** Why can `TestClient` test our entire WSGI app end-to-end without binding any TCP port?
+
+Ready to build? Switch to **2. Guided Project** to engineer **`miniweb`**, our own zero-dependency typed WSGI micro-framework!

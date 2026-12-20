@@ -1,0 +1,158 @@
+---
+title: "Chapter 10: B-Tree Indexing, Query Plans & Performance Tuning"
+subtitle: "Understand how balanced B-tree pages turn O(n) table scans into O(log n) seeks, master composite leftmost-prefix ordering, design covering and partial indexes, and prove every gain with EXPLAIN QUERY PLAN."
+bookId: "book-03"
+chapterId: "B03-C10"
+chapterNumber: 10
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "theory"
+readingTime: "24 min read"
+pythonVersion: "Python 3.14+"
+description: "Master B-tree indexing and query plan tuning in SQLite and PostgreSQL: O(log n) seeks vs O(n) scans, composite leftmost-prefix rules, covering and partial indexes, sargability, and EXPLAIN QUERY PLAN."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import BTreePageLookup from '@/components/diagrams/b03-c10/BTreePageLookup.astro';
+import CompositeLeftmostPrefix from '@/components/diagrams/b03-c10/CompositeLeftmostPrefix.astro';
+
+## 10.1 The Opening Tension: Fast in Development, Melting in Production
+
+You just eliminated every N+1 query in Chapter 9—your hotel arrivals screen now fires **1 single SQL query** (`SELECT room_id, nightly_rate_yen FROM bookings WHERE status = 'CONFIRMED' AND check_in_date >= '2026-09-01'`). On your laptop with 50 sample rows, it responds in `0.2ms`.
+
+Six months later, the hotel chain has accumulated 20 million historical bookings. Suddenly that exact same single query stalls the front desk for **4.8 seconds** and pegs database CPU at 100%!
+
+Why? Because **1 SQL query is only fast if the storage engine doesn't have to read all 20 million rows to answer it!** Without an index, the database performs a **Full Table Scan (`O(n)`)**, loading every 4KB/8KB disk page of the `bookings` table into RAM and testing `status` and `check_in_date` on row after row.
+
+This chapter teaches you to stop guessing about database performance and start **reading query execution plans like a database engineer**.
+
+---
+
+## 10.2 How Balanced B-Tree Indexes Achieve `O(log n)` Page Reads
+
+A relational **B-tree index** (technically a B+tree) is a sorted, shallow, disk-friendly search tree stored alongside your table:
+- **High branching factor:** Each 4KB (SQLite) or 8KB (PostgreSQL) index page holds hundreds of sorted divider keys and child page pointers.
+- **Tiny height:** With 200 keys per page, a **3-level** B-tree indexes `200³ = 8,000,000` rows! Finding `BK-00750` touches only **3 pages** (Root → Branch → Leaf) instead of scanning tens of thousands of table pages.
+- **Doubly-linked leaf pages:** Because leaf entries stay sorted left-to-right, once the B-tree seeks to the first matching key (`check_in_date >= '2026-09-01'`), it simply glides across adjacent leaf pages without climbing back up the tree.
+
+Watch the exact query-plan progression in SQLite using **`EXPLAIN QUERY PLAN`**:
+
+<CodeFile
+  src="book-03/ch-10/examples/explain_plan_basics.py"
+  title="explain_plan_basics.py"
+  mark={[11, 35, 40, 46]}
+/>
+
+Look closely at the three distinct plan shapes returned by `EXPLAIN QUERY PLAN`:
+1. **`SCAN bookings`** — Full table scan (`O(n)`). Every row in `bookings` is visited.
+2. **`SEARCH bookings USING INDEX idx_bookings_code (booking_code=?)`** — `O(log n)` B-tree lookup to find the row's `rowid`, followed by a jump to the main table page to read `room_id` and `nightly_rate_yen`.
+3. **`SEARCH bookings USING COVERING INDEX idx_bookings_code_cover (booking_code=?)`** — **Zero table-page reads!** Because every column required by `WHERE` and `SELECT` already lives inside the index leaf page, SQLite answers the query directly from the index!
+
+<Figure
+  number="10.1"
+  caption="A B-tree index locates a key in 3 page hops (Root → Branch → Leaf) in O(log n) time, whereas an unindexed Full Table Scan reads every page sequentially in O(n)."
+>
+  <BTreePageLookup />
+</Figure>
+
+---
+
+## 10.3 Composite Indexes & the Leftmost-Prefix Rule
+
+Single-column indexes rarely suffice for real operational filters like `WHERE status = ? AND check_in_date >= ?`. A **composite (multi-column) index** on `(status, check_in_date)` sorts entries **first by `status`, and then by `check_in_date` inside each status group**—exactly like a phonebook sorted by `(last_name, first_name)`.
+
+That physical sort order dictates the **Leftmost-Prefix Rule**:
+- `WHERE status = 'CONFIRMED'` → **HIT!** (`status` is column 1.)
+- `WHERE status = 'CONFIRMED' AND check_in_date >= '2026-09-01'` → **FULL HIT!** (`status` pins the exact slice, then `check_in_date >=` glides cleanly forward inside that slice!)
+- `WHERE check_in_date >= '2026-09-01'` (omitting `status`) → **MISS!** Dates are scattered across `'CANCELLED'`, `'CHECKED_OUT'`, and `'CONFIRMED'`, forcing a full scan!
+
+**The Equality-First, Range-Second Rule:** Always place **equality (`=`) columns BEFORE range (`>`, `>=`, `BETWEEN`) columns** in a composite index! If you reversed the index to `(check_in_date, status)`, a range predicate `check_in_date >= '2026-09-01'` stops the B-tree from seeking on `status` cleanly because `status` values are interleaved across every date.
+
+<Figure
+  number="10.2"
+  caption="Like a phonebook sorted by (last_name, first_name), composite index (status, check_in_date) accelerates queries starting from its leftmost column and misses queries that skip it."
+>
+  <CompositeLeftmostPrefix />
+</Figure>
+
+---
+
+## 10.4 Partial Indexes, Unique Indexes & Expression Indexes
+
+Not every index needs to copy 100% of a table's rows:
+- **Unique Index (`UNIQUE`):** Enforces a business invariant (like unique `booking_code`) *and* accelerates exact lookups at the same time—never create a duplicate non-unique index on a column that is already `UNIQUE`!
+- **Partial Index (`WHERE status = 'CONFIRMED'`):** When 90% of your `bookings` table is archived `CHECKED_OUT` history, indexing only `WHERE status = 'CONFIRMED'` shrinks index size by **10×**, keeps the entire hot B-tree resident in RAM, and adds **zero index-maintenance write cost** when inserting or updating historical rows!
+- **Expression Index (`ON guests (LOWER(email))`):** Lets queries filtering `WHERE LOWER(email) = ?` use an `O(log n)` B-tree seek instead of scanning every guest row!
+
+<CodeFile
+  src="book-03/ch-10/examples/partial_and_covering_index.py"
+  title="partial_and_covering_index.py"
+  mark={[29, 32, 41, 51]}
+/>
+
+<Callout kind="under-the-hood" title="ANALYZE Statistics, Skip-Scan & PostgreSQL Production Parity">
+  <p>Running <code>ANALYZE</code> populates SQLite's internal <code>sqlite_stat1</code> cardinality table so the planner knows how selective each column is. On a low-cardinality leading column (like 3-value <code>status</code>), SQLite <code>3.50+</code> can sometimes salvage a missing leftmost column via a <strong>skip-scan</strong> (<code>ANY(status) AND check_in_date&gt;?</code>)—yet on high-cardinality leading columns (like <code>guest_id</code>) or non-covering queries, skipping the leftmost column still collapses to a full table scan!</p>
+  <p><strong>PostgreSQL Production Parity:</strong></p>
+  <ul>
+    <li>SQLite's <code>EXPLAIN QUERY PLAN</code> maps directly to PostgreSQL's <strong><code>EXPLAIN (ANALYZE, BUFFERS)</code></strong>: look for <code>Seq Scan</code> (= SQLite <code>SCAN</code>), <code>Index Scan</code> (= <code>SEARCH USING INDEX</code>), and <code>Index Only Scan</code> (= <code>USING COVERING INDEX</code>).</li>
+    <li>PostgreSQL supports covering indexes via dedicated payload syntax: <code>CREATE INDEX idx_cover ON bookings (status, check_in_date) INCLUDE (room_id, nightly_rate_yen);</code> — keeping non-key columns strictly in leaf pages without bloating branch nodes!</li>
+    <li>In live production PostgreSQL, always build indexes with <strong><code>CREATE INDEX CONCURRENTLY</code></strong> so you never block table writes while the B-tree builds!</li>
+  </ul>
+</Callout>
+
+---
+
+## 10.5 Debugging Lab: Two Ways Developers Accidentally Defeat Their Own Indexes
+
+Even when an index exists right on the table, two subtle SQL habits silently force the database back to a full table **`SCAN`**:
+1. **Non-sargable function wrapping:** Writing `WHERE LOWER(email) = ?` when the index is on raw `(email)` prevents the B-tree from seeking—the engine must read every row and compute `LOWER(email)` row by row!
+2. **Skipping the leftmost prefix:** Filtering only `WHERE check_in_date >= ?` against composite index `(status, check_in_date)`.
+
+Watch `index_defeat_bug.py` prove both defeats via `EXPLAIN QUERY PLAN`:
+
+<CodeFile
+  src="book-03/ch-10/examples/errors/index_defeat_bug.py"
+  title="index_defeat_bug.py (Intentional Bugs)"
+  mark={[34, 41, 47, 51]}
+/>
+
+Running `trigger_bug()` prints the exact defeated query plans:
+
+```text frame="terminal"
+AssertionError: Both indexes were defeated! LOWER(email) plan='SCAN guests'; prefix-miss plan='SCAN bookings'
+```
+
+<Callout kind="debugging" title="How to Keep Queries Sargable (Search-Argument-Able)">
+  <ul>
+    <li><strong>Never wrap an indexed column in a function or arithmetic</strong> inside <code>WHERE</code>: instead of <code>WHERE strftime('%Y', check_in_date) = '2026'</code>, write a sargable range <code>WHERE check_in_date &gt;= '2026-01-01' AND check_in_date &lt; '2027-01-01'</code>!</li>
+    <li><strong>Match expression indexes verbatim:</strong> If you genuinely need case-insensitive search without canonical lowercase storage, define <code>CREATE INDEX idx_guests_email_lower ON guests (LOWER(email))</code> so the exact expression is pre-indexed.</li>
+  </ul>
+</Callout>
+
+---
+
+## 10.6 Engineering Judgment: When NOT to Add an Index (Write Amplification)
+
+<Callout kind="engineering-note" title="Every Index Is a Tax on Every INSERT, UPDATE, and DELETE">
+  <p>Indexes are <strong>not free</strong>! If your <code>bookings</code> table carries 12 redundant indexes, every single <code>INSERT</code> must update 1 table B-tree + 12 index B-trees, splitting pages, multiplying WAL write volume (<strong>write amplification</strong>), and evicting hot pages from RAM.</p>
+  <ul>
+    <li><strong>Skip indexes</strong> on tiny lookup tables (&lt; 200 rows—a single 4KB page scan beats any B-tree traversal!).</li>
+    <li><strong>Skip standalone low-selectivity indexes</strong> like <code>ON bookings (status)</code> alone when 75% of rows share the same value (<code>CHECKED_OUT</code>)—use a <strong>partial index</strong> (<code>WHERE status = 'CONFIRMED'</code>) or a targeted composite index instead.</li>
+    <li><strong>Delete redundant prefixes:</strong> If you already have an index on <code>(status, check_in_date)</code>, a separate index on <code>(status)</code> alone is 100% redundant dead weight!</li>
+  </ul>
+</Callout>
+
+---
+
+## 10.7 Chapter Summary & Mastery Check
+
+Check yourself before building the Index Tuning Lab:
+
+1. **`SCAN` vs. `SEARCH`:** What is the algorithmic complexity difference between `SCAN bookings` and `SEARCH bookings USING INDEX ...`, and why can even `SCAN ... USING COVERING INDEX` still be `O(n)`?
+2. **Equality Before Range:** Why should you index `(status, check_in_date)` instead of `(check_in_date, status)` for `WHERE status = 'CONFIRMED' AND check_in_date >= '2026-09-01'`?
+3. **Covering Index Advantage:** Why is `SEARCH ... USING COVERING INDEX` (PostgreSQL `Index Only Scan`) faster than a regular `USING INDEX` lookup?
+4. **Partial Index Sweet Spot:** Why is `CREATE INDEX ... ON bookings (room_id, check_in_date) WHERE status = 'CONFIRMED'` dramatically smaller and cheaper to maintain than indexing all rows?
+5. **Sargability Fix:** Rewrite `WHERE nightly_rate_yen * 2 > 40000` so a B-tree index on `nightly_rate_yen` can actually be used!
+
+Ready to test query plans automatically? Switch to **2. Guided Project** to build the **Index Tuning Lab & Automated Query Plan Verifier**!

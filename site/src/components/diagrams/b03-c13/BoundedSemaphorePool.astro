@@ -1,0 +1,68 @@
+---
+---
+<svg viewBox="0 0 860 284" width="860" height="284" role="img" aria-labelledby="b03-c13-f2-title b03-c13-f2-desc">
+  <title id="b03-c13-f2-title">Bounded Async Pipeline with TaskGroup, Semaphore, Timeout, and to_thread</title>
+  <desc id="b03-c13-f2-desc">Shows asyncio.TaskGroup spawning partner tasks that pass through an asyncio.Semaphore(2) backpressure gate, execute inside per-partner asyncio.timeout deadlines with error isolation, and persist valid quotes off the event loop via asyncio.to_thread.</desc>
+  <defs>
+    <marker id="b03-c13-f2-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="b03-c13-f2-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-emerald)" />
+    </marker>
+  </defs>
+
+  <!-- Stage 1: TaskGroup -->
+  <rect x="14" y="40" width="168" height="176" rx="12" fill="var(--svg-card)" stroke="var(--svg-accent)" stroke-width="1.6" />
+  <text x="98" y="64" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-accent)">asyncio.TaskGroup</text>
+  <text x="98" y="84" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Structured concurrency</text>
+  <rect x="28" y="98" width="140" height="24" rx="5" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.2" />
+  <text x="98" y="114" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">KyotoDirect</text>
+  <rect x="28" y="128" width="140" height="24" rx="5" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.2" />
+  <text x="98" y="144" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">KansaiStay</text>
+  <rect x="28" y="158" width="140" height="24" rx="5" fill="var(--svg-card-alt)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="98" y="174" text-anchor="middle" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-muted)">+3 waiting tasks</text>
+  <text x="98" y="204" text-anchor="middle" font-family="var(--font-body)" font-size="9.4" fill="var(--svg-muted)">No orphaned tasks</text>
+
+  <line x1="182" y1="128" x2="216" y2="128" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c13-f2-arr)" />
+
+  <!-- Stage 2: Semaphore Gate -->
+  <rect x="224" y="48" width="174" height="160" rx="12" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.8" />
+  <text x="311" y="74" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-amber)">Backpressure Gate</text>
+  <text x="311" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="10.2" font-weight="700" fill="var(--svg-ink)">Semaphore(2)</text>
+  <rect x="242" y="112" width="138" height="26" rx="6" fill="var(--svg-bg)" stroke="var(--svg-amber)" stroke-width="1.2" />
+  <text x="311" y="129" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">Slot 1: IN FLIGHT</text>
+  <rect x="242" y="144" width="138" height="26" rx="6" fill="var(--svg-bg)" stroke="var(--svg-amber)" stroke-width="1.2" />
+  <text x="311" y="161" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-ink)">Slot 2: IN FLIGHT</text>
+  <text x="311" y="194" text-anchor="middle" font-family="var(--font-body)" font-size="9.4" fill="var(--svg-muted)">Caps peak sockets</text>
+
+  <line x1="398" y1="128" x2="432" y2="128" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#b03-c13-f2-arr)" />
+
+  <!-- Stage 3: Per-Partner Timeout & Isolation -->
+  <rect x="440" y="40" width="202" height="176" rx="12" fill="var(--svg-violet-soft)" stroke="var(--svg-violet)" stroke-width="1.6" />
+  <text x="541" y="64" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-violet)">asyncio.timeout(40ms)</text>
+  <text x="541" y="84" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Per-partner fault isolation</text>
+
+  <rect x="456" y="98" width="170" height="28" rx="6" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.2" />
+  <text x="541" y="116" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" font-weight="700" fill="var(--svg-emerald)">OK → PartnerOutcome</text>
+
+  <rect x="456" y="132" width="170" height="28" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2" />
+  <text x="541" y="150" text-anchor="middle" font-family="var(--font-mono)" font-size="9.6" fill="var(--svg-rose)">TimeoutError → TIMEOUT</text>
+
+  <rect x="456" y="166" width="170" height="28" rx="6" fill="var(--svg-card)" stroke="var(--svg-border)" stroke-width="1.2" />
+  <text x="541" y="184" text-anchor="middle" font-family="var(--font-mono)" font-size="9.4" fill="var(--svg-muted)">CancelledError → re-raise!</text>
+
+  <line x1="642" y1="128" x2="674" y2="128" stroke="var(--svg-emerald)" stroke-width="2" marker-end="url(#b03-c13-f2-em)" />
+
+  <!-- Stage 4: Thread Offload -->
+  <rect x="682" y="56" width="164" height="144" rx="12" fill="var(--svg-emerald-soft)" stroke="var(--svg-emerald)" stroke-width="1.8" />
+  <text x="764" y="82" text-anchor="middle" font-family="var(--font-display)" font-size="11.2" font-weight="800" fill="var(--svg-emerald)">asyncio.to_thread</text>
+  <text x="764" y="106" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" fill="var(--svg-ink)">sqlite3 sync insert</text>
+  <text x="764" y="128" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Runs in worker thread</text>
+  <text x="764" y="148" text-anchor="middle" font-family="var(--font-body)" font-size="9.6" fill="var(--svg-muted)">Event loop stays free</text>
+  <text x="764" y="180" text-anchor="middle" font-family="var(--font-mono)" font-size="9.8" font-weight="700" fill="var(--svg-emerald)">AggregationReport</text>
+
+  <text x="430" y="256" text-anchor="middle" font-family="var(--font-body)" font-size="11" font-weight="600" fill="var(--svg-muted)">
+    Bounded concurrency protects downstream partners from overload while per-call timeouts bound tail latency.
+  </text>
+</svg>

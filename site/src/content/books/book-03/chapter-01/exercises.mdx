@@ -1,0 +1,149 @@
+---
+title: "Chapter 1 Exercises"
+subtitle: "Six systems-engineering exercises spanning request hop budgets, tail-latency math, stateless worker bugs, back-of-the-envelope capacity sizing, and SLA fan-out bounds."
+bookId: "book-03"
+chapterId: "B03-C01"
+chapterNumber: 1
+part: "Part I — Modern System Design & Web Networking"
+section: "exercises"
+readingTime: "35–50 min practice"
+pythonVersion: "Python 3.14+"
+description: "Practice calculating cold vs. warm hop budgets, diagnosing stateful load-balancer bugs, computing exact SLA fan-out limits, and estimating storage and QPS."
+---
+
+import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Hint from '@/components/Hint.astro';
+import Callout from '@/components/Callout.astro';
+
+Attempt every exercise locally in VS Code **before** opening the Solutions tab.
+
+---
+
+### Exercise 1 — Hand Calculation: Back-of-the-Envelope Sizing <DifficultyBadge level="easy" />
+
+A regional parcel-tracking API serves **864,000 daily active users**, each issuing **25 requests per day**. Exactly **20%** of requests write a **1,024-byte** tracking event, and the average API response payload is **2,000 bytes**. Assume a **4x peak traffic multiplier**.
+
+Compute by hand (then verify in Python):
+1. **Average QPS** and **Peak QPS**.
+2. **Annual raw write storage** in **GiB** (`1 GiB = 1024^3 bytes`, `365 days/year`).
+3. **Peak egress bandwidth** in **Mbps** (`1 Mbps = 1,000,000 bits/sec`).
+
+<Hint label="Hint — Notice the friendly DAU number">
+  <code>864,000 / 86,400 = 10</code>! That simplifies average QPS to <code>10 * 25 = 250 req/s</code> immediately without a calculator.
+</Hint>
+
+---
+
+### Exercise 2 — Conceptual Check: Failure Domains & Stateless Workers <DifficultyBadge level="easy" />
+
+Answer each question concisely in 2–3 sentences:
+
+1. Why does terminating TLS at a reverse proxy and reusing internal keep-alive connections dramatically cut p50 latency for repeat API calls?
+2. Why is storing user shopping carts or login tokens in a Python module-level `dict` dangerous even if you *only* run one server today?
+3. Explain why a modular monolith with **1 PostgreSQL query** often beats a 10-service microservice architecture on **both** p50 and p99 latency.
+
+<Hint label="Hint — Think about restarts and network hops">
+  What happens to an in-memory <code>dict</code> during a routine zero-downtime deployment or worker crash? And how fast is a Python function call compared to a datacenter RPC?
+</Hint>
+
+---
+
+### Exercise 3 — Bug Hunt: Broken Session Store & Wrong Percentile <DifficultyBadge level="medium" />
+
+Spot **both bugs** in the snippet below and fix them:
+
+```python title="buggy_backend_metrics.py"
+class NodeCacheSessionStore:
+    # BUG 1: Shared class attribute vs per-node memory or stateless external store
+    def __init__(self) -> None:
+        self._tokens: dict[str, str] = {}
+
+    def issue(self, token: str, user: str) -> None:
+        self._tokens[token] = user
+
+    def resolve(self, token: str) -> str | None:
+        return self._tokens.get(token)
+
+
+def buggy_p99(samples: list[float]) -> float:
+    # BUG 2: What happens when samples is unsorted or has 100 items?
+    idx = int(0.99 * len(samples))
+    return samples[idx]
+```
+
+Explain:
+1. How to refactor `SessionService` so multiple API worker instances share state cleanly via a `SessionStore` `Protocol` (backed by a shared store instead of per-worker dicts).
+2. What two defects exist in `buggy_p99` (consider both unsorted inputs and index bounds on 1-item or 100-item lists) and how nearest-rank indexing fixes both.
+
+<Hint label="Hint 1 — Check list ordering and 0-based indexing">
+  If <code>samples</code> has 100 items sorted ascending, <code>int(0.99 * 100) == 99</code> returns the 100th element (the maximum / p100!), and if <code>samples</code> is unsorted it returns an arbitrary element!
+</Hint>
+
+<Hint label="Hint 2 — Dependency injection for shared state">
+  Inject a single shared <code>SessionStore</code> object (representing Redis/PostgreSQL) into every worker's constructor instead of instantiating <code>self._tokens = &#123;&#125;</code> inside each worker.
+</Hint>
+
+---
+
+### Exercise 4 — Implementation: Disk Provisioning With Replication & Indexes <DifficultyBadge level="medium" />
+
+Raw row bytes are never the real disk bill in production PostgreSQL. Write a typed function:
+
+```python
+def provision_storage_gib(
+    raw_yearly_gib: float,
+    years: int,
+    *,
+    index_and_wal_factor: float = 2.5,
+    replica_count: int = 2,
+    headroom_ratio: float = 0.25,
+) -> float: ...
+```
+
+Requirements:
+- Validate `raw_yearly_gib >= 0`, `years >= 1`, `index_and_wal_factor >= 1.0`, `replica_count >= 1`, and `0.0 <= headroom_ratio < 1.0` (raise `ValueError` otherwise).
+- Compute `total_data = raw_yearly_gib * years * index_and_wal_factor * replica_count`.
+- Apply headroom so disk stays below `(1 - headroom_ratio)` full: `provisioned = total_data / (1.0 - headroom_ratio)`, rounded to 2 decimal places.
+- Verify with `pytest` that `100.0 GiB/yr` over `3 years` with defaults yields `2000.0 GiB`.
+
+<Hint label="Hint — Check the headroom denominator">
+  Keeping disk usage at or below <code>75%</code> (<code>25%</code> headroom) means dividing by <code>1.0 - 0.25 = 0.75</code>, not multiplying by <code>1.25</code>!
+</Hint>
+
+---
+
+### Exercise 5 — Implementation: Exact Maximum Safe Fan-Out (`max_safe_fanout`) <DifficultyBadge level="hard" />
+
+Given a downstream service whose single-call tail probability is `p` (e.g. `0.01`) and an endpoint SLA allowing at most `max_tail_prob` (e.g. `0.05`) slow requests, solve `1 - (1 - p)^k <= max_tail_prob` for the **largest safe integer `k`**!
+
+Write a typed function `max_safe_fanout(single_tail_prob: float, max_allowed_tail_prob: float) -> int` that:
+- Validates `0.0 < single_tail_prob < 1.0` and `0.0 < max_allowed_tail_prob < 1.0` (raise `ValueError` otherwise).
+- Returns `0` if `single_tail_prob > max_allowed_tail_prob` (even 1 call breaches the SLA!).
+- Uses `math.log` and `math.floor` to return the exact largest integer `k >= 1` such that `1 - (1 - p)^k <= max_allowed_tail_prob`.
+- Verify with `pytest` that for `p = 0.01` and `max_allowed_tail_prob = 0.05`, the result is **`5`** (`k=5 -> 4.90% <= 5%`, while `k=6 -> 5.85% > 5%`).
+
+<Hint label="Hint — Rearrange the inequality with logarithms">
+  From <code>(1 - p)^k &gt;= 1 - max_tail</code>, take natural logs of both sides. Remember <code>ln(1 - p)</code> is <strong>negative</strong>, so dividing by it flips the inequality direction to <code>k &lt;= ln(1 - max_tail) / ln(1 - p)</code>!
+</Hint>
+
+---
+
+### Exercise 6 — Hard Architecture Challenge: Parallel vs. Sequential Hop Evaluator <DifficultyBadge level="hard" />
+
+Real endpoints often execute some hops **sequentially** (Auth → Validate → DB) and other independent hops **in parallel** (`asyncio.gather` fetching Profile + Preferences + Loyalty simultaneously).
+
+Design frozen dataclasses `SerialStage(hops: tuple[LatencyHop, ...])` and `ParallelStage(hops: tuple[LatencyHop, ...])`, and write `evaluate_pipeline_ms(stages: list[SerialStage | ParallelStage], *, warm: bool) -> float` that:
+1. Sums `p50_ms` across all active hops in a `SerialStage` (skipping `cold_only` hops when `warm=True`).
+2. Takes the **`max(...)`** `p50_ms` across active hops in a `ParallelStage` (since parallel work waits for the slowest branch, or `0.0` if no active hops remain).
+3. Sums stage totals across the full pipeline.
+4. Prove with `pytest` that running three `6 ms`, `11 ms`, and `8 ms` RPCs in a `ParallelStage` cuts stage latency from `25.0 ms` down to `11.0 ms`!
+
+<Hint label="Hint — Use structural pattern matching">
+  Python 3.14 <code>match stage:</code> cleanly dispatches <code>case SerialStage(hops):</code> vs <code>case ParallelStage(hops):</code> with full Pyright exhaustiveness!
+</Hint>
+
+---
+
+<Callout kind="checkpoint" title="Done Attempting? Compare Your Reasoning">
+  When you have worked through all six exercises locally, open <a href="/book-03/chapter-01/solutions/"><strong>4. Solutions</strong></a> to compare your calculations, formulas, and architecture code.
+</Callout>

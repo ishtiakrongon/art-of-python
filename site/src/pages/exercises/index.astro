@@ -7,9 +7,10 @@ import { getBook } from '@/data/books';
 
 const book1 = getBook('book-01');
 const book2 = getBook('book-02');
+const book3 = getBook('book-03');
 
 interface ExerciseCard {
-  track: 'fundamentals-101' | 'book-01' | 'book-02';
+  track: 'fundamentals-101' | 'book-01' | 'book-02' | 'book-03';
   trackLabel: string;
   code: string;
   title: string;
@@ -66,12 +67,25 @@ const cards: ExerciseCard[] = [
       exercisesHref: `/book-02/${c.slug}/exercises/`,
       solutionsHref: `/book-02/${c.slug}/solutions/`,
     })),
+  ...book3.chapters
+    .filter((c) => c.status === 'published')
+    .map((c) => ({
+      track: 'book-03' as const,
+      trackLabel: 'Book III · Backend Fundamentals',
+      code: c.id,
+      title: `Chapter ${c.number}: ${c.title}`,
+      summary: `6 tiered exercises (2 Easy, 2 Medium, 2 Hard) tied to "${c.project}".`,
+      searchText: `${c.id} chapter ${c.number} ${c.title} ${c.project} book 3 backend rest api sql database`.toLowerCase(),
+      difficulties: ['easy', 'medium', 'hard'] as ('easy' | 'medium' | 'hard')[],
+      exercisesHref: `/book-03/${c.slug}/exercises/`,
+      solutionsHref: `/book-03/${c.slug}/solutions/`,
+    })),
 ];
 ---
 
 <BaseLayout
   title="Exercises Hub"
-  description="Browse all Python 3.14+ practice exercises across Fundamentals 101, Book I, and Book II, filterable by track, difficulty, and topic."
+  description="Browse all Python 3.14+ practice exercises across Fundamentals 101, Book I, Book II, and Book III, filterable by track, difficulty, and topic."
 >
   <main id="main-content" class="mx-auto w-full max-w-[1200px] flex-1 px-4 py-9 sm:px-6 md:py-11" data-pagefind-body>
     <header class="mb-7 border-b border-line-subtle pb-6">
@@ -150,11 +164,20 @@ const cards: ExerciseCard[] = [
             data-value="book-02"
             aria-pressed="false"
           >
-            Book II: Design &amp; Algorithms ({book2.chapters.length})
+            Book II: Design ({book2.chapters.length})
+          </button>
+          <button
+            type="button"
+            class="filter-pill min-h-[36px] cursor-pointer rounded-full border border-line bg-canvas px-3 py-1 font-display text-[0.8rem] font-semibold tabular-nums text-fg-muted transition-colors duration-(--duration-fast) hover:border-line-strong hover:text-fg aria-pressed:border-violet-border aria-pressed:bg-violet-subtle aria-pressed:text-violet"
+            data-filter="track"
+            data-value="book-03"
+            aria-pressed="false"
+          >
+            Book III: Backend ({book3.chapters.length})
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by difficulty">
+        <div class="flex shrink-0 flex-wrap items-center gap-1.5" role="group" aria-label="Filter by difficulty">
           <span class="me-1 font-display text-[0.78rem] font-bold text-fg-subtle">Difficulty</span>
           <button
             type="button"
@@ -279,7 +302,7 @@ const cards: ExerciseCard[] = [
 
   <script is:inline>
     (() => {
-      const VALID_TRACKS = new Set(['all', 'fundamentals-101', 'book-01', 'book-02']);
+      const VALID_TRACKS = new Set(['all', 'fundamentals-101', 'book-01', 'book-02', 'book-03']);
       const VALID_DIFFS = new Set(['all', 'easy', 'medium', 'hard']);
 
       const params = new URLSearchParams(window.location.search);

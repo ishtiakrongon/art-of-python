@@ -1,0 +1,165 @@
+---
+title: "Chapter 12 Project: scrypt Credential Store, Signed Tokens & RBAC Matrix"
+subtitle: "Build a zero-dependency security subsystem combining salted scrypt password hashing, HMAC-SHA256 bearer tokens with revocation, and object-level RBAC authorization."
+bookId: "book-03"
+chapterId: "B03-C12"
+chapterNumber: 12
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "project"
+readingTime: "25 min build"
+pythonVersion: "Python 3.14+"
+description: "Step-by-step guided project: implement PasswordHasher with hashlib.scrypt, SignedTokenService with HMAC-SHA256 and jti revocation, AuthorizationPolicy preventing IDOR, and AuthGateway."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+
+## Project Brief & Requirements
+
+You are building **`auth_security.py`**, the standalone authentication and authorization subsystem that will later power our Chapter 15 capstone backend. It uses only the Python `3.14+` standard library (`hashlib`, `hmac`, `secrets`, `base64`, `json`).
+
+### Functional & Security Requirements
+
+| ID | Requirement |
+|---|---|
+| **R1** | Hash passwords via `hashlib.scrypt` (`n=16384, r=8, p=1, dklen=32`) with a fresh 16-byte `secrets.token_bytes(16)` salt per account, rejecting passwords shorter than 8 characters, and verify with `hmac.compare_digest`. |
+| **R2** | Store credentials in `CredentialStore` keyed by normalized lowercase email, returning a generic `AuthenticationError` on bad email *or* wrong password (preventing account enumeration). |
+| **R3** | Implement `SignedTokenService` issuing Base64url `header.payload.signature` tokens signed with HMAC-SHA256, enforcing `alg == "HS256"`, injectable clock expiration (`clock() >= exp`), and `jti` revocation denylisting. |
+| **R4** | Define `Role` (`guest`, `staff`, `admin`) and `Action` (`booking:read`, `booking:cancel`, `booking:list_all`, `booking:purge`) `StrEnum`s plus `AuthorizationPolicy` enforcing both RBAC capabilities and guest resource ownership (`resource.owner_id == claims.subject`). |
+| **R5** | Expose `AuthGateway` coordinating `login`, `logout`, and `authorize_request` with deterministic `pytest` tests verifying positive and negative (tamper, expired, revoked, IDOR) paths. |
+
+### Local Workspace Setup (Windows PowerShell)
+
+```powershell title="PowerShell"
+mkdir D:\python-practice\b03_ch12_auth
+cd D:\python-practice\b03_ch12_auth
+```
+
+Create two files inside `b03_ch12_auth/`:
+
+```text frame="none"
+b03_ch12_auth/
+  auth_security.py        # Evolving implementation (Milestones 1 -> 4)
+  test_auth_security.py   # Automated pytest verification suite
+```
+
+---
+
+## Milestone 1: Salted `scrypt` Password Hasher & `CredentialStore`
+
+**Goal:** Build `PasswordHasher` and `CredentialStore` with self-describing parameter encoding (`scrypt$N$r$p$salt_hex$key_hex`) and constant-time digest verification (Requirements **R1–R2**).
+
+<CodeFile
+  src="book-03/ch-12/project/m1_scrypt_passwords.py"
+  title="auth_security.py (Milestone 1)"
+  mark={[43, 44, 52, 74, 108]}
+/>
+
+Run Milestone 1 in PowerShell:
+
+```powershell title="PowerShell"
+uv run python auth_security.py
+```
+
+Expected output (your random salt hex character after `$1$` will vary):
+
+```text frame="terminal"
+Registered: u_hana prefix: scrypt$16384$8$1$3
+Valid login: True
+Bad login: None
+```
+
+<Callout kind="checkpoint" title="Milestone 1 Checkpoint">
+  Check that calling <code>hash_password("Sakura2026!")</code> twice produces two completely distinct strings because <code>secrets.token_bytes(16)</code> generates a fresh 128-bit cryptographic salt every time!
+</Callout>
+
+---
+
+## Milestone 2: `SignedTokenService` (HMAC-SHA256, `exp` & `jti` Revocation)
+
+**Goal:** Issue and verify compact Base64url `header.payload.signature` bearer tokens with an injectable clock so expiry tests run instantaneously without `time.sleep` (Requirement **R3**).
+
+<CodeFile
+  src="book-03/ch-12/project/m2_signed_tokens.py"
+  title="auth_security.py (Milestone 2)"
+  ins={[40, 68, 77, 89, 98, 127, 129]}
+/>
+
+Notice the strict ordering inside `verify()`:
+1. Reject malformed structures (`len(parts) != 3`) and any header whose `alg != "HS256"`.
+2. Recompute HMAC-SHA256 over the raw `head_b64.body_b64` bytes and verify with `hmac.compare_digest` **before** trusting any claim inside the payload.
+3. Enforce `self._clock() >= exp` and `jti in self._revoked_ids`.
+
+---
+
+## Milestone 3: RBAC Capabilities & Anti-IDOR Ownership Policy
+
+**Goal:** Model `Role`, `Action`, `BookingResource`, and `AuthorizationPolicy` so every protected booking operation verifies both role capability *and* object ownership (Requirement **R4**).
+
+<CodeFile
+  src="book-03/ch-12/project/m3_rbac_and_ownership.py"
+  title="auth_security.py (Milestone 3)"
+  ins={[46, 71, 79, 82]}
+/>
+
+---
+
+## Milestone 4: Complete Reference With `AuthGateway`
+
+**Goal:** Combine `CredentialStore`, `SignedTokenService`, and `AuthorizationPolicy` behind `AuthGateway` and run an end-to-end login → allow → IDOR deny → staff override → logout/revoke scenario (Requirement **R5**).
+
+Replace `auth_security.py` with the complete reference implementation:
+
+<CodeFile
+  src="book-03/ch-12/project/auth_security.py"
+  title="auth_security.py (Complete Reference)"
+  ins={[318, 329, 333, 337]}
+/>
+
+Run the finished script in PowerShell:
+
+```powershell title="PowerShell"
+uv run python auth_security.py
+```
+
+Exact verified terminal output:
+
+```text frame="terminal"
+ALLOW: guest_hana (guest) read bk_101
+DENY 403 (IDOR blocked): User 'guest_hana' does not own booking 'bk_102'.
+ALLOW: staff_mei (staff) cancelled bk_102
+DENY 401 (Revoked): Token has been revoked.
+```
+
+---
+
+## Step 5: Verify Automatically With `pytest`
+
+Create `test_auth_security.py` beside `auth_security.py` (our repository test suite verifies every milestone, example, and debugging lab as well):
+
+<CodeFile
+  src="book-03/ch-12/tests/test_b03_c12.py"
+  title="test_b03_c12.py"
+  startLine={46}
+  endLine={136}
+/>
+
+Run your verification gate:
+
+```powershell title="PowerShell"
+uv run pytest
+uv run ruff check .
+uv run pyright
+```
+
+<Callout kind="checkpoint" title="Design Review: Why Injectable Clocks Matter for Security Tests">
+  Passing <code>clock=lambda: now[0]</code> into <code>SignedTokenService</code> lets you test exact boundary expiration (<code>now == exp - 1</code> passes, <code>now == exp</code> fails with <code>401</code>) in under a millisecond—zero flaky sleeps!
+</Callout>
+
+---
+
+## Independent Extension Challenge
+
+Extend `auth_security.py` on your own:
+1. **Zero-Downtime Key Rotation:** Allow `SignedTokenService` to accept a dictionary of `keys: dict[str, bytes]` (keyed by `"kid"`, e.g. `"k1"`, `"k2"`) plus `active_kid: str`, embedding `"kid"` in the token header so tokens signed with `"k1"` still verify during rotation while all newly issued tokens sign with `"k2"`.
+2. **Bounded Revocation Pruning:** Replace `_revoked_ids: set[str]` with `_revoked_exp: dict[str, int]` storing each revoked token's `exp` timestamp and add a `prune_expired_revocations()` method removing entries where `exp <= self._clock()` so memory cannot grow unboundedly!

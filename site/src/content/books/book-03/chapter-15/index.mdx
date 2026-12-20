@@ -1,0 +1,146 @@
+---
+title: "Chapter 15: Book III Capstone — Hotel Room Operations Backend Service"
+subtitle: "Synthesize WSGI HTTP routing, RFC 9457 errors, transactional SQLite, idempotency, rate limiting, scrypt/HMAC RBAC, caching, and observability into one clean modular monolith."
+bookId: "book-03"
+chapterId: "B03-C15"
+chapterNumber: 15
+part: "Part IV — Security, Async I/O, Observability & Capstone"
+section: "theory"
+readingTime: "28 min read"
+pythonVersion: "Python 3.14+"
+description: "Design and review a complete zero-dependency Python 3.14+ Hotel Room Operations Backend Service (ops_service/), including modular monolith boundaries, Architecture Decision Records, rollback cache drift debugging, and the 1-to-1 bridge to Book IV."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import OpsServiceArchitecture from '@/components/diagrams/b03-c15/OpsServiceArchitecture.astro';
+import BookingRequestSequence from '@/components/diagrams/b03-c15/BookingRequestSequence.astro';
+import Book3ToBook4Bridge from '@/components/diagrams/b03-c15/Book3ToBook4Bridge.astro';
+
+## 15.1 The Opening Tension: Making Every Mechanism Work Together
+
+Over fourteen chapters, you have built every pillar of a real backend from first principles: HTTP/WSGI request parsing, RESTful resource design and RFC 9457 problem details, cursor pagination, versioned SQLite migrations, `BEGIN IMMEDIATE` overlap locks, `Idempotency-Key` replay protection, Token-Bucket rate limiting, salted `scrypt` + HMAC-SHA256 authentication, anti-IDOR RBAC, bounded async patterns, TTL+LRU caching, and structured telemetry.
+
+Here is the truth senior engineers learn quickly: **most severe production incidents do not happen inside one isolated algorithm—they happen at the seams *between* layers.**
+- What if the rate limiter accidentally throttles Kubernetes' `/readyz` probe?
+- What if a client retries a timed-out `POST /v1/bookings` with the same `Idempotency-Key`—does the overlap check mistakenly reject the retry as a double-booking `409`?
+- What if a room-rate update mutates the cache *before* SQLite rejects a `CHECK (rate_yen > 0)` violation and rolls back?
+
+This capstone integrates all fourteen chapters into a clean, zero-dependency **modular monolith** package: **`ops_service/`**.
+
+---
+
+## 15.2 Modular Monolith Layering (`ops_service/`)
+
+Rather than stuffing 900 lines into one monolithic script—or prematurely splitting a single team's service into six fragile microservices—we organize **`ops_service/`** into **strictly layered modules** with a one-way dependency graph:
+
+1. **`config.py` & `models.py`** *(zero internal dependencies)*: 12-factor frozen configuration (`OpsConfig`), immutable domain dataclasses (`Room`, `Booking`, `UserAccount`, `TokenClaims`, `PageResult`, `ProblemDetail`), and our typed exception hierarchy (`AppError` → `401`, `403`, `404`, `409`, `422`, `429`).
+2. **`migrations.py` & `repository.py`** *(persistence boundary)*: Idempotent versioned DDL (`schema_migrations`), parameterized SQLite queries, keyset cursor pagination, and `BEGIN IMMEDIATE` atomic booking + idempotency transactions.
+3. **`auth.py` & `resilience.py`** *(security & operational primitives)*: `PasswordHasher` (`scrypt`), `SignedTokenService` (`HS256`), RBAC/IDOR guards, `TokenBucketLimiter`, `TtlLruCache`, `JsonLogSink`, and `MetricsRegistry`.
+4. **`service.py`** *(application use-cases)*: Enforces business rules, validates ISO dates, orchestrates cache-aside reads with post-commit invalidation, and computes SHA-256 request fingerprints for idempotency.
+5. **`wsgi_app.py`** *(thin HTTP adapter + composition root)*: Translates PEP 3333 WSGI requests into `OpsService` calls, propagates `X-Request-ID`, skips rate limiting on `/healthz` and `/readyz`, and renders every `AppError` as RFC 9457 `application/problem+json`.
+
+<Figure
+  number="15.1"
+  caption="Dependencies point strictly inward from the WSGI HTTP adapter toward domain models and transactional SQLite persistence, while config, JSON logging, and metrics stay cleanly injected."
+>
+  <OpsServiceArchitecture />
+</Figure>
+
+---
+
+## 15.3 Architecture Decision Records (ADRs)
+
+Strong engineering teams document *why* key choices were made in brief **Architecture Decision Records (ADRs)** before code drifts:
+
+| ADR | Decision | Key Trade-Off & Rationale |
+|---|---|---|
+| **ADR-01** | Check `idempotency_keys` **inside** the same `BEGIN IMMEDIATE` transaction as the booking overlap check. | Prevents a race where a legitimate retry collides with the overlap check, and guarantees a crash never commits a booking without its idempotency record! |
+| **ADR-02** | Bypass `TokenBucketLimiter` on `/healthz` and `/readyz`. | Orchestrator health checks must never be rejected with `429 Too Many Requests` when a noisy client exhausts its bucket. |
+| **ADR-03** | Invalidate `room_cache` **strictly after** `OpsRepository.update_room_rate()` commits SQLite. | Guarantees a rolled-back transaction can never leave phantom data in memory. |
+| **ADR-04** | Use keyset `(created_at, booking_id)` cursors instead of `OFFSET/LIMIT`. | Prevents skipped or duplicated bookings when concurrent check-ins arrive while staff paginate through reservations. |
+| **ADR-05** | Expose an in-process `OpsApplication.dispatch(...)` WSGI harness for tests. | Exercises the exact real WSGI pipeline (`__call__`, headers, JSON parsing, RFC 9457 errors) in milliseconds with zero OS socket/port conflicts! |
+
+### Tracing a Single `POST /v1/bookings` End-to-End
+
+<Figure
+  number="15.2"
+  caption="Notice how idempotency lookup happens inside BEGIN IMMEDIATE before the date overlap query, so exact retries replay 201 Created cleanly while conflicting guests receive 409 Conflict."
+>
+  <BookingRequestSequence />
+</Figure>
+
+<Callout kind="under-the-hood" title="PostgreSQL Production Parity for ADR-01">
+  In SQLite, <code>BEGIN IMMEDIATE</code> serializes writers cleanly for single-node deployments. When you migrate <code>repository.py</code> to <strong>PostgreSQL</strong> in Book IV, replace the single-writer lock with a native <code>EXCLUDE USING gist (room_id WITH =, daterange(check_in, check_out) WITH &amp;&amp;) WHERE (status IN ('confirmed', 'checked_in'))</code> constraint—enforcing zero double-bookings in parallel across dozens of app servers!
+</Callout>
+
+---
+
+## 15.4 Cross-Layer Debugging Lab: Rollback Cache Drift
+
+Here is one of the nastiest cross-layer bugs in real production systems: updating an in-memory cache **before** the database commits. When a database `CHECK` constraint or unique violation rolls back the transaction, the database stays clean—while the cache silently serves corrupted, uncommitted data!
+
+<CodeFile
+  src="book-03/ch-15/examples/errors/rollback_cache_drift_bug.py"
+  title="rollback_cache_drift_bug.py (Intentional Cross-Layer Bug)"
+  mark={[23, 24, 33, 34]}
+/>
+
+<Callout kind="debugging" title="Why Rollback Cache Drift Corrupts Live Traffic">
+  Running <code>trigger_rollback_cache_drift_bug()</code> reproduces the divergence immediately:
+  <pre><code>AssertionError: Rollback cache drift! SQLite rolled back to 18500, but cache serves corrupted uncommitted value -500.</code></pre>
+  <p><strong>The architectural rule in <code>ops_service/service.py</code>:</strong> Never touch the cache before <code>COMMIT</code> succeeds. And even after commit, prefer <strong><code>cache.invalidate(key)</code></strong> over <code>cache.set(key, new_value)</code> so concurrent updates cannot overwrite each other out of order!</p>
+</Callout>
+
+---
+
+## 15.5 Security & Concurrency Threat Review
+
+Before shipping `ops_service/`, verify every threat from our threat model has an automated test proving it is mitigated:
+
+- **Credential stuffing / DB leak:** Salted `hashlib.scrypt` (`n=16384`) + `hmac.compare_digest` + generic `401` login message.
+- **Token forgery / replay after expiry:** Strict `alg == "HS256"` pinning, `hmac.compare_digest` signature verification, `exp` check, and `jti` revocation.
+- **IDOR / BOLA:** `require_booking_access` blocks guests from `GET`, `PATCH`, or `DELETE` on another guest's booking (`403`), and `GET /v1/bookings` automatically filters to `owner_id = claims.subject` for guests.
+- **Privilege escalation:** `require_staff_or_admin` blocks guests from `PATCH /v1/rooms/{id}`, and guests cannot `PATCH` a booking to `checked_in`.
+- **SQL injection:** 100% parameterized `?` placeholders across `repository.py` and `migrations.py`—zero f-string value interpolation.
+- **Double-booking race & retry duplication:** Atomic `BEGIN IMMEDIATE` transaction wrapping both `idempotency_keys` and the date overlap query.
+- **Secret leakage:** `OpsConfig.__repr__`, `safe_dict()`, and `JsonLogSink` scrub all secrets automatically.
+
+---
+
+## 15.6 Engineering Judgment: Modular Monolith vs. Microservices
+
+<Callout kind="engineering-note" title="When NOT to Split Into Microservices">
+  <ul>
+    <li><strong>Start with a modular monolith (like <code>ops_service/</code>):</strong> Keep crisp internal module boundaries (<code>auth.py</code>, <code>repository.py</code>, <code>service.py</code>, <code>resilience.py</code>) inside one deployable unit. You get ACID transactions across rooms, bookings, and idempotency keys with zero network serialization latency or distributed saga headaches!</li>
+    <li><strong>Split only on real organizational or scaling boundaries:</strong> Extract a separate service only when an independent team needs a distinct deployment cadence, radically different scaling profile (e.g., GPU inference vs. CRUD), or strict compliance isolation.</li>
+  </ul>
+</Callout>
+
+---
+
+## 15.7 The Evolution Map: Book III → Book IV
+
+Everything you built by hand in `ops_service/` maps **1-to-1** onto the industry-standard Python backend stack you will master in **Book IV (Production FastAPI, Pydantic v2, SQLAlchemy 2.x & PostgreSQL)**:
+
+<Figure
+  number="15.3"
+  caption="Every Book IV framework replaces boilerplate you now understand down to the wire — never a black box again."
+>
+  <Book3ToBook4Bridge />
+</Figure>
+
+---
+
+## 15.8 Chapter Summary & Mastery Check
+
+Before building the capstone package, confirm you can explain these five architectural invariants:
+
+1. **One-Way Dependencies:** Why should `models.py` and `config.py` never import from `wsgi_app.py` or `repository.py`?
+2. **Idempotency + Overlap Ordering:** Why must `create_booking_atomic` check `idempotency_keys` *before* checking date overlaps inside `BEGIN IMMEDIATE`?
+3. **Rollback Drift:** Why does `service.py` call `self._room_cache.invalidate(room_id)` strictly *after* `self._repo.update_room_rate(...)` returns?
+4. **Probe Isolation:** Why does `OpsApplication.__call__` exempt `/healthz` and `/readyz` from `TokenBucketLimiter`?
+5. **Framework Transferability:** Which exact module of `ops_service/` corresponds to FastAPI routers, Pydantic schemas, SQLAlchemy repositories, and Alembic migrations in Book IV?
+
+Ready to assemble the complete service? Open **2. Guided Project** to build and verify **`ops_service/`** end-to-end!

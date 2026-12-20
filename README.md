@@ -15,17 +15,17 @@ No browser IDEs, no streak counters, no accounts, and no backend database. Desig
 | **Fundamentals 101** | 7 concise non-OOP Python `3.14+` modules · 42 tiered (`Easy` / `Medium` / `Hard`) exercises + separate solutions | **Unlocked & Live** |
 | **Book I — The Art of Python OOP** | 18 full chapters + Preface · 47 custom SVG diagrams · 18 guided projects + *Hotel Housekeeping Task Manager* capstone | **Unlocked & Live** |
 | **Book II — Object-Oriented System Design & Patterns** | 16 full chapters + Preface · 40 custom SVG diagrams · 16 guided projects (Sorting, Queue Simulation, Postfix, Dijkstra/MST, BSTs) + *Campus Library & Courier Logistics* capstone | **Unlocked & Live** |
-| **Book III — Backend Engineering Fundamentals** | 15 chapters covering TCP/HTTP, REST, SQL & indexes, ACID transactions, security, and async I/O | *Coming Soon* |
+| **Book III — Backend Engineering Fundamentals** | 15 full chapters + Preface · 32 custom SVG diagrams · 15 guided projects (System Design, HTTP/WSGI, REST/RFC 9457, Keyset Pagination, SQL/Indexes/ACID, Security, `asyncio`) + *Hotel Room Operations Backend Service* capstone | **Unlocked & Live** |
 | **Book IV — The Art of FastAPI** | 16 chapters covering Pydantic v2, SQLAlchemy 2.x, Alembic, auth, Docker, and regression testing | *Coming Soon* |
 | **Book V — Production Backend Architecture** | 15 chapters covering hexagonal boundaries, outbox, caching, queues, observability & SLOs, scaling | *Coming Soon* |
 
-**Current Verified Build:** `166` static HTML pages (incl. custom `404`) · `87` theme-aware inline SVG diagrams · `325` Ruff-formatted Python `3.14+` files (`≤78` chars/line) · `337` verified `<CodeFile>` imports · `374` passing `pytest` tests · `20,993` Pagefind-indexed words across `165` indexed pages.
+**Current Verified Build:** `228` static HTML pages (incl. custom `404`) · `119` theme-aware inline SVG diagrams · `458` Ruff-formatted Python `3.14+` files (`≤78` chars/line) · `467` verified `<CodeFile>` imports · `450` passing `pytest` tests · `29,642` Pagefind-indexed words across `227` indexed pages.
 
 ---
 
 ## Key Features
 
-- **Warm Editorial Engineering Press (v3):** Built with **Tailwind CSS v4** and canonical **OKLCH** semantic tokens (Light-first warm paper default + Dark Mode toggle syncing Tailwind `.dark`, Expressive Code, and all `87` SVG diagrams FOUC-free), unified **Lucide** icons, and a refined diagonal-sliced bookshelf on the homepage.
+- **Warm Editorial Engineering Press (v3):** Built with **Tailwind CSS v4** and canonical **OKLCH** semantic tokens (Light-first warm paper default + Dark Mode toggle syncing Tailwind `.dark`, Expressive Code, and all `119` SVG diagrams FOUC-free), unified **Lucide** icons, and a refined diagonal-sliced bookshelf on the homepage.
 - **Zero-Drift Code Listings (`<CodeFile />`):** Every code snippet is imported directly at build time from real, tested `.py` files checked by **Ruff**, **Pyright**, and **pytest**—zero copy-paste rot.
 - **Picture-First Mental Models:** Original inline SVG diagrams built on semantic `--svg-*` CSS tokens that adapt cleanly to Light Mode, Dark Mode, and Print.
 - **Split-Screen Reading Ergonomics:** Optimal `66ch` prose measure with `tabular-nums`, deterministic **Active TOC Scroll-Spy**, and native top-layer `<dialog>` drawers below `1240px`—with every Python line kept `≤78` characters beside VS Code.
@@ -79,6 +79,7 @@ art-of-python/
     fundamentals-101/        # Verified Python 3.14+ examples, solutions & pytest suites (M01–M07)
     book-01/                 # Verified Python 3.14+ examples, guided projects & tests (Ch 01–18)
     book-02/                 # Verified Python 3.14+ patterns, algorithms, capstone & tests (Ch 01–16)
+    book-03/                 # Verified Python 3.14+ HTTP/WSGI, REST, SQLite/SQL, security, async & capstone (Ch 01–15)
   scripts/
     verify.py                # Unified gate: <CodeFile> imports + Ruff + Pyright + pytest
   site/
@@ -88,9 +89,10 @@ art-of-python/
         fundamentals-101/    # 7 non-OOP refresher modules (Guide, Exercises, Solutions)
         books/book-01/       # Preface + 18 comprehensive chapters (Theory, Project, Exercises, Solutions)
         books/book-02/       # Preface + 16 design patterns & algorithms chapters (Theory, Project, Exercises, Solutions)
+        books/book-03/       # Preface + 15 backend engineering, REST API & database chapters (Theory, Project, Exercises, Solutions)
       data/                  # Centralized catalog metadata (books.ts, fundamentals.ts)
       layouts/               # BaseLayout, BookLayout, FundamentalsLayout
-      pages/                 # Diagonal-sliced Homepage, Fundamentals 101, Books I–II, Exercises, Reference & 404
+      pages/                 # Diagonal-sliced Homepage, Fundamentals 101, Books I–III, Exercises, Reference & 404
       styles/                # Tailwind v4 app.css, OKLCH tokens.css, 66ch prose.css, print.css
     dist/                    # Static output + Pagefind index (gitignored; deployable to Vercel / Cloudflare Pages)
 ```

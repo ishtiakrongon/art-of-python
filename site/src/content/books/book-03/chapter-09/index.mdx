@@ -1,0 +1,157 @@
+---
+title: "Chapter 9: SQL Fluency: Joins, CTEs, Window Functions & N+1 Defense"
+subtitle: "Replace slow Python loops and fragile string interpolation with set-based JOINs, readable CTEs, analytical Window Functions, strict parameter binding, and automated N+1 query guards."
+bookId: "book-03"
+chapterId: "B03-C09"
+chapterNumber: 9
+part: "Part III — Relational Database Design & SQL Mastery"
+section: "theory"
+readingTime: "24 min read"
+pythonVersion: "Python 3.14+"
+description: "Master set-based SQL in Python 3.14+: INNER vs LEFT JOIN, GROUP BY + HAVING, CTEs, ROW_NUMBER/RANK/SUM window functions, parameterized queries defeating SQL injection, and N+1 detection."
+---
+
+import CodeFile from '@/components/CodeFile.astro';
+import Callout from '@/components/Callout.astro';
+import Figure from '@/components/Figure.astro';
+import JoinAndWindowFlow from '@/components/diagrams/b03-c09/JoinAndWindowFlow.astro';
+import NPlusOneVsSingleQuery from '@/components/diagrams/b03-c09/NPlusOneVsSingleQuery.astro';
+
+## 9.1 The Opening Tension: Thinking in Loops Instead of Sets
+
+Once your schema is normalized into six clean tables (Chapter 8), your hotel manager asks for an occupancy dashboard:
+1. *"Show every room—including vacant rooms—along with its total active stays and revenue."*
+2. *"Which single room earned the highest revenue inside each room type (`STANDARD`, `DELUXE`, `SUITE`)?"*
+3. *"Show daily revenue alongside a running cumulative total across May."*
+
+Engineers trained purely in imperative Python instinctively reach for loops: fetch all rooms, loop over each room to query its bookings, group them in a `dict`, sort them in Python, and accumulate a running sum.
+
+That imperative habit causes **two disasters in production**:
+- **The N+1 Query Storm:** Fetching 500 rooms fires **501 sequential database round-trips**! On a local SQLite test with 5 rooms it takes 0.4ms—in production PostgreSQL over a 2ms VPC hop, 501 round-trips burn **over 1 full second** on a single HTTP request!
+- **Memory & Bandwidth Bloat:** Pulling 100,000 raw booking rows across the network into Python just to sum three room types wastes CPU, memory, and network sockets that the database engine can aggregate in C in microseconds.
+
+**Core Mental Model:** SQL is a **declarative set-processing language**. Push joins, filtering, grouping, ranking, and running totals into **one clean set-based query**, and let Python stay thin and typed.
+
+---
+
+## 9.2 `INNER JOIN`, `LEFT JOIN`, `GROUP BY` & `HAVING`
+
+The single most common analytical SQL bug is confusing **`INNER JOIN`** with **`LEFT JOIN`**, or placing a child-table filter in the wrong clause:
+
+- **`INNER JOIN`** returns *only* rows that match on both sides. Vacant rooms (or rooms whose only booking was `CANCELLED`) disappear silently!
+- **`LEFT JOIN`** keeps *every* row from the left table (`rooms`) and fills unmatched right-side columns with `NULL`—which you convert cleanly to `0` using **`COALESCE(SUM(...), 0)`**.
+- **Crucial `ON` vs. `WHERE` trap:** If you write `LEFT JOIN bookings b ON b.room_id = r.id WHERE b.status != 'CANCELLED'`, the `WHERE` clause rejects `NULL != 'CANCELLED'`, secretly turning your `LEFT JOIN` back into an `INNER JOIN`! Always put child-table status filters inside the **`ON`** clause (`ON b.room_id = r.id AND b.status != 'CANCELLED'`).
+- **`WHERE` vs. `HAVING`:** `WHERE` filters *individual rows before grouping*; `HAVING` filters *aggregated groups after `GROUP BY`*.
+
+<CodeFile
+  src="book-03/ch-09/examples/joins_and_having.py"
+  title="joins_and_having.py"
+  mark={[54, 67, 72, 92, 94]}
+/>
+
+---
+
+## 9.3 Common Table Expressions (`WITH`) & Window Functions
+
+Nested subqueries (`SELECT ... FROM (SELECT ... FROM (SELECT ...))`) quickly become unreadable spaghetti. **Common Table Expressions (CTEs)** introduced with `WITH` let you read a complex query **top-to-bottom like a pipeline of named intermediate tables**.
+
+Pair CTEs with **Window Functions** (`OVER (PARTITION BY ... ORDER BY ...)`), and you unlock analytics that used to require awkward self-joins or Python loops:
+- **`GROUP BY` collapses** rows into one output row per group.
+- **Window functions preserve every row** while computing a calculation across a sliding **window frame** of related rows!
+
+The three workhorse window functions every backend engineer should know cold:
+1. **`ROW_NUMBER() OVER (PARTITION BY room_type ORDER BY revenue DESC)`:** Assigns strict unique ranks `1, 2, 3...` within each partition—ideal for *"top-N per category"* queries.
+2. **`RANK()` / `DENSE_RANK()`:** Handles ties cleanly (two tied `#1` rooms both get rank `1`).
+3. **`SUM(day_yen) OVER (ORDER BY check_in_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`:** Computes a cumulative running total in one linear pass!
+
+<CodeFile
+  src="book-03/ch-09/examples/cte_and_windows.py"
+  title="cte_and_windows.py"
+  mark={[42, 55, 73, 84]}
+/>
+
+<Figure
+  number="9.1"
+  caption="Step-by-step set pipeline: LEFT JOIN preserves vacant Room 306 as ¥0, PARTITION BY ranks rooms independently inside each room type, and the outer query selects #1 per partition in a single round-trip."
+>
+  <JoinAndWindowFlow />
+</Figure>
+
+---
+
+## 9.4 Parameterized Queries & N+1 Query Defense
+
+### SQL Injection Immunity via Parameter Binding
+**Never, under any circumstance, build SQL with f-strings, `%`, or `+` concatenation for user data!**
+
+When you pass parameters separately—`conn.execute("SELECT ... WHERE email = ?", (email,))`—the database parses and compiles the SQL query tree **first**, and binds `email` strictly as an inert **data value**. Even if an attacker sends `' OR '1'='1; DROP TABLE guests; --`, SQLite simply searches for a literal guest whose email contains quotes and finds `None`.
+
+*(The only things SQL parameters cannot bind are dynamic SQL identifiers like table/column names or `ORDER BY` direction—those must always be validated against a strict Python `Literal` or `frozenset` allowlist!)*
+
+### Catching N+1 Storms Automatically
+Every SQLite connection in Python exposes **`conn.set_trace_callback(fn)`**, which invokes `fn(sql_statement)` for every statement executed on that connection. Wrapping repository calls in a **`QueryBudgetGuard(conn, max_queries=1)`** turns N+1 detection into an **automated `pytest` failure** before bad code ever reaches production!
+
+<Figure
+  number="9.2"
+  caption="An N+1 loop turns 100 rooms into 101 sequential round-trips (202ms over a 2ms VPC link); a single set-based LEFT JOIN returns the entire dataset in 1 round-trip (2ms)."
+>
+  <NPlusOneVsSingleQuery />
+</Figure>
+
+<Callout kind="under-the-hood" title="PostgreSQL Production Parity: Placeholders, LATERAL Joins & Statement Logging">
+  <ul>
+    <li><strong>Parameter placeholders:</strong> SQLite uses positional <code>?</code> (or named <code>:email</code>). PostgreSQL drivers use <code>$1, $2</code> (<code>asyncpg</code>) or <code>%s</code> (<code>psycopg 3</code>)—never string formatting!</li>
+    <li><strong>CTEs &amp; Window Functions:</strong> Both SQLite <code>3.50+</code> and PostgreSQL <code>16+</code> implement standard SQL <code>WITH</code> CTEs, <code>ROW_NUMBER()</code>, <code>RANK()</code>, <code>LAG()</code>/<code>LEAD()</code>, and frame clauses identically. PostgreSQL additionally supports <code>DISTINCT ON (room_type)</code> and <code>CROSS JOIN LATERAL</code> for concise top-N queries.</li>
+    <li><strong>N+1 Detection in PostgreSQL:</strong> In production and SQLAlchemy 2.x (Book IV), replace SQLite's <code>set_trace_callback</code> with SQLAlchemy <code>before_cursor_execute</code> event hooks or PostgreSQL's <code>pg_stat_statements</code> extension to enforce per-endpoint query budgets in CI!</li>
+  </ul>
+</Callout>
+
+---
+
+## 9.5 Debugging Lab: SQL Injection & N+1 Explosion in One Script
+
+Look at two classic backend disasters side by side in `sqli_and_n_plus_one_bug.py`:
+
+<CodeFile
+  src="book-03/ch-09/examples/errors/sqli_and_n_plus_one_bug.py"
+  title="sqli_and_n_plus_one_bug.py (Intentional Bugs)"
+  mark={[49, 64, 65, 79, 80]}
+/>
+
+Running `trigger_bug()` exposes both failures immediately:
+
+```text frame="terminal"
+AssertionError: SQLi leaked 3 guests (expected 0) and N+1 executed 6 queries for 5 rooms (expected 1)
+```
+
+<Callout kind="debugging" title="Why Both Bugs Slipped Past Happy-Path Testing">
+  <ul>
+    <li><strong>SQLi:</strong> Passing <code>"aoi@example.jp"</code> works fine with an f-string—until an attacker sends <code>"' OR '1'='1"</code>, making the <code>WHERE</code> clause evaluate to <code>TRUE</code> for every row in <code>guests</code>! <strong>Fix:</strong> Bind <code>WHERE email = ?</code> with <code>(email,)</code>.</li>
+    <li><strong>N+1:</strong> On a 5-room test DB, 6 queries still return the exact right dictionary! Without a <code>QueryBudgetGuard</code> counting executed SQL statements, nobody notices until 500 rooms bring production to a crawl. <strong>Fix:</strong> Replace the loop with one <code>LEFT JOIN ... GROUP BY</code> query.</li>
+  </ul>
+</Callout>
+
+---
+
+## 9.6 Engineering Judgment: When NOT to Force Everything Into One Giant SQL Query
+
+<Callout kind="engineering-note" title="Set-Based Is Great — Monstrous 12-Join Mega-Queries Are Not">
+  <ul>
+    <li><strong>Split independent 1-to-many children:</strong> Joining <code>rooms</code> simultaneously to <code>bookings</code> AND <code>housekeeping_tasks</code> in one query creates a <strong>Cartesian row multiplication</strong> (5 bookings × 4 tasks = 20 rows, double-counting revenue in <code>SUM()</code>!). Fetch them in <strong>2</strong> clean queries (<code>O(1)</code> constant queries—NOT <code>O(N)</code>!) or aggregate each child in its own CTE first.</li>
+    <li><strong>Keep business presentation in Python:</strong> SQL excels at filtering, joining, grouping, and ranking. Currency formatting, localized labels, and complex policy branching belong in typed Python dataclasses, not 40-line <code>CASE WHEN</code> expressions.</li>
+  </ul>
+</Callout>
+
+---
+
+## 9.7 Chapter Summary & Mastery Check
+
+Check your understanding before building the Guided Project:
+
+1. **The `LEFT JOIN` Trap:** Why does filtering `WHERE b.status != 'CANCELLED'` after a `LEFT JOIN bookings b` silently drop vacant rooms, and where does that filter belong instead?
+2. **`WHERE` vs. `HAVING`:** In what logical order does SQL execute `FROM/JOIN`, `WHERE`, `GROUP BY`, `HAVING`, `SELECT`, and `ORDER BY`?
+3. **Window vs. Aggregate:** How does `SUM(rev) OVER (ORDER BY day)` differ from `SELECT SUM(rev) FROM ... GROUP BY day`?
+4. **Parameter Binding:** Why does `WHERE email = ?` completely neutralize `' OR '1'='1` without any manual string-escaping regex?
+5. **Cartesian Multiplication Guard:** Why is issuing **2** targeted queries (one for bookings per room, one for housekeeping tasks per room) often *better* than joining both child tables together in 1 query?
+
+Ready to code? Open **2. Guided Project** to build the **N+1-Free SQL Reporting & Occupancy Analytics Repository**!

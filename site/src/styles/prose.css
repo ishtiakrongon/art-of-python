@@ -71,8 +71,8 @@
   scroll-margin-top: calc(var(--header-height) + 1.5rem);
 }
 
-/* Links — editorial underline offset */
-.prose a {
+/* Links — editorial underline offset (excluding .not-prose UI controls/cards) */
+.prose a:not(.not-prose, .not-prose *) {
   color: var(--accent);
   font-weight: 600;
   text-decoration: underline;
@@ -84,7 +84,7 @@
     text-decoration-color var(--duration-fast) var(--ease-out);
 }
 
-.prose a:hover {
+.prose a:not(.not-prose, .not-prose *):hover {
   color: var(--accent-hover);
   text-decoration-color: var(--accent-hover);
 }
