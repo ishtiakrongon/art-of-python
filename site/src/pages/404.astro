@@ -1,0 +1,56 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import Icon from '@/components/Icon.astro';
+---
+
+<BaseLayout
+  title="Page Not Found (404)"
+  description="That chapter or section does not exist in The Art of Python library."
+>
+  <main id="main-content" class="mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-center px-4 py-16 sm:px-6">
+    <p class="m-0 font-mono text-[3.5rem] font-bold leading-none tabular-nums text-fg-subtle">
+      404
+    </p>
+    <h1 class="mt-3 font-display text-[clamp(1.75rem,1.4rem+1.1vw,2.25rem)] font-extrabold tracking-[-0.03em] text-fg">
+      This page is not on the shelf
+    </h1>
+    <p class="mt-3 max-w-[54ch] text-[1rem] leading-[1.68] text-fg-muted">
+      The link may point to an upcoming volume (Books III–V) or a moved section. Return to the
+      library index or search all 165 published pages directly.
+    </p>
+
+    <div class="mt-7 flex flex-wrap items-center gap-3">
+      <a
+        class="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] bg-inverse px-5 py-2.5 font-display text-[0.9rem] font-bold text-fg-inverse no-underline transition-opacity duration-(--duration-fast) hover:opacity-90"
+        href="/"
+      >
+        <Icon name="arrow-left" size={16} />
+        <span>Back to Library Home</span>
+      </a>
+      <button
+        type="button"
+        id="not-found-search-btn"
+        class="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[var(--radius-md)] border border-line bg-surface px-4 py-2.5 font-display text-[0.9rem] font-semibold text-fg transition-colors duration-(--duration-fast) hover:border-line-strong hover:bg-subtle"
+      >
+        <Icon name="search" size={16} />
+        <span>Search the Library</span>
+      </button>
+    </div>
+
+    <div class="mt-10 flex flex-wrap gap-x-6 gap-y-2 border-t border-line-subtle pt-6 font-display text-[0.875rem] font-semibold">
+      <a class="text-success no-underline hover:underline" href="/fundamentals-101/">Fundamentals 101</a>
+      <a class="text-accent no-underline hover:underline" href="/book-01/">Book I: Python OOP</a>
+      <a class="text-warning no-underline hover:underline" href="/book-02/">Book II: Design &amp; Algorithms</a>
+      <a class="text-fg-muted no-underline hover:text-fg hover:underline" href="/exercises/">Exercises Hub</a>
+    </div>
+  </main>
+
+  <script is:inline>
+    (() => {
+      const btn = document.getElementById('not-found-search-btn');
+      btn?.addEventListener('click', () => {
+        if (window.__openLibrarySearch) window.__openLibrarySearch(btn);
+      });
+    })();
+  </script>
+</BaseLayout>

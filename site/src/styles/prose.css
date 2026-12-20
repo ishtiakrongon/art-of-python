@@ -1,0 +1,223 @@
+/* ==========================================================================
+ * Editorial Prose & Long-Form Reading Typography (66ch Measure)
+ * ========================================================================== */
+
+.prose {
+  font-size: 1.03125rem; /* 16.5px */
+  line-height: 1.72;
+  color: var(--text-primary);
+  max-width: var(--measure);
+}
+
+.prose > * + * {
+  margin-block-start: 1.15rem;
+}
+
+.prose p {
+  margin-block: 0 1.2rem;
+}
+
+.prose p.lead {
+  font-size: 1.125rem;
+  line-height: 1.66;
+  color: var(--text-muted);
+}
+
+/* Bold emphasis pops effortlessly without feeling heavy */
+.prose strong,
+.prose b {
+  font-weight: 720;
+  color: var(--text-primary);
+}
+
+.prose em {
+  font-style: italic;
+}
+
+/* Headings — More space above than below (tight grouping, clear sections) */
+.prose h2 {
+  font-family: var(--font-display);
+  font-size: clamp(1.38rem, 1.2rem + 0.65vw, 1.72rem);
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  color: var(--text-primary);
+  margin-block: 2.75rem 0.85rem;
+  padding-block-end: 0.45rem;
+  border-block-end: 1px solid var(--border-subtle);
+  scroll-margin-top: calc(var(--header-height) + 1.5rem);
+}
+
+.prose h3 {
+  font-family: var(--font-display);
+  font-size: clamp(1.12rem, 1.04rem + 0.35vw, 1.32rem);
+  font-weight: 760;
+  line-height: 1.28;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+  color: var(--text-primary);
+  margin-block: 2rem 0.65rem;
+  scroll-margin-top: calc(var(--header-height) + 1.5rem);
+}
+
+.prose h4 {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 750;
+  line-height: 1.35;
+  color: var(--text-primary);
+  margin-block: 1.5rem 0.45rem;
+  scroll-margin-top: calc(var(--header-height) + 1.5rem);
+}
+
+/* Links — editorial underline offset */
+.prose a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in oklch, var(--accent) 42%, transparent);
+  transition:
+    color var(--duration-fast) var(--ease-out),
+    text-decoration-color var(--duration-fast) var(--ease-out);
+}
+
+.prose a:hover {
+  color: var(--accent-hover);
+  text-decoration-color: var(--accent-hover);
+}
+
+/* Lists */
+.prose ul,
+.prose ol {
+  margin-block: 0 1.25rem;
+  padding-inline-start: 1.45rem;
+}
+
+.prose ul {
+  list-style-type: disc;
+}
+
+.prose ol {
+  list-style-type: decimal;
+  font-variant-numeric: tabular-nums;
+}
+
+.prose li {
+  margin-block: 0.38rem;
+  padding-inline-start: 0.2rem;
+}
+
+.prose li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Horizontal Rules */
+.prose hr {
+  border: 0;
+  border-block-start: 1px solid var(--border-subtle);
+  margin-block: 2.25rem;
+}
+
+/* Blockquotes — clean editorial inset without thick rounded-box stripe */
+.prose blockquote {
+  margin-block: 1.5rem;
+  margin-inline: 0;
+  padding: 0.9rem 1.2rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-subtle);
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.prose blockquote p:last-child {
+  margin-block-end: 0;
+}
+
+/* Inline Code */
+.prose :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.87em;
+  font-weight: 500;
+  background-color: var(--bg-code-inline);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 0.1em 0.38em;
+  word-break: break-word;
+}
+
+/* Expressive Code Blocks — zero horizontal page overflow at 375px */
+.prose .expressive-code {
+  margin-block: 1.5rem;
+  max-width: 100%;
+}
+
+.prose .expressive-code pre {
+  max-width: 100%;
+}
+
+/* Accessible Tables (tabular-nums, hairline borders, safe on narrow screens) */
+.prose table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin-block: 1.65rem;
+  font-size: 0.925rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background-color: var(--bg-surface);
+}
+
+.prose thead th {
+  position: sticky;
+  inset-block-start: 0;
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 0.8125rem;
+  font-weight: 760;
+  text-align: start;
+  padding: 0.72rem 0.95rem;
+  border-block-end: 1px solid var(--border-default);
+}
+
+.prose tbody td {
+  padding: 0.72rem 0.95rem;
+  border-block-end: 1px solid var(--border-subtle);
+  vertical-align: top;
+}
+
+.prose tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.prose tbody tr:hover {
+  background-color: color-mix(in oklch, var(--bg-subtle) 55%, transparent);
+}
+
+/* Narrow-screen table scroll without breaking page overflow */
+@media (max-width: 680px) {
+  .prose table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+.table-scroll-region {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  border-radius: var(--radius-md);
+}
+
+.table-scroll-region table {
+  margin-block: 0;
+}

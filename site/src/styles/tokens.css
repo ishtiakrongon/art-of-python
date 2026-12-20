@@ -1,102 +1,237 @@
-/* Design Tokens v2 — The Art of Python
- * Owner Light Palette: #22CA98 (Mint), #4E5166 (Slate Indigo),
- *   #F48668 (Warm Coral), #F8F1FF (Lavender Mist), #54A9E0 (Sky Cerulean)
- * Harmonized Dark Mode derived from #4E5166 obsidian-slate.
- */
+/* ==========================================================================
+ * Design Tokens v3 — The Art of Python (Warm Editorial Engineering Press)
+ * Canonical semantic tokens in OKLCH anchored to the owner's 5-color identity:
+ *   Mint #22CA98 · Slate Indigo #4E5166 · Warm Coral #F48668
+ *   Lavender Mist #F8F1FF · Sky Cerulean #54A9E0
+ * Re-balanced strictly to 60-30-10 + WCAG AA/AAA contrast, Light-first default.
+ * ========================================================================== */
+
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
-  &:has(> head > meta[name="color-scheme"][content="dark"]) {
-    color-scheme: dark;
-  }
-  &:has(> head > meta[name="color-scheme"][content="light"]) {
-    color-scheme: light;
-  }
-
-  /* Fonts (Astro 7 Built-in Fonts API) */
+  /* Fonts (Astro 7 Built-In Fonts API) */
   --font-display: var(--font-jakarta), system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-body: var(--font-inter), system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: var(--font-jbmono), ui-monospace, 'Cascadia Code', Consolas, monospace;
 
-  /* Raw Brand Palette Tokens */
-  --brand-mint: #22CA98;
-  --brand-slate: #4E5166;
-  --brand-coral: #F48668;
-  --brand-lavender: #F8F1FF;
-  --brand-sky: #54A9E0;
+  /* Brand Palette Anchors (OKLCH) */
+  --brand-mint: oklch(0.75 0.145 166);       /* ≈ #22CA98 */
+  --brand-slate: oklch(0.44 0.036 277);      /* ≈ #4E5166 */
+  --brand-coral: oklch(0.72 0.145 33);       /* ≈ #F48668 */
+  --brand-lavender: oklch(0.968 0.018 302);  /* ≈ #F8F1FF */
+  --brand-sky: oklch(0.70 0.125 236);        /* ≈ #54A9E0 */
 
-  /* Core Surfaces — Mintlify-Calm Reading Canvas with Lavender Mist Warmth */
-  --bg-page: light-dark(#FDFCFF, #11131C);
-  --bg-elevated: light-dark(#FFFFFF, #1A1D2B);
-  --bg-subtle: light-dark(#F8F1FF, #222638);
-  --bg-hover: light-dark(#EFE4FB, #2B3047);
-  --bg-code-inline: light-dark(#F3EEF9, #21263A);
-  --bg-header: light-dark(rgba(253, 252, 255, 0.9), rgba(17, 19, 28, 0.9));
+  /* 60% Neutral Warm Editorial Surfaces */
+  --bg-canvas: oklch(0.989 0.004 295);       /* Warm paper mist */
+  --bg-surface: oklch(1 0 0);                /* Crisp plate white */
+  --bg-subtle: oklch(0.968 0.012 300);       /* Restrained lavender-mist tint */
+  --bg-elevated: oklch(1 0 0);               /* Dialogs, popovers, active tabs */
+  --bg-inverse: oklch(0.22 0.024 277);       /* Deep slate indigo inverse */
+  --bg-header: oklch(0.989 0.004 295 / 0.88);
+  --bg-code-inline: oklch(0.955 0.012 296);
 
-  /* Typography Ink — High-Contrast Slate Indigo (WCAG AA/AAA) */
-  --ink-strong: light-dark(#242738, #F8FAFC);
-  --ink-heading: light-dark(#32354A, #F8FAFC);
-  --ink-body: light-dark(#2D3042, #E2E6F2);
-  --ink-muted: light-dark(#4E5166, #A3ABC2);
-  --ink-subtle: light-dark(#676B85, #7E87A3);
+  /* 30% Structural Ink (WCAG AAA body ≥ 12:1, AA muted ≥ 6:1) */
+  --text-primary: oklch(0.22 0.024 277);
+  --text-muted: oklch(0.44 0.034 277);
+  --text-subtle: oklch(0.51 0.028 277);
+  --text-inverse: oklch(0.985 0.004 295);
+  --text-on-accent: oklch(0.99 0.002 240);
+  --text-on-warning: oklch(0.21 0.024 277);
+  --text-on-mint: oklch(0.19 0.032 166);
 
-  /* Borders & Dividers */
-  --border-subtle: light-dark(#E7DEF2, #2B3045);
-  --border-strong: light-dark(#D1C3E3, #3E4563);
+  /* Hairline Borders (strong ≥ 3:1 against canvas) */
+  --border-subtle: oklch(0.915 0.012 292);
+  --border-default: oklch(0.865 0.016 290);
+  --border-strong: oklch(0.58 0.028 278);
 
-  /* Semantic Accents (Darkened ink on light for crisp WCAG-AA contrast) */
-  --accent: light-dark(#1B6FA6, #54A9E0);
-  --accent-hover: light-dark(#145682, #7BC1EE);
-  --accent-bright: light-dark(#54A9E0, #6BBDF2);
-  --accent-soft: light-dark(#EEF7FD, rgba(84, 169, 224, 0.15));
-  --accent-border: light-dark(#B5DCF5, rgba(84, 169, 224, 0.38));
+  /* 10% Brand Accent (Sky Cerulean darkened for WCAG AA text on paper) */
+  --accent: oklch(0.47 0.122 240);
+  --accent-hover: oklch(0.40 0.125 240);
+  --accent-subtle: oklch(0.955 0.022 238);
+  --accent-border: oklch(0.84 0.055 238);
 
-  --emerald: light-dark(#0E7C5B, #22CA98);
-  --emerald-bright: light-dark(#22CA98, #2EE0AA);
-  --emerald-soft: light-dark(#E9FAF4, rgba(34, 202, 152, 0.14));
-  --emerald-border: light-dark(#9EEBD3, rgba(34, 202, 152, 0.38));
+  /* Semantic Status & Editorial Callout Roles */
+  --success: oklch(0.45 0.105 166);
+  --success-subtle: oklch(0.96 0.024 166);
+  --success-border: oklch(0.84 0.068 166);
 
-  --violet: light-dark(#6A42B8, #C4B0FF);
-  --violet-soft: light-dark(#F8F1FF, rgba(196, 176, 255, 0.14));
-  --violet-border: light-dark(#DFC8FA, rgba(196, 176, 255, 0.36));
+  --warning: oklch(0.48 0.132 33);
+  --warning-subtle: oklch(0.962 0.022 36);
+  --warning-border: oklch(0.85 0.068 35);
 
-  --amber: light-dark(#B84A2C, #F48668);
-  --amber-bright: light-dark(#F48668, #FF9A7E);
-  --amber-soft: light-dark(#FFF2EE, rgba(244, 134, 104, 0.15));
-  --amber-border: light-dark(#FBC9BB, rgba(244, 134, 104, 0.4));
+  --danger: oklch(0.49 0.185 15);
+  --danger-subtle: oklch(0.962 0.018 14);
+  --danger-border: oklch(0.85 0.068 15);
 
-  --rose: light-dark(#B91C45, #FB7185);
-  --rose-soft: light-dark(#FFF1F4, rgba(251, 113, 133, 0.14));
-  --rose-border: light-dark(#FECAD6, rgba(251, 113, 133, 0.38));
+  --info: oklch(0.47 0.122 240);
+  --info-subtle: oklch(0.955 0.022 238);
+  --info-border: oklch(0.84 0.055 238);
 
-  /* SVG Diagram Semantic Tokens — Auto Light & Dark */
-  --svg-bg: light-dark(#FFFFFF, #151824);
-  --svg-card: light-dark(#FAF7FE, #1D2131);
-  --svg-card-alt: light-dark(#F3ECF9, #262B40);
-  --svg-ink: light-dark(#242738, #F1F4FA);
-  --svg-muted: light-dark(#4E5166, #A0A8C0);
-  --svg-border: light-dark(#D5C9E6, #39405C);
-  --svg-arrow: light-dark(#4E5166, #A0A8C0);
-  --svg-accent: light-dark(#1B6FA6, #54A9E0);
-  --svg-accent-soft: light-dark(#E3F2FC, #1B344D);
-  --svg-emerald: light-dark(#0E7C5B, #22CA98);
-  --svg-emerald-soft: light-dark(#DFF8F0, #123B32);
-  --svg-amber: light-dark(#B84A2C, #F48668);
-  --svg-amber-soft: light-dark(#FDECE7, #422520);
-  --svg-violet: light-dark(#6A42B8, #C4B0FF);
-  --svg-violet-soft: light-dark(#F2E8FF, #2B2147);
-  --svg-rose: light-dark(#B91C45, #FB7185);
-  --svg-rose-soft: light-dark(#FFE5EC, #431B28);
+  --violet: oklch(0.46 0.155 294);
+  --violet-subtle: oklch(0.966 0.018 300);
+  --violet-border: oklch(0.85 0.058 298);
 
-  /* Layout Dimensions */
-  --header-height: 60px;
-  --sidebar-width: 272px;
-  --toc-width: 228px;
-  --measure: 74ch;
+  /* Volume Slice Tints (Restrained at rest, illuminated on hover) */
+  --slice-mint-rest: oklch(0.982 0.008 166);
+  --slice-mint-hover: oklch(0.952 0.032 166);
+  --slice-sky-rest: oklch(0.982 0.008 238);
+  --slice-sky-hover: oklch(0.950 0.030 238);
+  --slice-coral-rest: oklch(0.984 0.008 35);
+  --slice-coral-hover: oklch(0.954 0.028 35);
+  --slice-locked-a: oklch(0.968 0.008 290);
+  --slice-locked-b: oklch(0.954 0.010 290);
+
+  /* Focus, Selection & Radii */
+  --focus-ring: var(--accent);
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --selection-bg: oklch(0.89 0.065 238 / 0.55);
+  --selection-fg: oklch(0.20 0.025 277);
+
   --radius-sm: 6px;
   --radius-md: 10px;
-  --radius-lg: 16px;
-  --shadow-sm: light-dark(0 1px 3px rgba(78, 81, 102, 0.08), 0 2px 6px rgba(0, 0, 0, 0.38));
-  --shadow-md: light-dark(0 12px 30px rgba(78, 81, 102, 0.12), 0 14px 34px rgba(0, 0, 0, 0.52));
-  --focus-ring: 0 0 0 3px light-dark(rgba(84, 169, 224, 0.4), rgba(34, 202, 152, 0.42));
+  --radius-lg: 14px;
+  --radius-full: 9999px;
+
+  /* Shadows (Soft tinted editorial depth in light mode) */
+  --shadow-sm: 0 1px 2px oklch(0.25 0.028 277 / 0.06);
+  --shadow-md: 0 6px 20px -4px oklch(0.25 0.028 277 / 0.09);
+  --shadow-lg: 0 18px 42px -12px oklch(0.25 0.028 277 / 0.16);
+
+  /* Layout Dimensions & Z-Index Scale */
+  --header-height: 60px;
+  --sidebar-width: 268px;
+  --toc-width: 220px;
+  --measure: 66ch;
+
+  --z-dropdown: 1000;
+  --z-sticky: 1100;
+  --z-drawer: 1200;
+  --z-modal: 1300;
+  --z-toast: 1400;
+  --z-tooltip: 1500;
+
+  /* Motion Scale (Functional + Editorial) */
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 260ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* 87 Existing SVG Diagram Tokens (Auto-synced Light) */
+  --svg-bg: var(--bg-surface);
+  --svg-card: oklch(0.978 0.008 296);
+  --svg-card-alt: oklch(0.956 0.014 296);
+  --svg-ink: var(--text-primary);
+  --svg-muted: var(--text-muted);
+  --svg-border: var(--border-default);
+  --svg-arrow: var(--text-muted);
+  --svg-accent: var(--accent);
+  --svg-accent-soft: oklch(0.94 0.032 238);
+  --svg-emerald: var(--success);
+  --svg-emerald-soft: oklch(0.945 0.035 166);
+  --svg-amber: var(--warning);
+  --svg-amber-soft: oklch(0.95 0.032 35);
+  --svg-violet: var(--violet);
+  --svg-violet-soft: oklch(0.945 0.032 298);
+  --svg-rose: var(--danger);
+  --svg-rose-soft: oklch(0.95 0.028 15);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Deep Slate-Indigo Charcoal Surfaces (Derived from #4E5166, never pure #000) */
+  --bg-canvas: oklch(0.165 0.018 277);
+  --bg-surface: oklch(0.205 0.020 277);
+  --bg-subtle: oklch(0.24 0.022 278);
+  --bg-elevated: oklch(0.268 0.022 278);
+  --bg-inverse: oklch(0.945 0.008 277);
+  --bg-header: oklch(0.165 0.018 277 / 0.88);
+  --bg-code-inline: oklch(0.25 0.022 278);
+
+  /* Soft Off-White Ink (Never pure #FFF) */
+  --text-primary: oklch(0.945 0.008 277);
+  --text-muted: oklch(0.75 0.018 277);
+  --text-subtle: oklch(0.65 0.018 277);
+  --text-inverse: oklch(0.175 0.018 277);
+  --text-on-accent: oklch(0.16 0.018 277);
+  --text-on-warning: oklch(0.16 0.018 277);
+  --text-on-mint: oklch(0.15 0.026 166);
+
+  /* Hairline Low-Opacity White Borders */
+  --border-subtle: oklch(1 0 0 / 0.09);
+  --border-default: oklch(1 0 0 / 0.14);
+  --border-strong: oklch(1 0 0 / 0.30);
+
+  /* Luminous Balanced Accents */
+  --accent: oklch(0.75 0.115 236);
+  --accent-hover: oklch(0.81 0.105 236);
+  --accent-subtle: oklch(0.26 0.045 238);
+  --accent-border: oklch(0.45 0.085 238);
+
+  --success: oklch(0.78 0.135 166);
+  --success-subtle: oklch(0.255 0.045 166);
+  --success-border: oklch(0.44 0.085 166);
+
+  --warning: oklch(0.76 0.135 33);
+  --warning-subtle: oklch(0.27 0.048 33);
+  --warning-border: oklch(0.46 0.085 33);
+
+  --danger: oklch(0.73 0.165 15);
+  --danger-subtle: oklch(0.26 0.052 15);
+  --danger-border: oklch(0.46 0.095 15);
+
+  --info: oklch(0.75 0.115 236);
+  --info-subtle: oklch(0.26 0.045 238);
+  --info-border: oklch(0.45 0.085 238);
+
+  --violet: oklch(0.78 0.125 294);
+  --violet-subtle: oklch(0.265 0.048 294);
+  --violet-border: oklch(0.46 0.085 294);
+
+  /* Volume Slice Tints (Dark Mode) */
+  --slice-mint-rest: oklch(0.205 0.024 195);
+  --slice-mint-hover: oklch(0.255 0.046 172);
+  --slice-sky-rest: oklch(0.205 0.025 250);
+  --slice-sky-hover: oklch(0.26 0.048 242);
+  --slice-coral-rest: oklch(0.212 0.024 25);
+  --slice-coral-hover: oklch(0.27 0.048 28);
+  --slice-locked-a: oklch(0.188 0.018 277);
+  --slice-locked-b: oklch(0.204 0.020 277);
+
+  --focus-ring: var(--brand-mint);
+  --selection-bg: oklch(0.75 0.115 236 / 0.28);
+  --selection-fg: oklch(0.96 0.006 277);
+
+  --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.32);
+  --shadow-md: 0 8px 24px -4px oklch(0 0 0 / 0.45);
+  --shadow-lg: 0 20px 48px -12px oklch(0 0 0 / 0.6);
+
+  /* 87 Existing SVG Diagram Tokens (Auto-synced Dark) */
+  --svg-bg: oklch(0.185 0.018 277);
+  --svg-card: oklch(0.225 0.020 277);
+  --svg-card-alt: oklch(0.265 0.022 278);
+  --svg-ink: var(--text-primary);
+  --svg-muted: var(--text-muted);
+  --svg-border: oklch(0.38 0.025 278);
+  --svg-arrow: var(--text-muted);
+  --svg-accent: var(--accent);
+  --svg-accent-soft: oklch(0.26 0.052 240);
+  --svg-emerald: var(--success);
+  --svg-emerald-soft: oklch(0.255 0.052 166);
+  --svg-amber: var(--warning);
+  --svg-amber-soft: oklch(0.27 0.055 33);
+  --svg-violet: var(--violet);
+  --svg-violet-soft: oklch(0.27 0.055 294);
+  --svg-rose: var(--danger);
+  --svg-rose-soft: oklch(0.265 0.055 15);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+  }
 }

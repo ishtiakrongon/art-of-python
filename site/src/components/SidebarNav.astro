@@ -1,5 +1,6 @@
 ---
 import { getBook, groupChaptersByPart } from '@/data/books';
+import Icon from './Icon.astro';
 
 interface Props {
   bookId: string;
@@ -14,42 +15,53 @@ const norm = (p: string) => p.replace(/\/+$/, '') || '/';
 const active = norm(currentPath);
 ---
 
-<nav aria-label={`${book.title} chapters`}>
-  <a class="sidebar-book-title" href={`/${book.slug}/`}>
-    {book.roman}: {book.title}
-  </a>
-  <p class="sidebar-book-sub">{book.subtitle}</p>
+<nav aria-label={`${book.title} chapters`} class="space-y-5 text-[0.875rem]">
+  <div class="border-b border-line-subtle pb-3.5">
+    <a
+      class="block font-display text-[0.98rem] font-extrabold tracking-[-0.02em] text-fg no-underline transition-colors duration-(--duration-fast) hover:text-accent"
+      href={`/${book.slug}/`}
+    >
+      {book.roman}: {book.title}
+    </a>
+    <p class="mt-1 text-[0.8rem] leading-[1.45] text-fg-muted">{book.subtitle}</p>
+  </div>
 
-  <div class="sidebar-group">
-    <p class="sidebar-group-label">Start Here</p>
-    <ul class="sidebar-list">
+  <div>
+    <p class="mb-1.5 px-2.5 font-display text-[0.75rem] font-bold text-fg-subtle">
+      Start Here
+    </p>
+    <ul class="m-0 list-none space-y-0.5 p-0">
       <li>
         <a
-          class="sidebar-link"
+          class="group flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 font-medium text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg aria-[current=page]:bg-accent-subtle aria-[current=page]:font-bold aria-[current=page]:text-accent aria-[current=page]:ring-1 aria-[current=page]:ring-inset aria-[current=page]:ring-accent-border"
           href={`/${book.slug}/`}
           aria-current={active === `/${book.slug}` ? 'page' : undefined}
         >
-          <span class="ch-num">00</span>
-          <span>Book Overview & Syllabus</span>
+          <span class="w-5 shrink-0 text-center font-mono text-[0.74rem] font-semibold tabular-nums text-fg-subtle group-aria-[current=page]:text-accent">00</span>
+          <span class="leading-snug">Book Overview &amp; Syllabus</span>
         </a>
       </li>
       <li>
         <a
-          class="sidebar-link"
+          class="group flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 font-medium text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg aria-[current=page]:bg-accent-subtle aria-[current=page]:font-bold aria-[current=page]:text-accent aria-[current=page]:ring-1 aria-[current=page]:ring-inset aria-[current=page]:ring-accent-border"
           href={`/${book.slug}/preface/`}
           aria-current={active === `/${book.slug}/preface` ? 'page' : undefined}
         >
-          <span class="ch-num">★</span>
-          <span>Preface: Local Workshop</span>
+          <span class="flex w-5 shrink-0 justify-center text-fg-subtle group-aria-[current=page]:text-accent">
+            <Icon name="book-open" size={14} />
+          </span>
+          <span class="leading-snug">Preface: Local Workshop</span>
         </a>
       </li>
     </ul>
   </div>
 
   {[...grouped.entries()].map(([partName, chapters]) => (
-    <div class="sidebar-group">
-      <p class="sidebar-group-label">{partName}</p>
-      <ul class="sidebar-list">
+    <div>
+      <p class="mb-1.5 px-2.5 font-display text-[0.75rem] font-bold text-fg-subtle">
+        {partName}
+      </p>
+      <ul class="m-0 list-none space-y-0.5 p-0">
         {chapters.map((ch) => {
           const chBase = `/${book.slug}/${ch.slug}`;
           const isCurrentChapter = active === chBase || active.startsWith(`${chBase}/`);
@@ -58,9 +70,9 @@ const active = norm(currentPath);
           if (ch.status === 'planned') {
             return (
               <li>
-                <span class="sidebar-planned" title="Upcoming chapter">
-                  <span class="ch-num">{numStr}</span>
-                  <span>{ch.title}</span>
+                <span class="flex items-start gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-fg-subtle/75" title="Upcoming chapter">
+                  <span class="mt-0.5 w-5 shrink-0 text-center font-mono text-[0.74rem] tabular-nums">{numStr}</span>
+                  <span class="leading-snug">{ch.title}</span>
                 </span>
               </li>
             );
@@ -69,27 +81,30 @@ const active = norm(currentPath);
           return (
             <li>
               <a
-                class="sidebar-link"
+                class="group flex items-start gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 font-medium text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg aria-[current=page]:bg-accent-subtle aria-[current=page]:font-bold aria-[current=page]:text-accent aria-[current=page]:ring-1 aria-[current=page]:ring-inset aria-[current=page]:ring-accent-border"
                 href={`${chBase}/`}
                 aria-current={active === chBase ? 'page' : undefined}
               >
-                <span class="ch-num">{numStr}</span>
-                <span>{ch.title}</span>
+                <span class="mt-0.5 w-5 shrink-0 text-center font-mono text-[0.74rem] font-semibold tabular-nums text-fg-subtle group-aria-[current=page]:text-accent">
+                  {numStr}
+                </span>
+                <span class="leading-snug">{ch.title}</span>
               </a>
+
               {isCurrentChapter && (
-                <ul class="sidebar-sublist">
+                <ul class="m-0 ms-5 mt-1 mb-2 list-none space-y-0.5 border-s border-line ps-2.5">
                   <li>
                     <a
-                      class="sidebar-sublink"
+                      class="block rounded-[var(--radius-sm)] px-2 py-1 text-[0.8125rem] text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg aria-[current=page]:font-bold aria-[current=page]:text-accent"
                       href={`${chBase}/`}
                       aria-current={active === chBase ? 'page' : undefined}
                     >
-                      1. Theory & Diagrams
+                      1. Theory &amp; Diagrams
                     </a>
                   </li>
                   <li>
                     <a
-                      class="sidebar-sublink"
+                      class="block rounded-[var(--radius-sm)] px-2 py-1 text-[0.8125rem] text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg aria-[current=page]:font-bold aria-[current=page]:text-accent"
                       href={`${chBase}/project/`}
                       aria-current={active === `${chBase}/project` ? 'page' : undefined}
                     >
@@ -98,7 +113,7 @@ const active = norm(currentPath);
                   </li>
                   <li>
                     <a
-                      class="sidebar-sublink"
+                      class="block rounded-[var(--radius-sm)] px-2 py-1 text-[0.8125rem] text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg aria-[current=page]:font-bold aria-[current=page]:text-accent"
                       href={`${chBase}/exercises/`}
                       aria-current={active === `${chBase}/exercises` ? 'page' : undefined}
                     >
@@ -107,7 +122,7 @@ const active = norm(currentPath);
                   </li>
                   <li>
                     <a
-                      class="sidebar-sublink"
+                      class="block rounded-[var(--radius-sm)] px-2 py-1 text-[0.8125rem] text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg aria-[current=page]:font-bold aria-[current=page]:text-accent"
                       href={`${chBase}/solutions/`}
                       aria-current={active === `${chBase}/solutions` ? 'page' : undefined}
                     >

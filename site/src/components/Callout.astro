@@ -1,37 +1,68 @@
 ---
+import Icon, { type IconName } from './Icon.astro';
+
 interface Props {
   kind: 'definition' | 'under-the-hood' | 'engineering-note' | 'mistake' | 'debugging' | 'checkpoint';
   title?: string;
 }
 
-const DEFAULT_TITLES: Record<Props['kind'], string> = {
-  definition: 'Core Definition',
-  'under-the-hood': 'Under the Hood',
-  'engineering-note': 'Engineering Judgment',
-  mistake: 'Common Mistake',
-  debugging: 'Debugging Lab',
-  checkpoint: 'Local Checkpoint',
-};
-
-const ICONS: Record<Props['kind'], string> = {
-  definition: '◈',
-  'under-the-hood': '⚙',
-  'engineering-note': '✦',
-  mistake: '⚠',
-  debugging: '⛨',
-  checkpoint: '✓',
+const CONFIG: Record<
+  Props['kind'],
+  { title: string; icon: IconName; box: string; head: string }
+> = {
+  definition: {
+    title: 'Core Definition',
+    icon: 'info',
+    box: 'bg-accent-subtle border-accent-border',
+    head: 'text-accent',
+  },
+  'under-the-hood': {
+    title: 'Under the Hood',
+    icon: 'cpu',
+    box: 'bg-violet-subtle border-violet-border',
+    head: 'text-violet',
+  },
+  'engineering-note': {
+    title: 'Engineering Judgment',
+    icon: 'compass',
+    box: 'bg-success-subtle border-success-border',
+    head: 'text-success',
+  },
+  mistake: {
+    title: 'Common Mistake',
+    icon: 'alert-triangle',
+    box: 'bg-warning-subtle border-warning-border',
+    head: 'text-warning',
+  },
+  debugging: {
+    title: 'Debugging Lab',
+    icon: 'shield-alert',
+    box: 'bg-danger-subtle border-danger-border',
+    head: 'text-danger',
+  },
+  checkpoint: {
+    title: 'Local Checkpoint',
+    icon: 'check-circle',
+    box: 'bg-success-subtle border-success-border',
+    head: 'text-success',
+  },
 };
 
 const { kind, title } = Astro.props;
-const label = title ?? DEFAULT_TITLES[kind];
+const cfg = CONFIG[kind];
+const label = title ?? cfg.title;
 ---
 
-<aside class="callout" data-kind={kind} aria-label={label}>
-  <p class="callout-title">
-    <span aria-hidden="true">{ICONS[kind]}</span>
+<aside
+  class={`callout my-6 rounded-[var(--radius-md)] border px-5 py-4 ${cfg.box}`}
+  data-kind={kind}
+  aria-label={label}
+>
+  <p class={`mb-2 flex items-center gap-2 font-display text-[0.875rem] font-bold tracking-[-0.01em] ${cfg.head}`}>
+    <Icon name={cfg.icon} size={16} />
     <span>{label}</span>
   </p>
-  <div class="callout-body">
+  <div class="callout-body text-[0.96rem] leading-[1.66] text-fg [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
     <slot />
   </div>
 </aside>

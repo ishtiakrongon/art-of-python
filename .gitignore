@@ -23,3 +23,14 @@ references/
 # Reference book PDFs (keep local; never commit copyrighted binaries)
 references/*.pdf
 references/*.PDF
+
+# Local-only project agent skills (Impeccable & Frontend Design)
+.agent/
+.agents/
+
+# Local-only frontend design operating manual & related docs
+docs/modern-design-philosophy.md
+docs/design-tokens.md
+docs/skill-setup.md
+docs/design-decisions.md
+docs/design-archetypes/

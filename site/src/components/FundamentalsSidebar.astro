@@ -1,5 +1,6 @@
 ---
 import { FUNDAMENTALS_MODULES } from '@/data/fundamentals';
+import Icon from './Icon.astro';
 
 interface Props {
   currentPath: string;
@@ -10,31 +11,42 @@ const norm = (p: string) => p.replace(/\/+$/, '') || '/';
 const active = norm(currentPath);
 ---
 
-<nav aria-label="Python Fundamentals 101 modules">
-  <a class="sidebar-book-title" href="/fundamentals-101/">
-    Python Fundamentals 101
-  </a>
-  <p class="sidebar-book-sub">Concise Non-OOP Python 3.14+ Refresher</p>
+<nav aria-label="Python Fundamentals 101 modules" class="space-y-5 text-[0.875rem]">
+  <div class="border-b border-line-subtle pb-3.5">
+    <a
+      class="block font-display text-[0.98rem] font-extrabold tracking-[-0.02em] text-fg no-underline transition-colors duration-(--duration-fast) hover:text-success"
+      href="/fundamentals-101/"
+    >
+      Python Fundamentals 101
+    </a>
+    <p class="mt-1 text-[0.8rem] leading-[1.45] text-fg-muted">
+      Concise non-OOP Python 3.14+ refresher
+    </p>
+  </div>
 
-  <div class="sidebar-group">
-    <p class="sidebar-group-label">Overview</p>
-    <ul class="sidebar-list">
+  <div>
+    <p class="mb-1.5 px-2.5 font-display text-[0.75rem] font-bold text-fg-subtle">
+      Overview
+    </p>
+    <ul class="m-0 list-none space-y-0.5 p-0">
       <li>
         <a
-          class="sidebar-link"
+          class="group flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 font-medium text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg aria-[current=page]:bg-success-subtle aria-[current=page]:font-bold aria-[current=page]:text-success aria-[current=page]:ring-1 aria-[current=page]:ring-inset aria-[current=page]:ring-success-border"
           href="/fundamentals-101/"
           aria-current={active === '/fundamentals-101' ? 'page' : undefined}
         >
-          <span class="ch-num">00</span>
-          <span>Track Overview</span>
+          <span class="w-5 shrink-0 text-center font-mono text-[0.74rem] font-semibold tabular-nums text-fg-subtle group-aria-[current=page]:text-success">00</span>
+          <span class="leading-snug">Track Overview</span>
         </a>
       </li>
     </ul>
   </div>
 
-  <div class="sidebar-group">
-    <p class="sidebar-group-label">Core Modules (Non-OOP)</p>
-    <ul class="sidebar-list">
+  <div>
+    <p class="mb-1.5 px-2.5 font-display text-[0.75rem] font-bold text-fg-subtle">
+      Core Modules (Non-OOP)
+    </p>
+    <ul class="m-0 list-none space-y-0.5 p-0">
       {FUNDAMENTALS_MODULES.map((mod) => {
         const modBase = `/fundamentals-101/${mod.slug}`;
         const isCurrent = active === modBase || active.startsWith(`${modBase}/`);
@@ -43,18 +55,21 @@ const active = norm(currentPath);
         return (
           <li>
             <a
-              class="sidebar-link"
+              class="group flex items-start gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 font-medium text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg aria-[current=page]:bg-success-subtle aria-[current=page]:font-bold aria-[current=page]:text-success aria-[current=page]:ring-1 aria-[current=page]:ring-inset aria-[current=page]:ring-success-border"
               href={`${modBase}/`}
               aria-current={active === modBase ? 'page' : undefined}
             >
-              <span class="ch-num">{numStr}</span>
-              <span>{mod.title}</span>
+              <span class="mt-0.5 w-5 shrink-0 text-center font-mono text-[0.74rem] font-semibold tabular-nums text-fg-subtle group-aria-[current=page]:text-success">
+                {numStr}
+              </span>
+              <span class="leading-snug">{mod.title}</span>
             </a>
+
             {isCurrent && (
-              <ul class="sidebar-sublist">
+              <ul class="m-0 ms-5 mt-1 mb-2 list-none space-y-0.5 border-s border-line ps-2.5">
                 <li>
                   <a
-                    class="sidebar-sublink"
+                    class="block rounded-[var(--radius-sm)] px-2 py-1 text-[0.8125rem] text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg aria-[current=page]:font-bold aria-[current=page]:text-success"
                     href={`${modBase}/`}
                     aria-current={active === modBase ? 'page' : undefined}
                   >
@@ -63,7 +78,7 @@ const active = norm(currentPath);
                 </li>
                 <li>
                   <a
-                    class="sidebar-sublink"
+                    class="block rounded-[var(--radius-sm)] px-2 py-1 text-[0.8125rem] text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg aria-[current=page]:font-bold aria-[current=page]:text-success"
                     href={`${modBase}/exercises/`}
                     aria-current={active === `${modBase}/exercises` ? 'page' : undefined}
                   >
@@ -72,7 +87,7 @@ const active = norm(currentPath);
                 </li>
                 <li>
                   <a
-                    class="sidebar-sublink"
+                    class="block rounded-[var(--radius-sm)] px-2 py-1 text-[0.8125rem] text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg aria-[current=page]:font-bold aria-[current=page]:text-success"
                     href={`${modBase}/solutions/`}
                     aria-current={active === `${modBase}/solutions` ? 'page' : undefined}
                   >
@@ -87,13 +102,20 @@ const active = norm(currentPath);
     </ul>
   </div>
 
-  <div class="sidebar-group">
-    <p class="sidebar-group-label">Next Step</p>
-    <ul class="sidebar-list">
+  <div class="border-t border-line-subtle pt-4">
+    <p class="mb-1.5 px-2.5 font-display text-[0.75rem] font-bold text-fg-subtle">
+      Continue Series
+    </p>
+    <ul class="m-0 list-none space-y-0.5 p-0">
       <li>
-        <a class="sidebar-link" href="/book-01/">
-          <span class="ch-num">→</span>
-          <span>Book I: Python OOP</span>
+        <a
+          class="flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 font-medium text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-accent"
+          href="/book-01/"
+        >
+          <span class="flex w-5 shrink-0 justify-center text-accent">
+            <Icon name="arrow-right" size={14} />
+          </span>
+          <span class="leading-snug">Book I: Python OOP</span>
         </a>
       </li>
     </ul>

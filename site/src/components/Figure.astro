@@ -7,12 +7,12 @@ interface Props {
 const { number, caption } = Astro.props;
 ---
 
-<figure class="book-figure">
-  <div class="book-figure-canvas">
+<figure class="book-figure my-7 overflow-hidden rounded-[var(--radius-lg)] border border-line bg-surface shadow-(--shadow-sm)">
+  <div class="book-figure-canvas overflow-x-auto bg-surface p-4 sm:p-5 [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-w-full">
     <slot />
   </div>
-  <figcaption class="book-figure-caption">
-    <strong>Figure {number}</strong>
-    {caption}
+  <figcaption class="border-t border-line-subtle bg-subtle/60 px-4 py-3 text-[0.875rem] leading-[1.55] text-fg-muted sm:px-5">
+    <strong class="me-1.5 font-display font-bold tabular-nums text-fg">Figure {number}</strong>
+    <span>{caption}</span>
   </figcaption>
 </figure>

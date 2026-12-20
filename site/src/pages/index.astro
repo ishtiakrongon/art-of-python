@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
+import Icon from '@/components/Icon.astro';
 import { BOOKS } from '@/data/books';
 import { FUNDAMENTALS_MODULES } from '@/data/fundamentals';
 
@@ -12,240 +13,295 @@ const book5 = BOOKS.find((b) => b.id === 'book-05')!;
 
 <BaseLayout
   title="The Art of Python — From Rookie Python Explorer to Mastering Python Backend Engineering"
-  description="A pure-reading, visual digital textbook library for Python 3.14+. Revise Fundamentals 101, master Python OOP in Book I, design systems & algorithms in Book II, and build locally in VS Code."
+  description="A pure-reading, visual digital textbook library for Python 3.14+. Revise Fundamentals 101, master Python OOP in Book I, design systems and algorithms in Book II, and build locally in VS Code."
 >
-  <main id="main-content" data-pagefind-body>
-    <!-- Hero Header -->
-    <section class="v2-hero">
-      <div class="v2-hero-inner">
-        <span class="v2-hero-eyebrow">
-          <span>●</span>
-          <span>Python 3.14+ Engineering Library · Pure Reading + Local VS Code</span>
-        </span>
+  <main id="main-content" class="flex-1" data-pagefind-body>
+    <!-- Compact Editorial Masthead (Single Focal Point + One Primary CTA) -->
+    <section class="border-b border-line-subtle bg-canvas">
+      <div class="mx-auto max-w-[1280px] px-4 py-9 sm:px-6 md:py-11">
+        <div class="max-w-[74ch]">
+          <h1 class="m-0 font-display text-[clamp(2rem,1.45rem+1.85vw,3.05rem)] font-extrabold leading-[1.09] tracking-[-0.032em] text-balance text-fg">
+            From <span class="text-success">Rookie Python Explorer</span> to Mastering Python
+            <span class="text-violet">Backend Engineering</span>
+          </h1>
 
-        <h1 class="v2-hero-title">
-          From <span class="hero-accent-mint">Rookie Python Explorer</span> to Mastering
-          <span class="hero-accent-sky">Python Backend Engineering</span>
-        </h1>
+          <p class="mt-4 max-w-[64ch] text-[1.03125rem] leading-[1.68] text-fg-muted">
+            A quiet coding workshop built for Windows split-screen study. Read the mental models
+            and diagrams on one half of your monitor—then open VS Code on the other, write real
+            Python <code class="rounded bg-code-inline px-1.5 py-0.5 font-mono text-[0.86rem] text-fg">3.14+</code>,
+            test everything with <code class="rounded bg-code-inline px-1.5 py-0.5 font-mono text-[0.86rem] text-fg">pytest</code>,
+            and build genuine engineering instinct.
+          </p>
 
-        <p class="v2-hero-dialogue">
-          Welcome to your quiet coding workshop. No browser sandboxes, no streak badges, and no
-          fill-in-the-blank shortcuts. <strong>Read the mental models and diagrams on the left half
-          of your screen</strong>—then open VS Code on the right, write real Python 3.14+, break
-          things, test them with <code>pytest</code>, and build genuine engineering instinct.
-        </p>
+          <div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <a
+              class="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] bg-inverse px-5 py-2.5 font-display text-[0.92rem] font-bold text-fg-inverse no-underline shadow-(--shadow-sm) transition-opacity duration-(--duration-fast) hover:opacity-90"
+              href="/fundamentals-101/"
+            >
+              <span>Start Fundamentals 101</span>
+              <Icon name="arrow-right" size={16} />
+            </a>
 
-        <div class="v2-hero-actions">
-          <a class="btn-mint" href="/fundamentals-101/">
-            Start Fundamentals 101 →
-          </a>
-          <a class="btn-pill-outline" href="/book-01/">
-            Open Book I: Python OOP (18 Chapters)
-          </a>
-          <a class="btn-pill-outline" href="/exercises/">
-            Browse All Exercises
-          </a>
+            <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-[0.9rem] font-display font-semibold">
+              <a
+                class="text-fg-muted underline decoration-line-strong decoration-[1.5px] underline-offset-4 transition-colors duration-(--duration-fast) hover:text-accent hover:decoration-accent"
+                href="/book-01/"
+              >
+                Open Book I: Python OOP
+              </a>
+              <a
+                class="text-fg-muted underline decoration-line-strong decoration-[1.5px] underline-offset-4 transition-colors duration-(--duration-fast) hover:text-warning hover:decoration-warning"
+                href="/book-02/"
+              >
+                Open Book II: Design &amp; Algorithms
+              </a>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Paired Interlocking Diagonal-Sliced Book Showcase -->
-    <section class="slices-section" aria-labelledby="series-showcase-heading">
-      <div class="slices-header">
+    <!-- Signature Moment: Refined Interlocking Diagonal-Sliced Bookshelf -->
+    <section class="mx-auto max-w-[1280px] px-4 py-8 sm:px-6 md:py-10" aria-labelledby="series-showcase-heading">
+      <div class="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 id="series-showcase-heading">Your Learning Path — Volume by Volume</h2>
-          <p>
-            Hover any unlocked slice to illuminate your next destination. Volumes III–V unlock sequentially as you progress.
+          <h2
+            id="series-showcase-heading"
+            class="m-0 font-display text-[clamp(1.25rem,1.1rem+0.55vw,1.6rem)] font-extrabold tracking-[-0.025em] text-fg"
+          >
+            Series Volumes
+          </h2>
+          <p class="mt-1 text-[0.92rem] text-fg-muted">
+            Three unlocked volumes live now. Volumes III–V unlock sequentially as the series grows.
           </p>
         </div>
+        <a
+          class="inline-flex items-center gap-1.5 font-display text-[0.84rem] font-semibold text-accent no-underline transition-colors duration-(--duration-fast) hover:text-accent-hover"
+          href="/exercises/"
+        >
+          <span>Browse all 41 exercise sets</span>
+          <Icon name="arrow-right" size={14} />
+        </a>
       </div>
 
-      <div class="slices-stack">
-        <!-- ROW 1: UNLOCKED — Fundamentals 101 ⧸ Book I -->
+      <div class="flex flex-col gap-4">
+        <!-- ROW 1: Fundamentals 101 (Mint) ⧸ Book I (Sky) -->
         <div class="slice-row">
-          <a class="slice-panel slice-left is-unlocked tone-mint" href="/fundamentals-101/">
+          <a class="slice-panel slice-left is-unlocked tone-mint group" href="/fundamentals-101/">
             <div>
-              <div class="slice-top-row">
-                <span class="slice-vol">Track 0 · Pre-OOP Refresher</span>
-                <span class="slice-unlock-pill">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="11" width="18" height="11" rx="2" />
-                    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
-                  </svg>
-                  Unlocked
+              <div class="mb-3 flex items-center justify-between gap-3">
+                <span class="font-mono text-[0.76rem] font-semibold tabular-nums text-fg-muted">
+                  Track 0 · Pre-OOP Refresher
+                </span>
+                <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-success-border bg-success-subtle px-2.5 py-0.5 font-display text-[0.74rem] font-bold text-success">
+                  <Icon name="lock-open" size={12} />
+                  <span>Unlocked</span>
                 </span>
               </div>
-              <h3 class="slice-title">Python Fundamentals 101</h3>
-              <p class="slice-desc">
-                Fast, crisp non-OOP revision of Python 3.14+ types, loops, collections, functions,
-                files, and <code>pytest</code>—paired with 42 Easy, Medium &amp; Hard exercises.
+              <h3 class="m-0 font-display text-[clamp(1.25rem,1.1rem+0.5vw,1.58rem)] font-extrabold leading-[1.18] tracking-[-0.025em] text-fg">
+                Python Fundamentals 101
+              </h3>
+              <p class="mt-2 max-w-[44ch] text-[0.925rem] leading-[1.58] text-fg-muted">
+                Crisp non-OOP revision of Python 3.14+ types, control flow, collections, functions,
+                files, and <code class="font-mono text-[0.84rem] text-fg">pytest</code> with 42 tiered exercises.
               </p>
             </div>
-            <div class="slice-footer">
-              <span>{FUNDAMENTALS_MODULES.length} Concise Modules · 42 Exercises</span>
-              <span class="slice-cta">Enter Track 0 →</span>
+            <div class="mt-5 flex items-center justify-between gap-3 border-t border-line-subtle pt-3 text-[0.82rem]">
+              <span class="font-medium tabular-nums text-fg-subtle">
+                {FUNDAMENTALS_MODULES.length} modules, 42 exercises
+              </span>
+              <span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-display font-bold text-success">
+                <span>Read Track 0</span>
+                <Icon name="arrow-right" size={14} class="transition-transform duration-(--duration-fast) motion-safe:group-hover:translate-x-0.5" />
+              </span>
             </div>
           </a>
 
-          <a class="slice-panel slice-right is-unlocked tone-sky" href="/book-01/">
+          <a class="slice-panel slice-right is-unlocked tone-sky group" href="/book-01/">
             <div>
-              <div class="slice-top-row">
-                <span class="slice-vol">Book I · Complete Volume</span>
-                <span class="slice-unlock-pill">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="11" width="18" height="11" rx="2" />
-                    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
-                  </svg>
-                  Unlocked
+              <div class="mb-3 flex items-center justify-between gap-3">
+                <span class="font-mono text-[0.76rem] font-semibold tabular-nums text-fg-muted">
+                  Book I · Complete Volume
+                </span>
+                <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-accent-border bg-accent-subtle px-2.5 py-0.5 font-display text-[0.74rem] font-bold text-accent">
+                  <Icon name="lock-open" size={12} />
+                  <span>Unlocked</span>
                 </span>
               </div>
-              <h3 class="slice-title">{book1.title}</h3>
-              <p class="slice-desc">
-                Master objects, memory models, protocols, dataclasses, dunders, descriptors, ADTs,
-                and a full multi-module Hotel Housekeeping CLI capstone.
+              <h3 class="m-0 font-display text-[clamp(1.25rem,1.1rem+0.5vw,1.58rem)] font-extrabold leading-[1.18] tracking-[-0.025em] text-fg">
+                {book1.title}
+              </h3>
+              <p class="mt-2 max-w-[44ch] text-[0.925rem] leading-[1.58] text-fg-muted">
+                Objects, memory frames, protocols, dataclasses, dunders, descriptors, ADTs, and a
+                multi-module Hotel Housekeeping CLI capstone.
               </p>
             </div>
-            <div class="slice-footer">
-              <span>18 Full Chapters · 47 Diagrams · 178 Tests</span>
-              <span class="slice-cta">Open Book I →</span>
+            <div class="mt-5 flex items-center justify-between gap-3 border-t border-line-subtle pt-3 text-[0.82rem]">
+              <span class="font-medium tabular-nums text-fg-subtle">
+                18 chapters, 47 diagrams, 178 tests
+              </span>
+              <span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-display font-bold text-accent">
+                <span>Read Book I</span>
+                <Icon name="arrow-right" size={14} class="transition-transform duration-(--duration-fast) motion-safe:group-hover:translate-x-0.5" />
+              </span>
             </div>
           </a>
         </div>
 
-        <!-- ROW 2: Book II (UNLOCKED!) ⧸ Book III (LOCKED) -->
+        <!-- ROW 2: Book II (Coral Unlocked) ⧸ Book III (Locked) -->
         <div class="slice-row">
-          <a class="slice-panel slice-left is-unlocked tone-coral" href="/book-02/">
+          <a class="slice-panel slice-left is-unlocked tone-coral group" href="/book-02/">
             <div>
-              <div class="slice-top-row">
-                <span class="slice-vol">{book2.roman} · Complete Volume</span>
-                <span class="slice-unlock-pill">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="11" width="18" height="11" rx="2" />
-                    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
-                  </svg>
-                  Unlocked
+              <div class="mb-3 flex items-center justify-between gap-3">
+                <span class="font-mono text-[0.76rem] font-semibold tabular-nums text-fg-muted">
+                  {book2.roman} · Complete Volume
+                </span>
+                <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-warning-border bg-warning-subtle px-2.5 py-0.5 font-display text-[0.74rem] font-bold text-warning">
+                  <Icon name="lock-open" size={12} />
+                  <span>Unlocked</span>
                 </span>
               </div>
-              <h3 class="slice-title">{book2.title}</h3>
-              <p class="slice-desc">
-                Story-driven design principles, Pythonic patterns, and classic CS algorithms—sorting
-                engines, queue simulations, postfix evaluators, BSTs, and Dijkstra routing.
+              <h3 class="m-0 font-display text-[clamp(1.25rem,1.1rem+0.5vw,1.58rem)] font-extrabold leading-[1.18] tracking-[-0.025em] text-fg">
+                {book2.title}
+              </h3>
+              <p class="mt-2 max-w-[44ch] text-[0.925rem] leading-[1.58] text-fg-muted">
+                System modeling, Pythonic patterns, and classic CS algorithms—sorting engines,
+                queue simulations, postfix evaluators, BSTs, and Dijkstra routing.
               </p>
             </div>
-            <div class="slice-footer">
-              <span>16 Full Chapters · Algorithms &amp; Patterns · Capstone</span>
-              <span class="slice-cta">Open Book II →</span>
+            <div class="mt-5 flex items-center justify-between gap-3 border-t border-line-subtle pt-3 text-[0.82rem]">
+              <span class="font-medium tabular-nums text-fg-subtle">
+                16 chapters, 40 diagrams, 132 tests
+              </span>
+              <span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-display font-bold text-warning">
+                <span>Read Book II</span>
+                <Icon name="arrow-right" size={14} class="transition-transform duration-(--duration-fast) motion-safe:group-hover:translate-x-0.5" />
+              </span>
             </div>
           </a>
 
-          <article class="slice-panel slice-right is-locked tone-slate-alt" aria-disabled="true">
+          <article class="slice-panel slice-right is-locked tone-locked-alt" aria-disabled="true">
             <div>
-              <div class="slice-top-row">
-                <span class="slice-vol">{book3.roman} · Web &amp; Relational Data</span>
-                <span class="slice-lock-pill">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="11" width="18" height="11" rx="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                  </svg>
-                  Locked · Coming Soon
+              <div class="mb-3 flex items-center justify-between gap-3">
+                <span class="font-mono text-[0.76rem] font-medium tabular-nums text-fg-subtle">
+                  {book3.roman} · Web &amp; Relational Data
+                </span>
+                <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface/80 px-2.5 py-0.5 font-display text-[0.74rem] font-semibold text-fg-subtle">
+                  <Icon name="lock" size={12} />
+                  <span>Coming soon</span>
                 </span>
               </div>
-              <h3 class="slice-title">{book3.title}</h3>
-              <p class="slice-desc">
-                TCP/HTTP from first principles, REST contracts, relational SQL &amp; indexes, ACID
-                transactions, web security boundaries, and bounded async I/O.
+              <h3 class="m-0 font-display text-[clamp(1.25rem,1.1rem+0.5vw,1.58rem)] font-bold leading-[1.18] tracking-[-0.025em] text-fg-muted">
+                {book3.title}
+              </h3>
+              <p class="mt-2 max-w-[44ch] text-[0.925rem] leading-[1.58] text-fg-subtle">
+                TCP and HTTP from first principles, REST contracts, relational SQL and indexes,
+                ACID transactions, web security boundaries, and async I/O.
               </p>
             </div>
-            <div class="slice-footer">
-              <span>{book3.chapterCount} Planned Chapters · Service Blueprint</span>
-              <span>Coming Soon</span>
+            <div class="mt-5 flex items-center justify-between gap-3 border-t border-line-subtle pt-3 text-[0.82rem] text-fg-subtle">
+              <span class="tabular-nums">{book3.chapterCount} planned chapters</span>
+              <span class="font-display font-semibold">Up next</span>
             </div>
           </article>
         </div>
 
-        <!-- ROW 3: LOCKED — Book IV ⧸ Book V -->
+        <!-- ROW 3: Book IV (Locked) ⧸ Book V (Locked) -->
         <div class="slice-row">
-          <article class="slice-panel slice-left is-locked tone-slate-alt" aria-disabled="true">
+          <article class="slice-panel slice-left is-locked tone-locked-alt" aria-disabled="true">
             <div>
-              <div class="slice-top-row">
-                <span class="slice-vol">{book4.roman} · Modern API Engineering</span>
-                <span class="slice-lock-pill">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="11" width="18" height="11" rx="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                  </svg>
-                  Locked · Coming Soon
+              <div class="mb-3 flex items-center justify-between gap-3">
+                <span class="font-mono text-[0.76rem] font-medium tabular-nums text-fg-subtle">
+                  {book4.roman} · Modern API Engineering
+                </span>
+                <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface/80 px-2.5 py-0.5 font-display text-[0.74rem] font-semibold text-fg-subtle">
+                  <Icon name="lock" size={12} />
+                  <span>Coming soon</span>
                 </span>
               </div>
-              <h3 class="slice-title">{book4.title}</h3>
-              <p class="slice-desc">
-                Engineer typed FastAPI modular monoliths with Pydantic v2, SQLAlchemy 2.x, Alembic
-                migrations, auth policies, Docker, and full regression suites.
+              <h3 class="m-0 font-display text-[clamp(1.25rem,1.1rem+0.5vw,1.58rem)] font-bold leading-[1.18] tracking-[-0.025em] text-fg-muted">
+                {book4.title}
+              </h3>
+              <p class="mt-2 max-w-[44ch] text-[0.925rem] leading-[1.58] text-fg-subtle">
+                Typed FastAPI modular monoliths with Pydantic v2, SQLAlchemy 2.x, Alembic
+                migrations, auth policies, Docker, and API regression suites.
               </p>
             </div>
-            <div class="slice-footer">
-              <span>{book4.chapterCount} Planned Chapters · Hotel Operations API</span>
-              <span>Coming Soon</span>
+            <div class="mt-5 flex items-center justify-between gap-3 border-t border-line-subtle pt-3 text-[0.82rem] text-fg-subtle">
+              <span class="tabular-nums">{book4.chapterCount} planned chapters</span>
+              <span class="font-display font-semibold">Planned</span>
             </div>
           </article>
 
           <article class="slice-panel slice-right is-locked" aria-disabled="true">
             <div>
-              <div class="slice-top-row">
-                <span class="slice-vol">{book5.roman} · Systems &amp; Operations</span>
-                <span class="slice-lock-pill">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="11" width="18" height="11" rx="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                  </svg>
-                  Locked · Coming Soon
+              <div class="mb-3 flex items-center justify-between gap-3">
+                <span class="font-mono text-[0.76rem] font-medium tabular-nums text-fg-subtle">
+                  {book5.roman} · Systems &amp; Operations
+                </span>
+                <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface/80 px-2.5 py-0.5 font-display text-[0.74rem] font-semibold text-fg-subtle">
+                  <Icon name="lock" size={12} />
+                  <span>Coming soon</span>
                 </span>
               </div>
-              <h3 class="slice-title">{book5.title}</h3>
-              <p class="slice-desc">
+              <h3 class="m-0 font-display text-[clamp(1.25rem,1.1rem+0.5vw,1.58rem)] font-bold leading-[1.18] tracking-[-0.025em] text-fg-muted">
+                {book5.title}
+              </h3>
+              <p class="mt-2 max-w-[44ch] text-[0.925rem] leading-[1.58] text-fg-subtle">
                 Hexagonal boundaries, transactional outbox, caching, durable workers, observability
-                &amp; SLOs, profiling, scaling trade-offs, and recovery drills.
+                and SLOs, profiling, scaling trade-offs, and recovery drills.
               </p>
             </div>
-            <div class="slice-footer">
-              <span>{book5.chapterCount} Planned Chapters · Architecture Defense</span>
-              <span>Coming Soon</span>
+            <div class="mt-5 flex items-center justify-between gap-3 border-t border-line-subtle pt-3 text-[0.82rem] text-fg-subtle">
+              <span class="tabular-nums">{book5.chapterCount} planned chapters</span>
+              <span class="font-display font-semibold">Planned</span>
             </div>
           </article>
         </div>
       </div>
 
-      <!-- Quiet 4-card Engineering Pillars -->
-      <section class="principles-grid" aria-label="How this library works">
-        <div class="principle-card">
-          <h3>Picture-First Mental Models</h3>
-          <p>
-            Every core mechanism—memory frames, <code>self</code> binding, aliasing, MRO, and state
-            machines—is illustrated with crisp, theme-aware diagrams.
-          </p>
+      <!-- Quiet Editorial Colophon Strip (Replaces generic 4-card filler grid) -->
+      <dl
+        class="mt-12 grid grid-cols-1 gap-6 border-t border-line-subtle pt-8 sm:grid-cols-2 lg:grid-cols-4"
+        aria-label="Library engineering standards"
+      >
+        <div>
+          <dt class="font-display text-[0.875rem] font-bold text-fg">
+            Verified Python 3.14+ source
+          </dt>
+          <dd class="m-0 mt-1 text-[0.85rem] leading-[1.58] text-fg-muted">
+            Every listing imports from real <code class="font-mono text-[0.8rem]">.py</code> files
+            checked by Ruff, Pyright, and <span class="font-semibold tabular-nums text-fg">374</span> tests.
+          </dd>
         </div>
-        <div class="principle-card">
-          <h3>100% Tested Python 3.14+</h3>
-          <p>
-            Every listing imports directly from verified <code>.py</code> files checked by Ruff,
-            Pyright, and <code>pytest</code>. Zero broken or stale snippets.
-          </p>
+        <div>
+          <dt class="font-display text-[0.875rem] font-bold text-fg">
+            Picture-first mental models
+          </dt>
+          <dd class="m-0 mt-1 text-[0.85rem] leading-[1.58] text-fg-muted">
+            <span class="font-semibold tabular-nums text-fg">87</span> custom theme-aware SVG
+            diagrams trace memory frames, binding, state machines, and graph paths.
+          </dd>
         </div>
-        <div class="principle-card">
-          <h3>Split-Screen Study Mode</h3>
-          <p>
-            Built for Windows side-by-side coding: drawers tuck cleanly below 1240px and every
-            code line stays under 78 characters.
-          </p>
+        <div>
+          <dt class="font-display text-[0.875rem] font-bold text-fg">
+            Split-screen ergonomics
+          </dt>
+          <dd class="m-0 mt-1 text-[0.85rem] leading-[1.58] text-fg-muted">
+            Sidebars tuck cleanly below <span class="tabular-nums">1240px</span> and every code
+            line stays within <span class="tabular-nums">78</span> characters beside VS Code.
+          </dd>
         </div>
-        <div class="principle-card">
-          <h3>Tiered Exercises &amp; Solutions</h3>
-          <p>
-            Practice with Easy, Medium, and Hard problems, progressive hints, and separate
-            annotated solutions so you think before peeking.
-          </p>
+        <div>
+          <dt class="font-display text-[0.875rem] font-bold text-fg">
+            Tiered practice, zero spoilers
+          </dt>
+          <dd class="m-0 mt-1 text-[0.85rem] leading-[1.58] text-fg-muted">
+            Easy, Medium, and Hard problems with progressive hints and separate annotated
+            solutions pages.
+          </dd>
         </div>
-      </section>
+      </dl>
     </section>
   </main>
 </BaseLayout>

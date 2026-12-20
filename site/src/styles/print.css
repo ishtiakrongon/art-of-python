@@ -1,37 +1,82 @@
-/* Clean Print Stylesheet */
+/* ==========================================================================
+ * Print Stylesheet — Paper-Ready Textbook Chapters
+ * Hides navigation chrome, preserves high-contrast ink, diagrams & code.
+ * ========================================================================== */
 @media print {
-  :root {
-    color-scheme: light !important;
+  @page {
+    margin: 16mm 14mm;
   }
 
-  .site-header,
-  .book-sidebar,
-  .book-toc,
+  :root,
+  .dark {
+    color-scheme: light !important;
+    --bg-canvas: #ffffff !important;
+    --bg-surface: #ffffff !important;
+    --bg-subtle: #f7f7f9 !important;
+    --bg-elevated: #ffffff !important;
+    --bg-code-inline: #f3f4f6 !important;
+    --text-primary: #111827 !important;
+    --text-muted: #374151 !important;
+    --text-subtle: #4b5563 !important;
+    --border-subtle: #d1d5db !important;
+    --border-default: #9ca3af !important;
+    --svg-bg: #ffffff !important;
+    --svg-card: #f9fafb !important;
+    --svg-card-alt: #f3f4f6 !important;
+    --svg-ink: #111827 !important;
+    --svg-muted: #374151 !important;
+    --svg-border: #9ca3af !important;
+  }
+
+  header.site-header,
+  footer.site-footer,
+  .reading-sidebar,
+  .reading-toc,
   .chapter-tabs,
   .page-pager,
-  dialog {
+  dialog,
+  .skip-link,
+  [data-print-hide] {
     display: none !important;
   }
 
   body {
     background: #ffffff !important;
     color: #111827 !important;
-    font-size: 11pt;
-    line-height: 1.55;
+    font-size: 11pt !important;
+    line-height: 1.55 !important;
   }
 
-  .book-shell {
+  .reading-shell {
     display: block !important;
+    max-width: 100% !important;
   }
 
-  .book-main {
+  .reading-main {
     max-width: 100% !important;
     padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .prose {
+    max-width: 100% !important;
   }
 
   .book-figure,
   .callout,
-  pre {
+  .expressive-code,
+  table {
     break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .prose pre,
+  .expressive-code pre {
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  a[href]::after {
+    content: none !important;
   }
 }

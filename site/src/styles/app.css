@@ -1,0 +1,529 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./prose.css";
+@import "./print.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  /* Astro 7 Built-In Variable Fonts */
+  --font-display: var(--font-jakarta), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: var(--font-jbmono), ui-monospace, 'Cascadia Code', Consolas, monospace;
+
+  /* Canonical Semantic Colors */
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-elevated: var(--bg-elevated);
+  --color-inverse: var(--bg-inverse);
+  --color-header: var(--bg-header);
+  --color-code-inline: var(--bg-code-inline);
+
+  --color-fg: var(--text-primary);
+  --color-fg-muted: var(--text-muted);
+  --color-fg-subtle: var(--text-subtle);
+  --color-fg-inverse: var(--text-inverse);
+  --color-on-accent: var(--text-on-accent);
+  --color-on-warning: var(--text-on-warning);
+  --color-on-mint: var(--text-on-mint);
+
+  --color-line: var(--border-default);
+  --color-line-subtle: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-accent-border: var(--accent-border);
+
+  --color-success: var(--success);
+  --color-success-subtle: var(--success-subtle);
+  --color-success-border: var(--success-border);
+
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-warning-border: var(--warning-border);
+
+  --color-danger: var(--danger);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-danger-border: var(--danger-border);
+
+  --color-info: var(--info);
+  --color-info-subtle: var(--info-subtle);
+  --color-info-border: var(--info-border);
+
+  --color-violet: var(--violet);
+  --color-violet-subtle: var(--violet-subtle);
+  --color-violet-border: var(--violet-border);
+
+  --color-brand-mint: var(--brand-mint);
+  --color-brand-slate: var(--brand-slate);
+  --color-brand-coral: var(--brand-coral);
+  --color-brand-lavender: var(--brand-lavender);
+  --color-brand-sky: var(--brand-sky);
+
+  --color-focus: var(--focus-ring);
+}
+
+/* ==========================================================================
+ * Base Document & Browser Surface Craft
+ * ========================================================================== */
+@layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    font-size: 16px;
+    scroll-padding-top: calc(var(--header-height) + 1.5rem);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    accent-color: var(--accent);
+    caret-color: var(--accent);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-weight: 425;
+    line-height: 1.7;
+    overflow-x: clip;
+  }
+
+  ::selection {
+    background-color: var(--selection-bg);
+    color: var(--selection-fg);
+  }
+
+  :focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  /* Subtle themed scrollbars */
+  * {
+    scrollbar-color: var(--border-default) transparent;
+    scrollbar-width: thin;
+  }
+
+  /* Prevent background page scroll while any modal dialog is open */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+}
+
+/* ==========================================================================
+ * Native Zero-JS Cross-Document View Transitions (Progressive Enhancement)
+ * ========================================================================== */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 180ms;
+    animation-timing-function: var(--ease-out);
+  }
+}
+
+/* ==========================================================================
+ * Top-Layer Modal Dialog & Split-Screen Drawer Animations
+ * Follows Modern Web Guidance: @starting-style + overlay + separate
+ * transition-behavior: allow-discrete + data-closing fallback for Firefox/Safari.
+ * ========================================================================== */
+.modal-dialog {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .modal-dialog {
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+.modal-dialog[open]:where(:not([data-closing])) {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(0) scale(1);
+
+    @starting-style {
+      transform: translateY(-6px) scale(0.985);
+    }
+  }
+}
+
+.modal-dialog::backdrop {
+  background-color: oklch(0.14 0.02 277 / 0);
+  transition-property: background-color, display, overlay;
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+.modal-dialog[open]:where(:not([data-closing]))::backdrop {
+  background-color: oklch(0.14 0.02 277 / 0.52);
+
+  @starting-style {
+    background-color: oklch(0.14 0.02 277 / 0);
+  }
+}
+
+/* Slide-Over Navigation Drawer Dialog */
+.drawer-dialog {
+  position: fixed;
+  inset: 0 auto 0 0;
+  margin: 0;
+  padding: 0;
+  width: min(320px, 86dvw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  border-inline-end: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--duration-slow);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drawer-dialog {
+    transform: translateX(-100%);
+  }
+}
+
+.drawer-dialog[open]:where(:not([data-closing])) {
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateX(0);
+
+    @starting-style {
+      transform: translateX(-100%);
+    }
+  }
+}
+
+.drawer-dialog::backdrop {
+  background-color: oklch(0.14 0.02 277 / 0);
+  transition-property: background-color, display, overlay;
+  transition-duration: var(--duration-slow);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+.drawer-dialog[open]:where(:not([data-closing]))::backdrop {
+  background-color: oklch(0.14 0.02 277 / 0.52);
+
+  @starting-style {
+    background-color: oklch(0.14 0.02 277 / 0);
+  }
+}
+
+/* ==========================================================================
+ * 3-Column Reading Shell & Focus Mode
+ * ========================================================================== */
+.reading-shell {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--toc-width);
+  flex: 1 0 auto;
+}
+
+.reading-sidebar {
+  position: sticky;
+  top: var(--header-height);
+  height: calc(100dvh - var(--header-height));
+  overflow-y: auto;
+  padding: 1.5rem 1rem 3rem 1.25rem;
+  border-inline-end: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+}
+
+.reading-main {
+  min-width: 0;
+  width: 100%;
+  max-width: calc(var(--measure) + 5rem);
+  margin-inline: auto;
+  padding: clamp(1.75rem, 3.2vw, 2.75rem) clamp(1.15rem, 3vw, 2.5rem) 4.5rem;
+}
+
+.reading-toc {
+  position: sticky;
+  top: var(--header-height);
+  height: calc(100dvh - var(--header-height));
+  overflow-y: auto;
+  padding: 2rem 1.25rem 3rem 1rem;
+  border-inline-start: 1px solid var(--border-subtle);
+}
+
+/* Focus Mode hides left and right rails on desktop */
+html[data-focus="true"] .reading-shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+html[data-focus="true"] .reading-sidebar,
+html[data-focus="true"] .reading-toc {
+  display: none;
+}
+
+/* Split-Screen & Tablet (< 1240px) — single reading column + drawer */
+@media (max-width: 1239px) {
+  .reading-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reading-sidebar,
+  .reading-toc {
+    display: none;
+  }
+  .reading-main {
+    max-width: 74ch;
+  }
+}
+
+/* ==========================================================================
+ * Refined Interlocking Diagonal-Sliced Bookshelf (Homepage Signature Moment)
+ * Calm neutral surfaces at rest, illuminated "lamp switch" glow on hover.
+ * ========================================================================== */
+.slice-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 224px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.slice-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(1.35rem, 2.4vw, 1.9rem);
+  text-decoration: none;
+  color: inherit;
+  isolation: isolate;
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out);
+}
+
+@media (min-width: 760px) {
+  .slice-panel.slice-left {
+    clip-path: polygon(0 0, 100% 0, calc(100% - 42px) 100%, 0 100%);
+    padding-inline-end: 3.35rem;
+    margin-inline-end: -21px;
+    z-index: 2;
+  }
+
+  .slice-panel.slice-right {
+    clip-path: polygon(42px 0, 100% 0, 100% 100%, 0 100%);
+    padding-inline-start: 3.6rem;
+    margin-inline-start: -21px;
+    z-index: 1;
+  }
+
+  /* Crisp diagonal seam hairline along the cut */
+  .slice-panel.slice-left::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 44px;
+    background: linear-gradient(
+      to bottom right,
+      transparent calc(50% - 1.5px),
+      var(--slice-seam, var(--border-default)) calc(50% - 0.5px),
+      var(--slice-seam, var(--border-default)) calc(50% + 1px),
+      transparent calc(50% + 2px)
+    );
+    opacity: 0.7;
+    pointer-events: none;
+    transition: opacity var(--duration-base) var(--ease-out);
+  }
+}
+
+@media (max-width: 759px) {
+  .slice-row {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+  .slice-panel.slice-left {
+    border-block-end: 1px solid var(--border-subtle);
+  }
+}
+
+/* Unlocked Volume Tones — Lamp OFF (quiet) → Lamp ON (illuminated) */
+.slice-panel.is-unlocked {
+  cursor: pointer;
+}
+
+.slice-panel.is-unlocked::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse 90% 80% at 15% 15%,
+    color-mix(in oklch, var(--slice-accent) 18%, transparent),
+    transparent 72%
+  );
+  transition: opacity var(--duration-base) var(--ease-out);
+}
+
+.slice-panel.is-unlocked:hover::before,
+.slice-panel.is-unlocked:focus-visible::before {
+  opacity: 1;
+}
+
+.slice-panel.is-unlocked:hover::after,
+.slice-panel.is-unlocked:focus-visible::after {
+  opacity: 1;
+}
+
+.slice-panel.tone-mint {
+  --slice-accent: var(--brand-mint);
+  --slice-seam: color-mix(in oklch, var(--brand-mint) 55%, var(--border-default));
+  background-color: var(--slice-mint-rest);
+}
+.slice-panel.tone-mint:hover,
+.slice-panel.tone-mint:focus-visible {
+  background-color: var(--slice-mint-hover);
+  box-shadow: inset 0 2px 0 0 var(--brand-mint);
+}
+
+.slice-panel.tone-sky {
+  --slice-accent: var(--brand-sky);
+  --slice-seam: color-mix(in oklch, var(--brand-sky) 55%, var(--border-default));
+  background-color: var(--slice-sky-rest);
+}
+.slice-panel.tone-sky:hover,
+.slice-panel.tone-sky:focus-visible {
+  background-color: var(--slice-sky-hover);
+  box-shadow: inset 0 2px 0 0 var(--brand-sky);
+}
+
+.slice-panel.tone-coral {
+  --slice-accent: var(--brand-coral);
+  --slice-seam: color-mix(in oklch, var(--brand-coral) 55%, var(--border-default));
+  background-color: var(--slice-coral-rest);
+}
+.slice-panel.tone-coral:hover,
+.slice-panel.tone-coral:focus-visible {
+  background-color: var(--slice-coral-hover);
+  box-shadow: inset 0 2px 0 0 var(--brand-coral);
+}
+
+/* Locked Volume Tones — Quiet Frosted Editorial Slate */
+.slice-panel.is-locked {
+  --slice-seam: var(--border-default);
+  background-color: var(--slice-locked-a);
+  cursor: default;
+}
+.slice-panel.is-locked.tone-locked-alt {
+  background-color: var(--slice-locked-b);
+}
+
+/* ==========================================================================
+ * Accessible Reference Tabs (Modern Web Guidance — non-color-only underline)
+ * ========================================================================== */
+.ref-tablist {
+  display: flex;
+  overflow-x: auto;
+  gap: 0.25rem;
+  border-block-end: 1px solid var(--border-subtle);
+  scrollbar-width: none;
+}
+.ref-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+.ref-tab {
+  position: relative;
+  flex: none;
+  padding: 0.72rem 1rem;
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+
+.ref-tab:hover {
+  color: var(--text-primary);
+}
+
+.ref-tab[aria-selected="true"] {
+  color: var(--accent);
+}
+
+.ref-tab[aria-selected="true"]::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2.5px solid var(--accent);
+}
+
+/* ==========================================================================
+ * Pagefind UI Theme Harmonization (OKLCH Light & Dark)
+ * ========================================================================== */
+#pagefind-search {
+  --pagefind-ui-scale: 0.92;
+  --pagefind-ui-primary: var(--accent);
+  --pagefind-ui-text: var(--text-primary);
+  --pagefind-ui-background: var(--bg-surface);
+  --pagefind-ui-border: var(--border-default);
+  --pagefind-ui-tag: var(--bg-subtle);
+  --pagefind-ui-border-width: 1px;
+  --pagefind-ui-border-radius: var(--radius-md);
+  --pagefind-ui-font: var(--font-body);
+}
+
+#pagefind-search .pagefind-ui__search-input {
+  font-weight: 500;
+}
+
+#pagefind-search .pagefind-ui__result-link {
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-weight: 700;
+}

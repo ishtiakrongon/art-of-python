@@ -1,4 +1,6 @@
 ---
+import Icon from './Icon.astro';
+
 interface Props {
   label?: string;
 }
@@ -6,9 +8,16 @@ interface Props {
 const { label = 'Show Hint' } = Astro.props;
 ---
 
-<details class="hint-box">
-  <summary>{label}</summary>
-  <div class="hint-content">
+<details class="hint-box group my-4 overflow-hidden rounded-[var(--radius-md)] border border-line bg-surface transition-colors duration-(--duration-fast) open:border-line-strong">
+  <summary class="flex min-h-[44px] cursor-pointer list-none items-center gap-2 px-4 py-2.5 font-display text-[0.875rem] font-bold text-fg select-none hover:bg-subtle/70 [&::-webkit-details-marker]:hidden">
+    <Icon
+      name="chevron-right"
+      size={15}
+      class="text-accent transition-transform duration-(--duration-fast) motion-safe:group-open:rotate-90"
+    />
+    <span>{label}</span>
+  </summary>
+  <div class="hint-content border-t border-line-subtle bg-subtle/45 px-4 py-3.5 text-[0.94rem] leading-[1.65] text-fg [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
     <slot />
   </div>
 </details>

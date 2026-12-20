@@ -3,15 +3,29 @@ interface Props {
   level: 'easy' | 'medium' | 'hard';
 }
 
-const LABELS: Record<Props['level'], string> = {
-  easy: 'Easy',
-  medium: 'Medium',
-  hard: 'Hard',
+const STYLES: Record<Props['level'], { label: string; cls: string }> = {
+  easy: {
+    label: 'Easy',
+    cls: 'bg-success-subtle text-success border-success-border',
+  },
+  medium: {
+    label: 'Medium',
+    cls: 'bg-warning-subtle text-warning border-warning-border',
+  },
+  hard: {
+    label: 'Hard',
+    cls: 'bg-danger-subtle text-danger border-danger-border',
+  },
 };
 
 const { level } = Astro.props;
+const cfg = STYLES[level];
 ---
 
-<span class="diff-badge" data-level={level} aria-label={`Difficulty: ${LABELS[level]}`}>
-  {LABELS[level]}
+<span
+  class={`diff-badge ms-2 inline-flex items-center rounded-full border px-2.5 py-0.5 align-middle font-display text-[0.72rem] font-bold leading-tight ${cfg.cls}`}
+  data-level={level}
+  aria-label={`Difficulty: ${cfg.label}`}
+>
+  {cfg.label}
 </span>

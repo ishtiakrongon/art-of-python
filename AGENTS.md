@@ -6,7 +6,12 @@
 - **Workflow:** The reader studies on a **Windows split-screen** (browser on one half, VS Code + PowerShell + `uv` on the other) and writes/tests every script and project locally.
 - **Role Hierarchy:** **Neonie** acts as Project Lead & Chief Architect. Sub-agents and `/teamwork` workers execute scoped, disjoint chapters/modules strictly following this file and `docs/*.md`.
 
-## 2. Locked Technology Stack
+## 2. Frontend Design Rules
+  For all UI, styling, layout, or frontend work in this repository, read and
+  follow `docs/modern-design-philosophy.md` first (including the Kickoff Gate
+  and Pre-Ship Gate). Read `docs/design-decisions.md` first if it exists.
+
+## 3. Locked Technology Stack
 - **Site Engine:** **Astro `7.4+`** (`output: 'static'`, Rust compiler, Vite 8, `compressHTML: true`).
 - **Fonts:** **Astro 7 Built-In Fonts API** (`fontProviders.npm({ remote: false })` in `astro.config.mjs`) with `<Font />` from `'astro:assets'`:
   - Display/Headings: `Plus Jakarta Sans Variable` (`--font-jakarta`, bold `700`/`800`)
@@ -17,7 +22,7 @@
 - **Search:** Build-time static **Pagefind** (`npx pagefind --site site/dist`).
 - **Python Runtime & Quality:** **Python `3.14+`** managed with **`uv`**, **`ruff`** (strictly `line-length = 78` so code never horizontally scrolls in Windows split-screen!), **`pyright`** (`standard` mode, 0 errors), and **`pytest`**.
 
-## 3. Reference Books & Copyright Policy (`references/`)
+## 4. Reference Books & Copyright Policy (`references/`)
 - The `references/` folder contains extracted Table-of-Contents outlines (`*-toc.md`) for curriculum architecture and exercise inspiration only.
 - **NEVER read the PDFs** and **NEVER copy text, code, or diagrams** from copyrighted books. Write 100% original prose, original Python `3.14+` code, and original SVG diagrams.
 

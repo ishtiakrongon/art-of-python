@@ -1,5 +1,6 @@
 ---
 import FundamentalsLayout from '@/layouts/FundamentalsLayout.astro';
+import Icon from '@/components/Icon.astro';
 import { FUNDAMENTALS_MODULES } from '@/data/fundamentals';
 ---
 
@@ -7,7 +8,7 @@ import { FUNDAMENTALS_MODULES } from '@/data/fundamentals';
   title="Python Fundamentals 101"
   subtitle="Crisp, non-OOP Python 3.14+ revision paired with 42 Easy, Medium & Hard exercises and separate annotated solutions."
   description="Revise core non-OOP Python 3.14+ fundamentals across 7 focused modules with verified code, progressive hints, and separate solutions."
-  kicker="Track 0 · 7 Concise Modules · 42 Exercises"
+  readingTime="7 Modules · 42 Exercises"
   next={{ label: 'Module 1: Variables, Types, Strings & Math', href: '/fundamentals-101/module-01/' }}
 >
   <p class="lead">
@@ -25,28 +26,45 @@ import { FUNDAMENTALS_MODULES } from '@/data/fundamentals';
     <strong>Solutions</strong> page.
   </p>
 
-  <div class="v2-hero-actions" style="margin: 1.4rem 0 2.4rem;">
-    <a class="btn-mint" href="/fundamentals-101/module-01/">
-      Start Module 1 →
+  <div class="not-prose my-7 flex flex-wrap items-center gap-x-6 gap-y-3">
+    <a
+      class="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] bg-inverse px-5 py-2.5 font-display text-[0.9rem] font-bold text-fg-inverse no-underline shadow-(--shadow-sm) transition-opacity duration-(--duration-fast) hover:opacity-90"
+      href="/fundamentals-101/module-01/"
+    >
+      <span>Start Module 1</span>
+      <Icon name="arrow-right" size={16} />
     </a>
-    <a class="btn-pill-outline" href="/book-01/">
+    <a
+      class="font-display text-[0.9rem] font-semibold text-fg-muted underline decoration-line-strong decoration-[1.5px] underline-offset-4 transition-colors duration-(--duration-fast) hover:text-accent hover:decoration-accent"
+      href="/book-01/"
+    >
       Already solid? Jump to Book I (OOP)
     </a>
   </div>
 
   <h2>All 7 Fundamentals Modules</h2>
 
-  <div class="syllabus-list">
+  <div class="mt-4 flex flex-col gap-2">
     {FUNDAMENTALS_MODULES.map((mod) => (
-      <a class="syllabus-row" href={`/fundamentals-101/${mod.slug}/`}>
-        <div class="syllabus-row-left">
-          <span class="syllabus-ch-badge">M0{mod.number}</span>
-          <div>
-            <p class="syllabus-ch-title">{mod.title}</p>
-            <p class="syllabus-ch-project">{mod.summary}</p>
+      <a
+        class="group flex items-center justify-between gap-4 rounded-[var(--radius-md)] border border-line bg-surface px-4 py-3 text-fg no-underline transition-colors duration-(--duration-fast) hover:border-success-border hover:bg-subtle/60"
+        href={`/fundamentals-101/${mod.slug}/`}
+      >
+        <div class="flex min-w-0 items-start gap-3.5">
+          <span class="mt-0.5 shrink-0 rounded bg-subtle px-2 py-0.5 font-mono text-[0.74rem] font-semibold tabular-nums text-fg-muted">
+            M0{mod.number}
+          </span>
+          <div class="min-w-0">
+            <p class="m-0 font-display text-[0.95rem] font-bold leading-snug text-fg group-hover:text-success">
+              {mod.title}
+            </p>
+            <p class="m-0 mt-0.5 text-[0.84rem] leading-snug text-fg-muted">{mod.summary}</p>
           </div>
         </div>
-        <span class="syllabus-status-pill live">6 Exercises →</span>
+        <span class="inline-flex shrink-0 items-center gap-1 font-display text-[0.8rem] font-bold tabular-nums text-success">
+          <span>6 exercises</span>
+          <Icon name="arrow-right" size={14} class="transition-transform duration-(--duration-fast) motion-safe:group-hover:translate-x-0.5" />
+        </span>
       </a>
     ))}
   </div>

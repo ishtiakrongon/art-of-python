@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import DifficultyBadge from '@/components/DifficultyBadge.astro';
+import Icon from '@/components/Icon.astro';
 import { FUNDAMENTALS_MODULES } from '@/data/fundamentals';
 import { getBook } from '@/data/books';
 
@@ -13,6 +14,7 @@ interface ExerciseCard {
   code: string;
   title: string;
   summary: string;
+  searchText: string;
   difficulties: ('easy' | 'medium' | 'hard')[];
   exercisesHref: string;
   solutionsHref: string;
@@ -24,7 +26,8 @@ const cards: ExerciseCard[] = [
     trackLabel: 'Fundamentals 101',
     code: m.id,
     title: `Module ${m.number}: ${m.title}`,
-    summary: `6 Malik-style exercises (2 Easy, 2 Medium, 2 Hard) covering ${m.topics.join(', ')}.`,
+    summary: `6 exercises (2 Easy, 2 Medium, 2 Hard) covering ${m.topics.join(', ')}.`,
+    searchText: `${m.id} module ${m.number} ${m.title} ${m.topics.join(' ')} fundamentals`.toLowerCase(),
     difficulties: ['easy', 'medium', 'hard'] as ('easy' | 'medium' | 'hard')[],
     exercisesHref: `/fundamentals-101/${m.slug}/exercises/`,
     solutionsHref: `/fundamentals-101/${m.slug}/solutions/`,
@@ -43,7 +46,8 @@ const cards: ExerciseCard[] = [
         trackLabel: 'Book I · OOP',
         code: c.id,
         title: `Chapter ${c.number}: ${c.title}`,
-        summary: `Tracing, bug hunts, implementation & design challenges tied to "${c.project}".`,
+        summary: `Tracing, bug hunts, and design challenges tied to "${c.project}".`,
+        searchText: `${c.id} chapter ${c.number} ${c.title} ${c.project} book 1 oop`.toLowerCase(),
         difficulties: diffs,
         exercisesHref: `/book-01/${c.slug}/exercises/`,
         solutionsHref: `/book-01/${c.slug}/solutions/`,
@@ -57,6 +61,7 @@ const cards: ExerciseCard[] = [
       code: c.id,
       title: `Chapter ${c.number}: ${c.title}`,
       summary: `6 tiered exercises (2 Easy, 2 Medium, 2 Hard) tied to "${c.project}".`,
+      searchText: `${c.id} chapter ${c.number} ${c.title} ${c.project} book 2 patterns algorithms`.toLowerCase(),
       difficulties: ['easy', 'medium', 'hard'] as ('easy' | 'medium' | 'hard')[],
       exercisesHref: `/book-02/${c.slug}/exercises/`,
       solutionsHref: `/book-02/${c.slug}/solutions/`,
@@ -66,98 +71,274 @@ const cards: ExerciseCard[] = [
 
 <BaseLayout
   title="Exercises Hub"
-  description="Browse all Python 3.14+ practice exercises across Fundamentals 101 and Book I, filterable by track and difficulty level."
+  description="Browse all Python 3.14+ practice exercises across Fundamentals 101, Book I, and Book II, filterable by track, difficulty, and topic."
 >
-  <main id="main-content" class="hub-container" data-pagefind-body>
-    <header class="hub-header">
-      <div class="chapter-kicker">Practice Directory · {cards.length} Exercise Sets</div>
-      <h1 class="chapter-title">Exercises Hub</h1>
-      <p class="chapter-subtitle" style="margin-bottom: 0;">
-        Every exercise is designed to be solved manually in VS Code with <code>pytest</code>.
-        Filter by track or difficulty below—solutions always stay on a separate page until you are ready.
+  <main id="main-content" class="mx-auto w-full max-w-[1200px] flex-1 px-4 py-9 sm:px-6 md:py-11" data-pagefind-body>
+    <header class="mb-7 border-b border-line-subtle pb-6">
+      <h1 class="m-0 font-display text-[clamp(1.85rem,1.45rem+1.45vw,2.5rem)] font-extrabold leading-[1.12] tracking-[-0.03em] text-fg">
+        Exercises Hub
+      </h1>
+      <p class="mt-3 max-w-[64ch] text-[1.03125rem] leading-[1.65] text-fg-muted">
+        Solve every set locally in VS Code with <code class="rounded bg-code-inline px-1.5 py-0.5 font-mono text-[0.86rem] text-fg">pytest</code>.
+        Filter by track, difficulty, or topic below—annotated solutions stay on a separate page until you are ready.
       </p>
     </header>
 
-    <div class="filter-bar" role="region" aria-label="Filter exercise sets" data-pagefind-ignore>
-      <div class="filter-group" data-filter-group="track">
-        <span class="filter-label">Track:</span>
-        <button type="button" class="filter-pill" data-filter="track" data-value="all" aria-pressed="true">
-          All ({cards.length})
-        </button>
-        <button type="button" class="filter-pill" data-filter="track" data-value="fundamentals-101" aria-pressed="false">
-          Fundamentals 101 ({FUNDAMENTALS_MODULES.length})
-        </button>
-        <button type="button" class="filter-pill" data-filter="track" data-value="book-01" aria-pressed="false">
-          Book I: OOP ({book1.chapters.length})
-        </button>
-        <button type="button" class="filter-pill" data-filter="track" data-value="book-02" aria-pressed="false">
-          Book II: Design &amp; Algorithms ({book2.chapters.length})
-        </button>
+    <!-- Filter & Search Controls (URL-synced) -->
+    <section
+      class="mb-6 space-y-4 rounded-[var(--radius-lg)] border border-line bg-surface p-4 shadow-(--shadow-sm) sm:p-5"
+      aria-label="Filter exercise sets"
+      data-pagefind-ignore
+    >
+      <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div class="relative flex-1 max-w-md">
+          <label for="exercise-search-input" class="sr-only">Filter exercises by topic or title</label>
+          <span class="pointer-events-none absolute inset-y-0 start-3 flex items-center text-fg-subtle">
+            <Icon name="search" size={15} />
+          </span>
+          <input
+            id="exercise-search-input"
+            type="search"
+            placeholder="Filter by topic (e.g., Dijkstra, pathlib, protocol)…"
+            class="h-10 w-full rounded-[var(--radius-sm)] border border-line bg-canvas ps-9 pe-3 text-[0.875rem] text-fg placeholder:text-fg-subtle transition-colors duration-(--duration-fast) hover:border-line-strong focus:border-accent"
+          />
+        </div>
+
+        <p
+          id="exercise-count-label"
+          class="m-0 font-display text-[0.825rem] font-semibold tabular-nums text-fg-muted"
+          aria-live="polite"
+        >
+          Showing <span class="text-fg">{cards.length}</span> of {cards.length} exercise sets
+        </p>
       </div>
 
-      <div class="filter-group" data-filter-group="difficulty">
-        <span class="filter-label">Difficulty:</span>
-        <button type="button" class="filter-pill" data-filter="difficulty" data-value="all" aria-pressed="true">
-          Any
-        </button>
-        <button type="button" class="filter-pill" data-filter="difficulty" data-value="easy" aria-pressed="false">
-          Easy
-        </button>
-        <button type="button" class="filter-pill" data-filter="difficulty" data-value="medium" aria-pressed="false">
-          Medium
-        </button>
-        <button type="button" class="filter-pill" data-filter="difficulty" data-value="hard" aria-pressed="false">
-          Hard
-        </button>
-      </div>
-    </div>
+      <div class="flex flex-col gap-3 border-t border-line-subtle pt-3.5 lg:flex-row lg:items-center lg:justify-between">
+        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by track">
+          <span class="me-1 font-display text-[0.78rem] font-bold text-fg-subtle">Track</span>
+          <button
+            type="button"
+            class="filter-pill min-h-[36px] cursor-pointer rounded-full border border-line bg-canvas px-3 py-1 font-display text-[0.8rem] font-semibold tabular-nums text-fg-muted transition-colors duration-(--duration-fast) hover:border-line-strong hover:text-fg aria-pressed:border-inverse aria-pressed:bg-inverse aria-pressed:text-fg-inverse"
+            data-filter="track"
+            data-value="all"
+            aria-pressed="true"
+          >
+            All ({cards.length})
+          </button>
+          <button
+            type="button"
+            class="filter-pill min-h-[36px] cursor-pointer rounded-full border border-line bg-canvas px-3 py-1 font-display text-[0.8rem] font-semibold tabular-nums text-fg-muted transition-colors duration-(--duration-fast) hover:border-line-strong hover:text-fg aria-pressed:border-success-border aria-pressed:bg-success-subtle aria-pressed:text-success"
+            data-filter="track"
+            data-value="fundamentals-101"
+            aria-pressed="false"
+          >
+            Fundamentals 101 ({FUNDAMENTALS_MODULES.length})
+          </button>
+          <button
+            type="button"
+            class="filter-pill min-h-[36px] cursor-pointer rounded-full border border-line bg-canvas px-3 py-1 font-display text-[0.8rem] font-semibold tabular-nums text-fg-muted transition-colors duration-(--duration-fast) hover:border-line-strong hover:text-fg aria-pressed:border-accent-border aria-pressed:bg-accent-subtle aria-pressed:text-accent"
+            data-filter="track"
+            data-value="book-01"
+            aria-pressed="false"
+          >
+            Book I: OOP ({book1.chapters.length})
+          </button>
+          <button
+            type="button"
+            class="filter-pill min-h-[36px] cursor-pointer rounded-full border border-line bg-canvas px-3 py-1 font-display text-[0.8rem] font-semibold tabular-nums text-fg-muted transition-colors duration-(--duration-fast) hover:border-line-strong hover:text-fg aria-pressed:border-warning-border aria-pressed:bg-warning-subtle aria-pressed:text-warning"
+            data-filter="track"
+            data-value="book-02"
+            aria-pressed="false"
+          >
+            Book II: Design &amp; Algorithms ({book2.chapters.length})
+          </button>
+        </div>
 
-    <div class="exercise-hub-grid" id="exercise-hub-grid">
+        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by difficulty">
+          <span class="me-1 font-display text-[0.78rem] font-bold text-fg-subtle">Difficulty</span>
+          <button
+            type="button"
+            class="filter-pill min-h-[36px] cursor-pointer rounded-full border border-line bg-canvas px-3 py-1 font-display text-[0.8rem] font-semibold text-fg-muted transition-colors duration-(--duration-fast) hover:border-line-strong hover:text-fg aria-pressed:border-inverse aria-pressed:bg-inverse aria-pressed:text-fg-inverse"
+            data-filter="difficulty"
+            data-value="all"
+            aria-pressed="true"
+          >
+            Any
+          </button>
+          <button
+            type="button"
+            class="filter-pill min-h-[36px] cursor-pointer rounded-full border border-line bg-canvas px-3 py-1 font-display text-[0.8rem] font-semibold text-fg-muted transition-colors duration-(--duration-fast) hover:border-line-strong hover:text-fg aria-pressed:border-success-border aria-pressed:bg-success-subtle aria-pressed:text-success"
+            data-filter="difficulty"
+            data-value="easy"
+            aria-pressed="false"
+          >
+            Easy
+          </button>
+          <button
+            type="button"
+            class="filter-pill min-h-[36px] cursor-pointer rounded-full border border-line bg-canvas px-3 py-1 font-display text-[0.8rem] font-semibold text-fg-muted transition-colors duration-(--duration-fast) hover:border-line-strong hover:text-fg aria-pressed:border-warning-border aria-pressed:bg-warning-subtle aria-pressed:text-warning"
+            data-filter="difficulty"
+            data-value="medium"
+            aria-pressed="false"
+          >
+            Medium
+          </button>
+          <button
+            type="button"
+            class="filter-pill min-h-[36px] cursor-pointer rounded-full border border-line bg-canvas px-3 py-1 font-display text-[0.8rem] font-semibold text-fg-muted transition-colors duration-(--duration-fast) hover:border-line-strong hover:text-fg aria-pressed:border-danger-border aria-pressed:bg-danger-subtle aria-pressed:text-danger"
+            data-filter="difficulty"
+            data-value="hard"
+            aria-pressed="false"
+          >
+            Hard
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Exercise Cards Grid -->
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" id="exercise-hub-grid">
       {cards.map((card) => (
         <article
-          class="exercise-hub-card"
+          class="exercise-hub-card flex flex-col justify-between gap-3.5 rounded-[var(--radius-md)] border border-line bg-surface p-4 shadow-(--shadow-sm) transition-colors duration-(--duration-fast) hover:border-line-strong"
           data-track={card.track}
           data-difficulties={card.difficulties.join(',')}
+          data-search={card.searchText}
         >
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem;">
-            <span class="syllabus-ch-badge">{card.code}</span>
-            <span style="font-family:var(--font-display); font-size:0.75rem; font-weight:750; color:var(--ink-subtle);">
-              {card.trackLabel}
-            </span>
-          </div>
-          <h3>{card.title}</h3>
-          <p>{card.summary}</p>
-          <div style="display:flex; flex-wrap:wrap; gap:0.3rem; margin-top:0.15rem;">
-            {card.difficulties.map((lvl) => (
-              <span style="margin-left:-0.5rem;">
-                <DifficultyBadge level={lvl} />
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="rounded bg-subtle px-2 py-0.5 font-mono text-[0.74rem] font-semibold tabular-nums text-fg-muted">
+                {card.code}
               </span>
-            ))}
+              <span class="font-display text-[0.75rem] font-semibold text-fg-subtle">
+                {card.trackLabel}
+              </span>
+            </div>
+
+            <h2 class="m-0 font-display text-[0.98rem] font-bold leading-snug text-fg">
+              {card.title}
+            </h2>
+
+            <p class="m-0 text-[0.86rem] leading-[1.56] text-fg-muted">
+              {card.summary}
+            </p>
           </div>
-          <div class="exercise-card-links">
-            <a href={card.exercisesHref}>Open Exercises →</a>
-            <a href={card.solutionsHref} style="color:var(--ink-muted); font-weight:650;">
-              Solutions
-            </a>
+
+          <div class="space-y-3 pt-1">
+            <div class="flex flex-wrap items-center gap-1.5 [&_span.diff-badge]:ms-0">
+              {card.difficulties.map((lvl) => (
+                <DifficultyBadge level={lvl} />
+              ))}
+            </div>
+
+            <div class="flex items-center justify-between gap-3 border-t border-line-subtle pt-3 text-[0.84rem]">
+              <a
+                class="inline-flex items-center gap-1.5 font-display font-bold text-accent no-underline transition-colors duration-(--duration-fast) hover:text-accent-hover"
+                href={card.exercisesHref}
+              >
+                <span>Open exercises</span>
+                <Icon name="arrow-right" size={14} />
+              </a>
+              <a
+                class="font-display font-semibold text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:text-fg"
+                href={card.solutionsHref}
+              >
+                Solutions
+              </a>
+            </div>
           </div>
         </article>
       ))}
+    </div>
+
+    <!-- Designed Empty State (Visible only when filters yield 0 results) -->
+    <div
+      id="exercise-empty-state"
+      hidden
+      class="my-8 flex flex-col items-center rounded-[var(--radius-lg)] border border-line bg-surface px-6 py-12 text-center"
+    >
+      <span class="mb-3 inline-flex size-11 items-center justify-center rounded-full border border-line bg-subtle text-fg-muted">
+        <Icon name="filter" size={20} />
+      </span>
+      <h2 class="m-0 font-display text-[1.15rem] font-bold text-fg">
+        No exercise sets match these filters
+      </h2>
+      <p class="mt-1.5 max-w-[44ch] text-[0.9rem] text-fg-muted">
+        Try broadening the difficulty level, switching tracks, or clearing your search keyword.
+      </p>
+      <button
+        type="button"
+        id="exercise-clear-btn"
+        class="mt-5 inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[var(--radius-md)] border border-line-strong bg-canvas px-4 py-2 font-display text-[0.86rem] font-bold text-fg transition-colors duration-(--duration-fast) hover:bg-subtle"
+      >
+        <Icon name="rotate-ccw" size={15} />
+        <span>Clear filters</span>
+      </button>
     </div>
   </main>
 
   <script is:inline>
     (() => {
-      const state = { track: 'all', difficulty: 'all' };
-      const buttons = document.querySelectorAll('.filter-pill[data-filter]');
-      const cards = document.querySelectorAll('#exercise-hub-grid .exercise-hub-card');
+      const VALID_TRACKS = new Set(['all', 'fundamentals-101', 'book-01', 'book-02']);
+      const VALID_DIFFS = new Set(['all', 'easy', 'medium', 'hard']);
 
-      function applyFilters() {
+      const params = new URLSearchParams(window.location.search);
+      const state = {
+        track: VALID_TRACKS.has(params.get('track') || '') ? params.get('track') : 'all',
+        difficulty: VALID_DIFFS.has(params.get('difficulty') || '') ? params.get('difficulty') : 'all',
+        q: (params.get('q') || '').trim(),
+      };
+
+      const buttons = document.querySelectorAll('.filter-pill[data-filter]');
+      const searchInput = document.getElementById('exercise-search-input');
+      const cards = document.querySelectorAll('#exercise-hub-grid .exercise-hub-card');
+      const countLabel = document.getElementById('exercise-count-label');
+      const emptyState = document.getElementById('exercise-empty-state');
+      const clearBtn = document.getElementById('exercise-clear-btn');
+      const total = cards.length;
+
+      if (searchInput && state.q) searchInput.value = state.q;
+
+      function syncUrl() {
+        const next = new URLSearchParams();
+        if (state.track !== 'all') next.set('track', state.track);
+        if (state.difficulty !== 'all') next.set('difficulty', state.difficulty);
+        if (state.q) next.set('q', state.q);
+        const qs = next.toString();
+        const url = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+        window.history.replaceState(null, '', url);
+      }
+
+      function syncButtons() {
+        buttons.forEach((btn) => {
+          const group = btn.dataset.filter;
+          const value = btn.dataset.value;
+          btn.setAttribute('aria-pressed', String(state[group] === value));
+        });
+      }
+
+      function applyFilters(updateUrl) {
+        const needle = state.q.toLowerCase();
+        let visible = 0;
+
         cards.forEach((card) => {
           const trackOk = state.track === 'all' || card.dataset.track === state.track;
           const diffs = (card.dataset.difficulties || '').split(',');
           const diffOk = state.difficulty === 'all' || diffs.includes(state.difficulty);
-          card.hidden = !(trackOk && diffOk);
+          const qOk = !needle || (card.dataset.search || '').includes(needle);
+          const show = trackOk && diffOk && qOk;
+          card.hidden = !show;
+          if (show) visible += 1;
         });
+
+        if (countLabel) {
+          countLabel.innerHTML = `Showing <span class="text-fg">${visible}</span> of ${total} exercise sets`;
+        }
+        if (emptyState) {
+          emptyState.hidden = visible > 0;
+        }
+        syncButtons();
+        if (updateUrl) syncUrl();
       }
 
       buttons.forEach((btn) => {
@@ -166,12 +347,25 @@ const cards: ExerciseCard[] = [
           const value = btn.dataset.value;
           if (!group || !value) return;
           state[group] = value;
-          document
-            .querySelectorAll(`.filter-pill[data-filter="${group}"]`)
-            .forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-          applyFilters();
+          applyFilters(true);
         });
       });
+
+      searchInput?.addEventListener('input', (e) => {
+        state.q = e.target.value.trim();
+        applyFilters(true);
+      });
+
+      clearBtn?.addEventListener('click', () => {
+        state.track = 'all';
+        state.difficulty = 'all';
+        state.q = '';
+        if (searchInput) searchInput.value = '';
+        applyFilters(true);
+        searchInput?.focus();
+      });
+
+      applyFilters(false);
     })();
   </script>
 </BaseLayout>

@@ -1,6 +1,7 @@
 import { defineConfig, fontProviders } from 'astro/config';
 import mdx from '@astrojs/mdx';
 import expressiveCode from 'astro-expressive-code';
+import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   srcDir: './site/src',
@@ -9,6 +10,9 @@ export default defineConfig({
   trailingSlash: 'ignore',
   compressHTML: true,
   integrations: [expressiveCode(), mdx()],
+  vite: {
+    plugins: [tailwindcss()],
+  },
   markdown: {
     syntaxHighlight: false,
   },

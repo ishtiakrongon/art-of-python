@@ -2,6 +2,7 @@
 import type { MarkdownHeading } from 'astro';
 import BaseLayout from './BaseLayout.astro';
 import FundamentalsSidebar from '@/components/FundamentalsSidebar.astro';
+import Icon from '@/components/Icon.astro';
 
 interface PagerLink {
   label: string;
@@ -38,50 +39,83 @@ const {
 
 const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
 const currentPath = Astro.url.pathname;
+const isOverview = currentPath.replace(/\/+$/, '') === '/fundamentals-101';
 ---
 
-<BaseLayout
-  title={title}
-  description={description}
-  hasSidebar={true}
->
-  <div class="book-shell">
-    <aside class="book-sidebar" aria-label="Fundamentals 101 navigation">
+<BaseLayout title={title} description={description} hasSidebar={true}>
+  <div class="reading-shell">
+    <aside class="reading-sidebar" aria-label="Fundamentals 101 navigation">
       <FundamentalsSidebar currentPath={currentPath} />
     </aside>
 
-    <main id="main-content" class="book-main" data-pagefind-body>
-      <header class="chapter-header">
-        {kicker && <div class="chapter-kicker">{kicker}</div>}
-        <h1 class="chapter-title">{title}</h1>
-        {subtitle && <p class="chapter-subtitle">{subtitle}</p>}
+    <main id="main-content" class="reading-main" data-pagefind-body>
+      <header class="mb-8 border-b border-line-subtle pb-6">
+        {!isOverview && (
+          <nav aria-label="Breadcrumb" class="mb-3 flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-fg-subtle">
+            <a class="font-medium text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:text-success" href="/">
+              Library
+            </a>
+            <Icon name="chevron-right" size={13} class="text-line-strong" />
+            <a class="font-medium text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:text-success" href="/fundamentals-101/">
+              Fundamentals 101
+            </a>
+            {kicker && (
+              <>
+                <Icon name="chevron-right" size={13} class="text-line-strong" />
+                <span class="font-medium text-fg-subtle">{kicker}</span>
+              </>
+            )}
+          </nav>
+        )}
+
+        <h1 class="m-0 font-display text-[clamp(1.85rem,1.45rem+1.45vw,2.55rem)] font-extrabold leading-[1.14] tracking-[-0.03em] text-balance text-fg">
+          {title}
+        </h1>
+
+        {subtitle && (
+          <p class="mt-3 max-w-[62ch] text-[1.0625rem] leading-[1.6] text-fg-muted">
+            {subtitle}
+          </p>
+        )}
 
         {(readingTime || pythonVersion) && (
-          <div class="chapter-meta-row">
-            <span class="meta-pill">{pythonVersion}</span>
-            {readingTime && <span class="meta-pill">{readingTime}</span>}
-            <span class="meta-pill">Non-OOP Refresher</span>
+          <div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.8125rem] font-medium tabular-nums text-fg-subtle">
+            <span class="inline-flex items-center gap-1.5">
+              <Icon name="terminal" size={14} class="text-success" />
+              <span>{pythonVersion}</span>
+            </span>
+            {readingTime && (
+              <span class="inline-flex items-center gap-1.5">
+                <Icon name="book-open" size={14} class="text-fg-subtle" />
+                <span>{readingTime}</span>
+              </span>
+            )}
+            <span>Non-OOP Refresher</span>
           </div>
         )}
 
         {moduleBase && activeSection && (
-          <nav class="chapter-tabs" aria-label="Module sections" data-pagefind-ignore>
+          <nav
+            class="chapter-tabs mt-6 flex flex-wrap gap-1 rounded-[var(--radius-md)] border border-line-subtle bg-subtle/80 p-1"
+            aria-label="Module sections"
+            data-pagefind-ignore
+          >
             <a
-              class="chapter-tab"
+              class="flex-1 whitespace-nowrap rounded-[calc(var(--radius-md)-4px)] px-3 py-2 text-center font-display text-[0.8125rem] font-semibold text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-surface/70 hover:text-fg aria-[current=page]:bg-surface aria-[current=page]:font-bold aria-[current=page]:text-success aria-[current=page]:shadow-(--shadow-sm) aria-[current=page]:ring-1 aria-[current=page]:ring-line"
               href={`${moduleBase}/`}
               aria-current={activeSection === 'guide' ? 'page' : undefined}
             >
               1. Quick Guide
             </a>
             <a
-              class="chapter-tab"
+              class="flex-1 whitespace-nowrap rounded-[calc(var(--radius-md)-4px)] px-3 py-2 text-center font-display text-[0.8125rem] font-semibold text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-surface/70 hover:text-fg aria-[current=page]:bg-surface aria-[current=page]:font-bold aria-[current=page]:text-success aria-[current=page]:shadow-(--shadow-sm) aria-[current=page]:ring-1 aria-[current=page]:ring-line"
               href={`${moduleBase}/exercises/`}
               aria-current={activeSection === 'exercises' ? 'page' : undefined}
             >
               2. Exercises
             </a>
             <a
-              class="chapter-tab"
+              class="flex-1 whitespace-nowrap rounded-[calc(var(--radius-md)-4px)] px-3 py-2 text-center font-display text-[0.8125rem] font-semibold text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:bg-surface/70 hover:text-fg aria-[current=page]:bg-surface aria-[current=page]:font-bold aria-[current=page]:text-success aria-[current=page]:shadow-(--shadow-sm) aria-[current=page]:ring-1 aria-[current=page]:ring-line"
               href={`${moduleBase}/solutions/`}
               aria-current={activeSection === 'solutions' ? 'page' : undefined}
             >
@@ -96,49 +130,83 @@ const currentPath = Astro.url.pathname;
       </article>
 
       {(prev || next) && (
-        <nav class="page-pager" aria-label="Module navigation" data-pagefind-ignore>
+        <nav
+          class="page-pager mt-14 grid grid-cols-1 gap-3.5 border-t border-line-subtle pt-7 sm:grid-cols-2"
+          aria-label="Module navigation"
+          data-pagefind-ignore
+        >
           {prev ? (
-            <a class="pager-card prev" href={prev.href}>
-              <span class="pager-dir">← Previous</span>
-              <span class="pager-label">{prev.label}</span>
+            <a
+              class="group flex flex-col gap-1 rounded-[var(--radius-md)] border border-line bg-surface px-4 py-3.5 text-start no-underline transition-colors duration-(--duration-fast) hover:border-success-border hover:bg-subtle/60"
+              href={prev.href}
+            >
+              <span class="inline-flex items-center gap-1.5 font-display text-[0.75rem] font-bold text-fg-subtle">
+                <Icon name="arrow-left" size={14} class="transition-transform duration-(--duration-fast) motion-safe:group-hover:-translate-x-0.5" />
+                <span>Previous</span>
+              </span>
+              <span class="font-display text-[0.9375rem] font-bold text-fg group-hover:text-success">
+                {prev.label}
+              </span>
             </a>
           ) : (
             <span />
           )}
           {next && (
-            <a class="pager-card next" href={next.href}>
-              <span class="pager-dir">Next →</span>
-              <span class="pager-label">{next.label}</span>
+            <a
+              class="group flex flex-col items-end gap-1 rounded-[var(--radius-md)] border border-line bg-surface px-4 py-3.5 text-end no-underline transition-colors duration-(--duration-fast) hover:border-success-border hover:bg-subtle/60"
+              href={next.href}
+            >
+              <span class="inline-flex items-center gap-1.5 font-display text-[0.75rem] font-bold text-fg-subtle">
+                <span>Next</span>
+                <Icon name="arrow-right" size={14} class="transition-transform duration-(--duration-fast) motion-safe:group-hover:translate-x-0.5" />
+              </span>
+              <span class="font-display text-[0.9375rem] font-bold text-fg group-hover:text-success">
+                {next.label}
+              </span>
             </a>
           )}
         </nav>
       )}
     </main>
 
-    <aside class="book-toc" aria-label="On this page">
+    <aside class="reading-toc" aria-label="On this page">
       {tocHeadings.length > 0 && (
-        <>
-          <p class="toc-title">On This Page</p>
-          <ul class="toc-list">
+        <div class="space-y-3">
+          <p class="font-display text-[0.75rem] font-bold text-fg-subtle">
+            On this page
+          </p>
+          <ul class="m-0 list-none space-y-1 border-s border-line-subtle p-0 text-[0.8125rem]" data-toc-list>
             {tocHeadings.map((h) => (
-              <li class={`toc-item depth-${h.depth}`}>
-                <a href={`#${h.slug}`}>{h.text}</a>
+              <li>
+                <a
+                  href={`#${h.slug}`}
+                  data-toc-link={h.slug}
+                  class={`block -ms-px border-s-2 border-transparent py-1 leading-snug text-fg-muted no-underline transition-colors duration-(--duration-fast) hover:border-line-strong hover:text-fg aria-[current=location]:border-success aria-[current=location]:font-semibold aria-[current=location]:text-success ${h.depth === 3 ? 'ps-5 text-[0.78rem]' : 'ps-3'}`}
+                >
+                  {h.text}
+                </a>
               </li>
             ))}
           </ul>
-        </>
+        </div>
       )}
     </aside>
   </div>
 
-  <dialog id="book-nav-drawer" class="nav-drawer" aria-label="Fundamentals 101 navigation">
-    <div class="drawer-header">
-      <p class="drawer-title">Fundamentals 101</p>
-      <button type="button" id="drawer-close-btn" class="icon-btn" aria-label="Close drawer" autofocus>
-        Close
+  <dialog id="book-nav-drawer" class="drawer-dialog" aria-label="Fundamentals 101 navigation">
+    <div class="flex items-center justify-between border-b border-line-subtle px-4 py-3">
+      <p class="m-0 font-display text-[0.92rem] font-bold text-fg">Fundamentals 101</p>
+      <button
+        type="button"
+        id="drawer-close-btn"
+        class="inline-flex size-9 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-line bg-surface text-fg-muted transition-colors duration-(--duration-fast) hover:border-line-strong hover:bg-subtle hover:text-fg"
+        aria-label="Close drawer"
+        autofocus
+      >
+        <Icon name="x" size={16} />
       </button>
     </div>
-    <div class="drawer-body">
+    <div class="flex-1 overflow-y-auto p-4">
       <FundamentalsSidebar currentPath={currentPath} />
     </div>
   </dialog>
@@ -148,25 +216,85 @@ const currentPath = Astro.url.pathname;
       const drawer = document.getElementById('book-nav-drawer');
       const openBtn = document.getElementById('drawer-open-btn');
       const closeBtn = document.getElementById('drawer-close-btn');
-      if (!drawer || !openBtn) return;
-
-      openBtn.addEventListener('click', () => {
-        drawer.showModal();
-        openBtn.setAttribute('aria-expanded', 'true');
-      });
-
-      const close = () => {
-        drawer.close();
-        openBtn.setAttribute('aria-expanded', 'false');
+      const smoothClose = (el) => {
+        if (window.__closeDialogSmoothly) window.__closeDialogSmoothly(el);
+        else el?.close();
       };
 
-      closeBtn?.addEventListener('click', close);
-      drawer.addEventListener('click', (e) => {
-        if (e.target === drawer) close();
-      });
-      drawer.addEventListener('close', () => {
-        openBtn.setAttribute('aria-expanded', 'false');
-      });
+      if (drawer && openBtn) {
+        openBtn.addEventListener('click', () => {
+          drawer.removeAttribute('data-closing');
+          drawer.showModal();
+          openBtn.setAttribute('aria-expanded', 'true');
+        });
+
+        closeBtn?.addEventListener('click', () => smoothClose(drawer));
+        drawer.addEventListener('click', (e) => {
+          if (e.target === drawer) smoothClose(drawer);
+        });
+        drawer.addEventListener('cancel', (e) => {
+          if (e.cancelable && !window.CSS?.supports?.('overlay', 'auto')) {
+            e.preventDefault();
+            smoothClose(drawer);
+          }
+        });
+        drawer.addEventListener('close', () => {
+          openBtn.setAttribute('aria-expanded', 'false');
+        });
+      }
+
+      const tocLinks = Array.from(document.querySelectorAll('[data-toc-link]'));
+      if (tocLinks.length > 0) {
+        const linkMap = new Map();
+        const targets = [];
+        for (const link of tocLinks) {
+          const slug = link.getAttribute('data-toc-link');
+          const el = slug ? document.getElementById(slug) : null;
+          if (el) {
+            linkMap.set(slug, link);
+            targets.push(el);
+          }
+        }
+
+        let currentId = '';
+        function setActive(id) {
+          if (!id || id === currentId) return;
+          currentId = id;
+          for (const [slug, link] of linkMap.entries()) {
+            if (slug === id) link.setAttribute('aria-current', 'location');
+            else link.removeAttribute('aria-current');
+          }
+        }
+
+        function updateActiveFromScroll() {
+          const threshold = 132;
+          let activeId = targets[0]?.id || '';
+          for (const el of targets) {
+            if (el.getBoundingClientRect().top <= threshold) {
+              activeId = el.id;
+            } else {
+              break;
+            }
+          }
+          setActive(activeId);
+        }
+
+        updateActiveFromScroll();
+
+        let rafPending = false;
+        window.addEventListener(
+          'scroll',
+          () => {
+            if (rafPending) return;
+            rafPending = true;
+            requestAnimationFrame(() => {
+              rafPending = false;
+              updateActiveFromScroll();
+            });
+          },
+          { passive: true }
+        );
+      }
     })();
   </script>
 </BaseLayout>
