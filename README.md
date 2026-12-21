@@ -69,11 +69,33 @@ npm run verify
 
 ---
 
+## Live Deployment & Docker
+
+- **Live Site (Microsoft Azure Container Apps — Japan East):** https://art-of-python.whitebush-a897d1b0.japaneast.azurecontainerapps.io
+- **Docker Hub Image:** https://hub.docker.com/r/ishtiakrongon/art-of-python (`nginx:1.27-alpine`, ~`28 MB` compressed)
+
+```powershell
+# Build and run the production static container locally on http://localhost:8080/
+docker compose up --build -d
+
+# Check container health endpoint
+curl http://localhost:8080/healthz
+
+# Stop and remove the local container
+docker compose down
+```
+
+---
+
 ## Project Layout
 
 ```text
 art-of-python/
   AGENTS.md                  # Permanent engineering & authoring rules
+  Dockerfile                 # Multi-stage build (node:24-slim -> nginx:1.27-alpine)
+  nginx.conf.template        # Cloud-ready Nginx config (${PORT:-8080}, gzip, /healthz, /404.html)
+  docker-compose.yml         # Local containerized preview on port 8080
+  .dockerignore              # Lean Docker build context (keeps code/ for <CodeFile> imports)
   docs/                      # Architecture, Design System, Curriculum & Teamwork Playbook
   code/
     fundamentals-101/        # Verified Python 3.14+ examples, solutions & pytest suites (M01–M07)

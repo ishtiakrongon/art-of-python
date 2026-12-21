@@ -1,0 +1,39 @@
+# Git & OS
+.git/
+.gitignore
+.DS_Store
+Thumbs.db
+.env
+.env.*
+
+# Node & Astro build artifacts (rebuilt cleanly inside Docker Stage 1)
+node_modules/
+.astro/
+site/dist/
+npm-debug.log*
+
+# Python virtualenvs & caches (NOTE: code/ is intentionally KEPT for <CodeFile> imports!)
+.venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Local-only reference books, agent skills & docs (never copy into image context)
+references/
+.agent/
+.agents/
+docs/
+scripts/
+temp/
+AGENTS.md
+README.md
+pyproject.toml
+uv.lock
+.node-version
+.python-version
+
+# Docker orchestration files not needed inside the build context
+Dockerfile
+docker-compose.yml
+.dockerignore

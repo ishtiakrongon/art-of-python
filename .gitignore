@@ -34,3 +34,6 @@ docs/design-tokens.md
 docs/skill-setup.md
 docs/design-decisions.md
 docs/design-archetypes/
+
+# Local temporary scratch/report files
+temp/
